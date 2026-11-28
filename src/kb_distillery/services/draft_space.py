@@ -41,6 +41,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
 
 from kb_distillery.config import kb as kbconfig
 from kb_distillery.config import net, paths
@@ -63,6 +64,7 @@ _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 _URL = re.compile(r"https?://[^\s)>\]\"']+")
 _YOUTUBE = re.compile(r"^https?://(?:[\w-]+\.)?(?:youtube\.com|youtu\.be)/", re.I)
+_V4_INSIDE_V6 = tuple(ipaddress.ip_network(n) for n in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16"))
 _LOCK = threading.RLock()
 
 
@@ -91,7 +93,7 @@ def space_dir() -> str:
 
 
 def _checked(value: str, what: str) -> str:
-    if not isinstance(value, str) or not _ID.match(value):
+    if not isinstance(value, str) or not _ID.fullmatch(value):       # fullmatch: `$` alone lets a trailing newline through
         raise DraftError(404, f"no {what} {value!r}")
     return value
 
@@ -113,7 +115,7 @@ def clean_name(name: str) -> str:
     base = os.path.basename((name or "").replace("\\", "/"))
     stem, ext = os.path.splitext(base)
     stem = _UNSAFE.sub("-", stem).strip("-.")[:120] or "untitled"
-    return stem + _UNSAFE.sub("", ext).lower()
+    return stem + _UNSAFE.sub("", ext).lower()[:16]
 
 
 # ---------- draft.json ----------
@@ -213,8 +215,12 @@ def _add_item(draft: dict, kind: str, name: str, data: bytes, **extra) -> dict:
     name = clean_name(name)
     folder = _item_dir(draft["id"], item_id)
     os.makedirs(folder)
-    with open(os.path.join(folder, name), "wb") as f:
-        f.write(data)
+    try:
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(data)
+    except BaseException:                # no folder without its file
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
     item = {"id": item_id, "kind": kind, "name": name, "size": len(data), "added": _now(), "url": "", "title": "",
             "links": [], "from_item": "", **extra}
     draft["items"].append(item)
@@ -306,7 +312,10 @@ def classify_links(description: str, own_url: str = "") -> list[dict]:
             continue
         for raw in _URL.findall(line):
             url = _unwrap(raw.rstrip(".,;:!?"))
-            host = urllib.parse.urlsplit(url).netloc.lower()
+            try:
+                host = urllib.parse.urlsplit(url).netloc.lower()
+            except ValueError:           # "http://[abc": a description is anyone's text, a broken link is skipped
+                continue
             if url in seen or not host:
                 continue
             if own and own in url and "youtu" in host:
@@ -353,7 +362,9 @@ def resolve_public(url: str) -> tuple[str, str]:
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        if not ip.is_global:           # loopback, private, link-local, carrier-grade NAT, reserved, multicast: all out
+        # loopback, private, link-local, carrier-grade NAT, reserved, multicast: all out; so are the IPv6 ranges that
+        # carry an IPv4 address inside (NAT64, 6to4), which a translating network would deliver to that inner address
+        if not ip.is_global or any(ip in net_ for net_ in _V4_INSIDE_V6):
             raise DraftError(422, f"{parts.hostname} is not a public address")
         ips.append(str(ip))
     if not ips:
@@ -447,19 +458,38 @@ class _PinnedHTTPS(http.client.HTTPSConnection):
 
     def connect(self):
         sock = socket.create_connection((self._pinned, self.port), self.timeout)
-        self.sock = self._ctx.wrap_socket(sock, server_hostname=self.host)
+        # the socket is on the connection before the handshake, so the deadline can hang up a handshake that drips too
+        self.sock = self._ctx.wrap_socket(sock, server_hostname=self.host, do_handshake_on_connect=False)
+        self.sock.do_handshake()
+
+
+def _hang_up(conn) -> None:
+    """End `conn`'s socket from another thread: the read it is blocked in returns at once. The plain socket call is
+    used on purpose (it leaves a TLS socket's own state alone)."""
+    sock = conn.sock
+    if sock is not None:
+        with contextlib.suppress(OSError):
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
 
 
 def _get(url: str, ip: str, deadline: float) -> tuple[int, dict, bytes]:
     """One GET of `url` on the checked address `ip` -> (status, lower-cased headers, body up to MAX_PAGE_BYTES + 1).
-    No proxy is used (a proxy would connect wherever it likes). Raises OSError / http.client.HTTPException."""
+    No proxy is used (a proxy would connect wherever it likes). Raises OSError / http.client.HTTPException.
+    `deadline` holds for the whole exchange: a timer hangs up at that moment, because a socket timeout alone only
+    bounds one read and a server that sends a byte now and then (headers, handshake or body) never trips it."""
     parts = urllib.parse.urlsplit(url)
     left = max(1.0, min(FETCH_TIMEOUT, deadline - time.monotonic()))
     if parts.scheme == "https":
         conn = _PinnedHTTPS(parts.hostname, ip, net.ssl_context(), port=parts.port or 443, timeout=left)
     else:
         conn = _PinnedHTTP(parts.hostname, ip, port=parts.port or 80, timeout=left)
+    watchdog = threading.Timer(max(0.0, deadline - time.monotonic()), _hang_up, args=(conn,))
+    watchdog.daemon = True
+    watchdog.start()
     try:
+        conn.connect()
+        if time.monotonic() > deadline:
+            raise TimeoutError("the page took too long")
         conn.request("GET", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""),
                      headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/pdf;q=0.9,*/*;q=0.5",
                               "Accept-Encoding": "identity"})
@@ -467,15 +497,18 @@ def _get(url: str, ip: str, deadline: float) -> tuple[int, dict, bytes]:
         headers = {k.lower(): v for k, v in resp.getheaders()}
         chunks, size = [], 0
         while size <= MAX_PAGE_BYTES:
-            if time.monotonic() > deadline:        # a server that drips bytes cannot hold a worker for ever
+            chunk = resp.read1(min(65536, MAX_PAGE_BYTES + 1 - size))      # read1: at most one socket read, then look up
+            if time.monotonic() > deadline:        # also after a hang-up: what came so far is not the whole page
                 raise TimeoutError("the page took too long")
-            chunk = resp.read(min(65536, MAX_PAGE_BYTES + 1 - size))
             if not chunk:
+                if resp.length:                    # the server announced more than it sent: not the whole page either
+                    raise http.client.IncompleteRead(b"", resp.length)
                 break
             chunks.append(chunk)
             size += len(chunk)
         return resp.status, headers, b"".join(chunks)
     finally:
+        watchdog.cancel()
         conn.close()
 
 
@@ -495,10 +528,20 @@ def fetch_page(url: str) -> dict:
         break
     else:
         raise DraftError(502, "the page redirects too many times")
-    if status >= 400:
+    if not 200 <= status < 300:          # an error, or a 3xx that names no place to go: neither is the page
         raise DraftError(502, f"the page answered {status}")
     if len(data) > MAX_PAGE_BYTES:
         raise DraftError(413, f"the page is larger than {MAX_PAGE_BYTES >> 20} MB")
+    encoding = (headers.get("content-encoding") or "identity").strip().lower()
+    if encoding in ("gzip", "x-gzip"):   # sent compressed although identity was asked for: unpacked, under the same cap
+        try:
+            data = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(data, MAX_PAGE_BYTES + 1)
+        except zlib.error:
+            raise DraftError(502, "the page could not be read: its compression is broken") from None
+        if len(data) > MAX_PAGE_BYTES:
+            raise DraftError(413, f"the page is larger than {MAX_PAGE_BYTES >> 20} MB")
+    elif encoding != "identity":
+        raise DraftError(502, f"the page came packed as {encoding[:40]}, which is not read")
     if not data:
         raise DraftError(502, "the page is empty")
     ctype = (headers.get("content-type") or "").split(";")[0].strip().lower()
@@ -555,6 +598,8 @@ def fetch_links(draft_id: str, item_id: str) -> dict:
             got[url] = _capture(url)
         except DraftError as e:
             got[url] = e
+        except Exception as e:           # noqa: BLE001 — one odd link must not lose the pages already fetched
+            got[url] = DraftError(502, f"the link could not be captured: {str(e)[:200]}")
     with _LOCK:
         draft = _load(draft_id)
         item = _item(draft, item_id)
@@ -686,22 +731,24 @@ def preview(draft_id: str, item_ids: list[str] | None = None, tier: str | None =
     if not pairs:
         raise DraftError(422, "the draft is empty: add a file or an address first")
     jobs, refused = [], []
-    for item_id, path in pairs:
-        name = os.path.basename(path)
-        with open(path, "rb") as f:
-            data = f.read()
-        try:
-            job = ingest_ui.start_file(name, data, tier=tier, backend=backend or None)
-        except ingest_ui.IngestError as e:
-            refused.append({"name": name, "reason": e.message})
-            continue
-        jobs.append({"item": item_id, "name": name, "job_id": job["job_id"]})
-    with _LOCK:
-        draft = _load(draft_id)
-        for job in jobs:
-            _item(draft, job["item"]).setdefault("previews", []).append(
-                {"kb": paths.KB.id, "job_id": job["job_id"], "at": _now()})
-        _save(draft)
+    try:
+        for item_id, path in pairs:
+            name = os.path.basename(path)
+            with open(path, "rb") as f:
+                data = f.read()
+            try:
+                job = ingest_ui.start_file(name, data, tier=tier, backend=backend or None)
+            except ingest_ui.IngestError as e:
+                refused.append({"name": name, "reason": e.message})
+                continue
+            jobs.append({"item": item_id, "name": name, "job_id": job["job_id"]})
+    finally:                             # a job that started is on its item, also when a later one blew up
+        with _LOCK:
+            draft = _load(draft_id)
+            for job in jobs:
+                _item(draft, job["item"]).setdefault("previews", []).append(
+                    {"kb": paths.KB.id, "job_id": job["job_id"], "at": _now()})
+            _save(draft)
     return {"draft": draft, "kb": paths.KB.id, "jobs": jobs, "refused": refused}
 
 

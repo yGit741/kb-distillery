@@ -1,7 +1,14 @@
 """Flag `drafts.capture`: /api/draft-space, drafts outside every knowledge base. No test touches the network: the video
-and page fetchers are replaced, and promote runs against knowledge bases made in a temp bases dir."""
+and page fetchers are replaced (the tests of `_get` itself talk to a throwaway server on this machine's loopback), and
+promote runs against knowledge bases made in a temp bases dir."""
+import contextlib
+import gzip
+import http.client
 import os
+import socket
 import subprocess
+import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -248,7 +255,8 @@ def _dns(monkeypatch, table):
     monkeypatch.setattr(svc.socket, "getaddrinfo", getaddrinfo)
 
 
-@pytest.mark.parametrize("ips", [["100.64.1.5"], ["::ffff:127.0.0.1"], ["93.184.216.34", "10.0.0.7"], ["169.254.169.254"]])
+@pytest.mark.parametrize("ips", [["100.64.1.5"], ["::ffff:127.0.0.1"], ["93.184.216.34", "10.0.0.7"], ["169.254.169.254"],
+                                 ["64:ff9b::a00:1"], ["2002:7f00:1::1"]])        # NAT64 and 6to4 carry an IPv4 address inside
 def test_a_host_with_any_non_public_address_is_refused(monkeypatch, ips):
     _dns(monkeypatch, {"sneaky.example.org": ips})
     with pytest.raises(svc.DraftError) as e:
@@ -289,11 +297,70 @@ def test_what_a_fetched_page_may_be(monkeypatch):
             (200, {"content-type": "text/html"}, b"x" * (svc.MAX_PAGE_BYTES + 1), 413),
             (200, {"content-type": "text/html"}, b"", 502),
             (404, {"content-type": "text/html"}, b"gone", 502),
+            (304, {"content-type": "text/html"}, b"not the page", 502),                           # not a 2xx: not the page
+            (301, {"content-type": "text/html"}, b"moved, to nowhere", 502),
+            (200, {"content-type": "text/html", "content-encoding": "br"}, b"packed", 502),       # a packing that is not read
+            (200, {"content-type": "text/html", "content-encoding": "gzip"}, b"not gzip", 502),
+            (200, {"content-type": "text/html", "content-encoding": "gzip"}, gzip.compress(b"0" * (svc.MAX_PAGE_BYTES + 1)), 413),
             (302, {"location": "/again"}, b"", 502)):                                             # a loop of redirects
         answer["v"] = (status, headers, body)
         with pytest.raises(svc.DraftError) as e:
             svc.fetch_page("https://good.example.org/x")
         assert e.value.status == want
+    answer["v"] = (200, {"content-type": "text/html", "content-encoding": "gzip"}, gzip.compress(b"<title>Packed</title>"))
+    got = svc.fetch_page("https://good.example.org/x")                                            # gzip is unpacked
+    assert got["title"] == "Packed" and got["data"] == b"<title>Packed</title>"
+
+
+def _serve(answer):
+    """A one-connection server on this machine's loopback -> its port. `answer(conn)` runs once the request is in."""
+    srv = socket.create_server(("127.0.0.1", 0))
+
+    def run():
+        with contextlib.suppress(OSError):
+            conn, _ = srv.accept()
+            with conn:
+                conn.recv(65536)
+                answer(conn)
+        srv.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    return srv.getsockname()[1]
+
+
+def test_a_page_is_read_whole_and_never_past_the_cap(monkeypatch):
+    monkeypatch.setattr(svc, "MAX_PAGE_BYTES", 1000)
+    port = _serve(lambda c: c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 5\r\n\r\nhello"))
+    status, headers, body = svc._get(f"http://page.example.org:{port}/a?b=1", "127.0.0.1", time.monotonic() + 20)
+    assert (status, headers["content-type"], body) == (200, "text/html", b"hello")
+    port = _serve(lambda c: c.sendall(b"HTTP/1.1 200 OK\r\n\r\n" + b"x" * 5000))
+    assert len(svc._get(f"http://page.example.org:{port}/", "127.0.0.1", time.monotonic() + 20)[2]) == 1001
+    port = _serve(lambda c: c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\nhalf"))    # hangs up before the end
+    with pytest.raises(http.client.IncompleteRead):
+        svc._get(f"http://page.example.org:{port}/", "127.0.0.1", time.monotonic() + 20)
+
+
+@pytest.mark.parametrize("head", [b"", b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n"], ids=["headers", "body"])
+def test_a_server_that_drips_cannot_hold_the_fetch_past_its_deadline(head):
+    def drip(conn):                                   # a byte now and then, for 20 seconds: no single read times out
+        conn.sendall(head)
+        for _ in range(200):
+            conn.sendall(b"x")
+            time.sleep(0.1)
+
+    port = _serve(drip)
+    started = time.monotonic()
+    with pytest.raises((OSError, http.client.HTTPException)):
+        svc._get(f"http://slow.example.org:{port}/", "127.0.0.1", started + 0.5)
+    assert time.monotonic() - started < 10
+
+
+def test_odd_names_and_links_are_refused_or_skipped():
+    with pytest.raises(svc.DraftError):
+        svc._checked("abc\n", "draft")                                                             # no trailing newline
+    assert len(svc.clean_name("paper." + "x" * 400)) <= 140                                       # the extension is capped
+    links = svc.classify_links("Links:\n- broken http://[abc\n- Fine https://ok.example.org\n")
+    assert [l["url"] for l in links] == ["https://ok.example.org"]                                # a broken link is skipped
 
 
 @pytest.mark.flag("drafts.capture", True)
