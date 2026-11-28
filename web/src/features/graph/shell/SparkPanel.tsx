@@ -11,7 +11,7 @@ import { ComposerLine } from "@/features/chat/ComposerLine";
 import { cn } from "@/lib/utils";
 import { MessageList } from "@/features/chat/MessageList";
 import { NeedsClaudeBadge } from "@/features/chat/NeedsClaudeBadge";
-import { parsePrompts } from "@/features/chat/prompts";
+import { DEFAULT_MODE, parseModeLine, parsePrompts, pick, systemFor } from "@/features/chat/prompts";
 import { quickSendOptions } from "@/features/chat/QuickAsk";
 import { STATUS_KEY } from "@/features/chat/SessionPanel";
 import { backendLabel, effectiveBackend, parseStatus, billingDetails } from "@/features/chat/status";
@@ -26,8 +26,10 @@ import { useThinking } from "./thinkingStore";
 import { useLabHud } from "../lab/hud";
 import type { CiteHooks } from "@/components/Markdown";
 import { ChatList } from "./ChatList";
+import { ChatKbs, useChatKbs } from "./ChatKbs";
 import { ChatTools } from "./ChatTools";
 import { CitesButton } from "./CitesButton";
+import { CopyAnswer } from "./CopyAnswer";
 import { PANEL_MAX_W, PANEL_MIN_W, useChatFull } from "./chatFullStore";
 import { chatPanelWidth } from "./layout";
 import { DragEdge } from "./DragEdge";
@@ -156,9 +158,11 @@ interface BarProps {
   onClose: () => void;
   /** the tools sheet (plan, skills, prompts) in the full chat */
   tools?: { open: boolean; toggle: () => void; planning: boolean };
+  /** the knowledge bases picker (agent backend) */
+  kbs?: React.ReactNode;
 }
 
-function Header({ title, full, rich, listOpen, onClose, tools }: BarProps & { title: string }) {
+function Header({ title, full, rich, listOpen, onClose, tools, kbs }: BarProps & { title: string }) {
   const btn = "size-8";
   const listW = useChatFull((s) => s.listW);
   return (
@@ -201,6 +205,7 @@ function Header({ title, full, rich, listOpen, onClose, tools }: BarProps & { ti
             <PanelLeft aria-hidden strokeWidth={1.6} />
           </Button>
         )}
+        {kbs}
       </div>
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-[15px] font-semibold" data-testid="spark-title">
@@ -320,7 +325,27 @@ function Body({ status, prompts, scope, full, rich, listOpen, onClose, server }:
   useThinkingGraph(thinkingOn, chat.messages, onScreen, busy);
   const citeHooks = useCiteHooks(thinkingOn, onScreen);
   const model = view.models.some((m) => m.id === modelPick) ? modelPick : view.defaultModel;
-  const options = () => ({ ...quickSendOptions(status, prompts), model, scope });
+  const modes = useMemo(() => parsePrompts(prompts), [prompts]);
+  const [mode, setModeState] = useState(() => readJson("local", "kbchat.template", DEFAULT_MODE));
+  const setMode = (id: string) => {
+    setModeState(id);
+    writeJson("local", "kbchat.template", id);
+  };
+  const [kbIds, setKbIds] = useChatKbs();
+  const agent = effectiveBackend(view) === "agent";
+  const agentModeFlag = useFlag("agent-mode");
+  const attachSession = agent && agentModeFlag && server ? sessionIdOf(chat.id) : undefined;
+  const options = (once?: string, attachments?: string[]) => {
+    const base = {
+      ...quickSendOptions(status, prompts),
+      model,
+      scope,
+      ...(agent && !scope && kbIds.length ? { kbs: kbIds } : {}),
+      ...(attachSession ? { attachmentSession: attachSession, ...(attachments?.length ? { attachments } : {}) } : {}),
+    };
+    const p = once ? pick(modes, once) : undefined;
+    return p ? { ...base, system: systemFor(p, readJson("local", "kbchat.edits", {})), label: p.title } : base;
+  };
   const title = chat.messages.length ? chatTitle(chat.messages) : "New chat";
   const chip = backendLabel(view);
 
@@ -376,7 +401,15 @@ function Body({ status, prompts, scope, full, rich, listOpen, onClose, server }:
   return (
     <>
       <Column>
-        <Header title={title} full={full} rich={rich} listOpen={listOpen} onClose={onClose} tools={tools} />
+        <Header
+          title={title}
+          full={full}
+          rich={rich}
+          listOpen={listOpen}
+          onClose={onClose}
+          tools={tools}
+          kbs={agent && !scope && server ? <ChatKbs ids={kbIds} onChange={setKbIds} /> : undefined}
+        />
         <div className="flex min-h-0 flex-1">
           {full && listOpen && (
             <div className="relative w-[var(--list-w)] shrink-0 border-r" style={{ "--list-w": `${listW}px` } as React.CSSProperties}>
@@ -396,7 +429,7 @@ function Body({ status, prompts, scope, full, rich, listOpen, onClose, server }:
             {view.claudeReason}
           </p>
         )}
-        {tools?.open && <ChatTools prompts={parsePrompts(prompts)} todo={chat.todo} busy={busy} sessionId={sessionIdOf(chat.id)} />}
+        {tools?.open && <ChatTools prompts={modes} todo={chat.todo} busy={busy} sessionId={sessionIdOf(chat.id)} mode={mode} onMode={setMode} />}
         <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-4 [&_[data-cited-now]]:rounded-sm [&_[data-cited-now]]:bg-primary/10 [&_[data-cited-now]]:transition-colors [&_li[data-testid=tool-line]]:w-fit [&_li[data-testid=tool-line]]:max-w-full [&_li[data-testid=tool-line]]:rounded-md [&_li[data-testid=tool-line]]:bg-secondary/60 [&_li[data-testid=tool-line]]:px-2 [&_li[data-testid=tool-line]]:py-0.5">
           {chat.messages.length === 0 ? (
             <>
@@ -423,6 +456,7 @@ function Body({ status, prompts, scope, full, rich, listOpen, onClose, server }:
               actions={(m, i) =>
                 m.role === "assistant" ? (
                   <>
+                    <CopyAnswer message={m} />
                     <CitesButton message={m} />
                     {!thinkingOn && <ReplayControl message={m} index={i} />}
                   </>
@@ -447,8 +481,13 @@ function Body({ status, prompts, scope, full, rich, listOpen, onClose, server }:
             box={box}
             rich={rich}
             onStop={stop}
-            onSend={(q) => {
-              send(q, options());
+            modes={modes}
+            mode={mode}
+            onMode={setMode}
+            attachSession={attachSession}
+            onSend={(q, attachments) => {
+              const once = parseModeLine(modes, q);
+              send(once ? once.text : q, options(once?.id, attachments));
               setText("");
             }}
           />

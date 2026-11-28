@@ -2719,6 +2719,8 @@ export interface components {
             history: {
                 [key: string]: unknown;
             }[];
+            /** Kbs */
+            kbs?: string[] | null;
             /** Model */
             model?: string | null;
             /**
