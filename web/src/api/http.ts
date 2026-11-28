@@ -121,6 +121,34 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
     },
     linkInboxFolder: (path) =>
       postRaw<T_.LinkFolderResult>("/api/inbox/link-folder", { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) }),
+    listDrafts: () => run(() => client.GET("/api/draft-space"), "/api/draft-space"),
+    createDraft: (title) => run(() => client.POST("/api/draft-space", { body: { title } }), "/api/draft-space"),
+    getDraft: (id) => run(() => client.GET("/api/draft-space/{draft_id}", { params: { path: { draft_id: id } } }), `/api/draft-space/${id}`),
+    discardDraft: (id) => run(() => client.DELETE("/api/draft-space/{draft_id}", { params: { path: { draft_id: id } } }), `/api/draft-space/${id}`),
+    addDraftFiles: (id, files) => {
+      const form = new FormData();
+      for (const f of files) form.append("files", f, f.name);
+      return postRaw<T_.DraftFilesResult>(`/api/draft-space/${encodeURIComponent(id)}/files`, { body: form });
+    },
+    addDraftUrl: (id, url) =>
+      run(() => client.POST("/api/draft-space/{draft_id}/urls", { params: { path: { draft_id: id } }, body: { url } }), `/api/draft-space/${id}/urls`),
+    removeDraftItem: (id, item) =>
+      run(() => client.DELETE("/api/draft-space/{draft_id}/items/{item_id}", { params: { path: { draft_id: id, item_id: item } } }), `/api/draft-space/${id}/items/${item}`),
+    setDraftLinks: (id, item, picked) =>
+      run(() => client.PUT("/api/draft-space/{draft_id}/items/{item_id}/links", { params: { path: { draft_id: id, item_id: item } }, body: { picked } }), `/api/draft-space/${id}/items/${item}/links`),
+    fetchDraftLinks: (id, item) =>
+      run(() => client.POST("/api/draft-space/{draft_id}/items/{item_id}/links/fetch", { params: { path: { draft_id: id, item_id: item } } }), `/api/draft-space/${id}/items/${item}/links/fetch`),
+    promoteDraft: (id, kb, items = []) =>
+      run(() => client.POST("/api/draft-space/{draft_id}/promote", { params: { path: { draft_id: id } }, body: { kb, items } }), `/api/draft-space/${id}/promote`),
+    previewDraft: (id, opts) =>
+      run(
+        () =>
+          client.POST("/api/draft-space/{draft_id}/preview", {
+            params: { path: { draft_id: id } },
+            body: { items: opts.items ?? [], tier: opts.tier, backend: (opts.backend || null) as "subscription" | "api" | "batch" | null },
+          }),
+        `/api/draft-space/${id}/preview`,
+      ),
     getOps: (refresh) =>
       run(() => client.GET("/api/ops", { params: { query: refresh ? { refresh: "1" } : {} } }), "/api/ops"),
 

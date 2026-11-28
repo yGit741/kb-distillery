@@ -282,7 +282,7 @@ describe("flag ui.data-system-split", () => {
     expect(screen.queryByRole("tablist", { name: "Ingest sections" })).toBeNull();
   }));
 
-  it("on: tabs Overview, Pipeline, Health, History; Overview has the tiles, Add with the flow, and Data issues", () => withFlag("ui.data-system-split", true, async () => {
+  it("on: tabs Overview, Pipeline, Health, History; Overview has the tiles, Add with the flow, and Data issues", () => withFlag("drafts.capture", false, () => withFlag("ui.data-system-split", true, async () => {
     setup();
     const tabs = await screen.findByRole("tablist", { name: "Ingest sections" });
     expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Pipeline", "Health", "History"]);
@@ -291,5 +291,5 @@ describe("flag ui.data-system-split", () => {
     expect(["tile-inbox", "tile-queue", "tile-lint", "tile-version"].every((id) => screen.getByTestId(id))).toBe(true);
     expect(screen.getByText("Data issues")).toBeInTheDocument();
     expect(await screen.findByLabelText("Choose a file")).toBeInTheDocument();
-  }));
+  })));
 });

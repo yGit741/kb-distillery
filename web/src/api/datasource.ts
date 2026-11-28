@@ -40,6 +40,22 @@ export interface DataSource {
   addInboxFiles(files: File[]): Promise<T.InboxAddResult>;
   /** Local app only: copy the supported files of a local folder into the inbox. */
   linkInboxFolder(path: string): Promise<T.LinkFolderResult>;
+  /** Local app only (flag drafts.capture): the draft space, a holding area outside every knowledge base. */
+  listDrafts(): Promise<T.DraftList>;
+  createDraft(title: string): Promise<T.Draft>;
+  getDraft(id: string): Promise<T.Draft>;
+  discardDraft(id: string): Promise<T.DraftList>;
+  /** Files are stored as they are; an address gives a video's transcript and links, or a page. No LLM. */
+  addDraftFiles(id: string, files: File[]): Promise<T.DraftFilesResult>;
+  addDraftUrl(id: string, url: string): Promise<T.Draft>;
+  removeDraftItem(id: string, item: string): Promise<T.Draft>;
+  /** Tick exactly `picked` (urls) on one item, then fetch the ticked ones into the draft, one level deep. */
+  setDraftLinks(id: string, item: string, picked: string[]): Promise<T.Draft>;
+  fetchDraftLinks(id: string, item: string): Promise<T.Draft>;
+  /** Hand the draft's files to one knowledge base's inbox (one knowledge step there). */
+  promoteDraft(id: string, kb: string, items?: string[]): Promise<T.DraftPromoteResult>;
+  /** Flag drafts.preview: one ingest job per item in the active knowledge base (backend: "" = the server default). */
+  previewDraft(id: string, opts: { tier: string; backend: string; items?: string[] }): Promise<T.DraftPreviewResult>;
   getOps(refresh?: boolean): Promise<T.OpsSnapshot>;
 
   // graph

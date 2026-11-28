@@ -130,6 +130,13 @@ export type KbInboxItem = S["KbInboxItem"];
 export type KbInboxPull = S["KbInboxPull"];
 export type InboxAddResult = S["InboxAddResult"];
 export type InboxFileResult = S["InboxFileResult"];
+export type Draft = S["Draft"];
+export type DraftItem = S["DraftItem"];
+export type DraftLink = S["DraftLink"];
+export type DraftList = S["DraftList"];
+export type DraftFilesResult = S["DraftFilesResult"];
+export type DraftPromoteResult = S["DraftPromoteResult"];
+export type DraftPreviewResult = S["DraftPreviewResult"];
 export type LinkFolderResult = S["LinkFolderResult"];
 /** The body of the import routes (local app only): a zipped bundle, a git URL, or a path inside the knowledge library; `id` and `kit` are optional. */
 export type KbImportRequest = ({ file: File } | { gitUrl: string } | { path: string }) & { id?: string; kit?: string };
