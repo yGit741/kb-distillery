@@ -144,3 +144,40 @@ def test_cli_set_list(kb, capsys):  # noqa: F811
         assert ops_main(["record", "refine", "gamma", "drop", "wiki/gamma.md", "--no-push"]) == 1
         assert ops_main(["record", "refine", "gamma", "drop", "wiki/gamma.md", "--no-push", "--confirm-protected"]) == 0
     assert ops_protect.list_levels(root=kb) == {}
+
+
+def test_the_nightly_leftovers_hold_back_only_the_protected_change(kb, capsys):  # noqa: F811
+    ops_protect.set_level("alpha", "content", root=kb)
+    append(kb, "alpha", "An unapproved edit.\n")
+    append(kb, "gamma", "A free edit.\n")
+    keep = core._hold_back_protected(kb, ["wiki/alpha.md", "wiki/gamma.md"])
+    assert keep == ["wiki/gamma.md"]
+    assert "alpha is protected and the page is changed: left uncommitted" in capsys.readouterr().out
+    pv.write(kb, {})                                     # a hand edit that lifts the lock is held back too
+    keep = core._hold_back_protected(kb, ["wiki/gamma.md", pv.PROTECT_REL])
+    assert keep == ["wiki/gamma.md"]
+
+
+def test_a_damaged_committed_file_refuses_page_changes_until_it_is_repaired(kb):  # noqa: F811
+    ops_protect.set_level("alpha", "structure", root=kb)
+    with open(os.path.join(kb, pv.PROTECT_REL), "w", encoding="utf-8") as f:
+        f.write("{not json")
+    git(kb, "add", pv.PROTECT_REL)
+    git(kb, "commit", "-q", "-m", "chore: a raw edit (test only)")
+    core.begin("refine", "edit", "x", root=kb)
+    append(kb, "gamma", "Any page.\n")
+    with pytest.raises(core.OpsError, match="in the last commit"):
+        core.commit(root=kb)
+    core.abort(root=kb)
+    n = commits(kb)
+    session(kb, lambda: pv.write(kb, {"alpha": "structure"}))   # the repair itself is allowed
+    assert commits(kb) == n + 1 and ops_protect.list_levels(root=kb) == {"alpha": "structure"}
+
+
+def test_a_confirmed_delete_leaves_a_hand_edited_file_alone(kb):  # noqa: F811
+    ops_protect.set_level("beta", "structure", root=kb)
+    pv.write(kb, {"beta": "structure", "gamma": "content"})      # edited by hand, not part of the step
+    core.begin("refine", "delete", "x", root=kb)
+    os.remove(page_path(kb, "beta"))
+    core.commit(root=kb, confirm_protected=True)
+    assert pv.load(kb) == {"beta": "structure", "gamma": "content"}

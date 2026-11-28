@@ -946,6 +946,21 @@ def nightly_autofix(root=ROOT, record=None, run=subprocess.run):
     return results, why
 
 
+def _hold_back_protected(root, paths):
+    """Leftovers nobody approved never carry a change to a protected page: those stay uncommitted, named here, and the
+    rest of the sync (the other leftovers, the push) goes on."""
+    from . import protect
+    try:
+        keep, held = protect.hold_back(root, paths)
+    except OpsError as e:
+        print(f"leftovers not committed: {e}")
+        return []
+    for slug, why in sorted(held.items()):
+        print(f"leftovers: {slug} is protected and {why}: left uncommitted until the owner commits it "
+              "(`ops commit --confirm-protected`) or reverts it")
+    return keep
+
+
 def _sync(push, dry_run, root, prefer=None):
     with ops_lock(root, blocking=False):
         if current_branch(root) != "main" or in_progress(root):
@@ -961,6 +976,7 @@ def _sync(push, dry_run, root, prefer=None):
             print("open sessions — leftovers wait for the next sync")
         else:
             leftovers = [p for p in changed_paths(root)["knowledge"] if not is_human_path(p)]
+            leftovers = _hold_back_protected(root, leftovers)
             if leftovers:
                 pending = _read(root, "pending.json") or {}
                 commit_op(pending.get("op", "refine"), pending.get("target", "leftovers"),

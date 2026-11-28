@@ -34,20 +34,24 @@ def _now_text(root, path):
         return None
 
 
-def _head_levels(root) -> dict[str, str]:
+def _head_levels(root, paths=()) -> dict[str, str]:
+    """The levels of the last commit. A damaged committed file fails closed: a step that changes a wiki page is refused
+    until a step repairs the file (one that commits meta/protect.json itself, checked as it is written)."""
     from . import favorite
     text = favorite._head_text(root, pv.PROTECT_REL)
     try:
         return pv.parse(text)
-    except ProtectError:
-        return {}                       # a damaged committed file protects nothing; the next set rewrites it
+    except ProtectError as e:
+        if pv.PROTECT_REL in paths or not any(favorite._slug_of(p) for p in paths):
+            return {}
+        raise core.OpsError(f"{e} (in the last commit): repair the file and commit it before changing pages") from None
 
 
 def violations(root, paths) -> dict[str, str]:
     """{slug: why} for each protected page (as of HEAD) that this step changes beyond its level, and each level the
     step's edit of meta/protect.json lowers or removes."""
     from . import favorite
-    head = _head_levels(root)
+    head = _head_levels(root, paths)
     out = {}
     if head:
         for path in paths:
@@ -70,7 +74,10 @@ def _follow(root, paths, hit) -> list[str]:
     """After an approved step: a protected page it deleted loses its mark, one it renamed takes the mark to the new
     slug. Returns [PROTECT_REL] when the file changed."""
     from . import favorite
-    levels = pv.load(root)
+    head_text = favorite._head_text(root, pv.PROTECT_REL)
+    if _now_text(root, pv.PROTECT_REL) != head_text:
+        return []                       # the file carries edits this step does not commit: leave it as it is
+    levels = pv.parse(head_text)
     gone = [p for p in paths if favorite._slug_of(p) in hit and favorite._slug_of(p) in levels
             and not os.path.exists(os.path.join(root, p))]
     if not gone:
@@ -105,6 +112,20 @@ def apply_to_step(root, paths, confirm=False) -> tuple[list[str], list[str]]:
                                       for s, why in sorted(hit.items())))
     extra = _follow(root, paths, hit) if hit and pv.PROTECT_REL not in paths else []
     return extra, sorted(hit)
+
+
+def hold_back(root, paths) -> tuple[list[str], dict[str, str]]:
+    """For a step nobody approved (the nightly leftovers): (the paths it may commit, {slug: why} of the protected pages
+    it holds back). A lowered level holds meta/protect.json back too. Raises `core.OpsError` like the guard when the
+    committed file is damaged."""
+    from . import favorite
+    hit = violations(root, paths)
+    if not hit:
+        return list(paths), {}
+    lowered = pv.PROTECT_REL in paths and pv.lowered(_head_levels(root, paths),
+                                                    pv.parse(_now_text(root, pv.PROTECT_REL))) != {}
+    keep = [p for p in paths if favorite._slug_of(p) not in hit and not (lowered and p == pv.PROTECT_REL)]
+    return keep, hit
 
 
 # ---------- set / list ----------
