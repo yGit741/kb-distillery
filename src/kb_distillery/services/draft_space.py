@@ -534,10 +534,16 @@ def fetch_page(url: str) -> dict:
         raise DraftError(413, f"the page is larger than {MAX_PAGE_BYTES >> 20} MB")
     encoding = (headers.get("content-encoding") or "identity").strip().lower()
     if encoding in ("gzip", "x-gzip"):   # sent compressed although identity was asked for: unpacked, under the same cap
+        packed, data = data, b""
         try:
-            data = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(data, MAX_PAGE_BYTES + 1)
+            while packed and len(data) <= MAX_PAGE_BYTES:              # a gzip body may be several members in a row
+                unpack = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                data += unpack.decompress(packed, MAX_PAGE_BYTES + 1 - len(data))
+                if len(data) <= MAX_PAGE_BYTES and not unpack.eof:     # cut short: half a page is not the page
+                    raise zlib.error("truncated")
+                packed = unpack.unused_data
         except zlib.error:
-            raise DraftError(502, "the page could not be read: its compression is broken") from None
+            raise DraftError(502, "the page could not be read: its compression is broken or cut short") from None
         if len(data) > MAX_PAGE_BYTES:
             raise DraftError(413, f"the page is larger than {MAX_PAGE_BYTES >> 20} MB")
     elif encoding != "identity":
@@ -743,12 +749,14 @@ def preview(draft_id: str, item_ids: list[str] | None = None, tier: str | None =
                 continue
             jobs.append({"item": item_id, "name": name, "job_id": job["job_id"]})
     finally:                             # a job that started is on its item, also when a later one blew up
-        with _LOCK:
-            draft = _load(draft_id)
-            for job in jobs:
-                _item(draft, job["item"]).setdefault("previews", []).append(
-                    {"kb": paths.KB.id, "job_id": job["job_id"], "at": _now()})
-            _save(draft)
+        if jobs:
+            # a draft or an item removed meanwhile has nowhere to note it: that must not hide the jobs or the first error
+            with contextlib.suppress(DraftError), _LOCK:
+                noted = _load(draft_id)
+                for job in jobs:
+                    _item(noted, job["item"]).setdefault("previews", []).append(
+                        {"kb": paths.KB.id, "job_id": job["job_id"], "at": _now()})
+                draft = _save(noted)
     return {"draft": draft, "kb": paths.KB.id, "jobs": jobs, "refused": refused}
 
 

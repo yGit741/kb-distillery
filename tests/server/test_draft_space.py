@@ -301,6 +301,7 @@ def test_what_a_fetched_page_may_be(monkeypatch):
             (301, {"content-type": "text/html"}, b"moved, to nowhere", 502),
             (200, {"content-type": "text/html", "content-encoding": "br"}, b"packed", 502),       # a packing that is not read
             (200, {"content-type": "text/html", "content-encoding": "gzip"}, b"not gzip", 502),
+            (200, {"content-type": "text/html", "content-encoding": "gzip"}, gzip.compress(b"<title>Half</title>" * 50)[:40], 502),
             (200, {"content-type": "text/html", "content-encoding": "gzip"}, gzip.compress(b"0" * (svc.MAX_PAGE_BYTES + 1)), 413),
             (302, {"location": "/again"}, b"", 502)):                                             # a loop of redirects
         answer["v"] = (status, headers, body)
@@ -310,6 +311,8 @@ def test_what_a_fetched_page_may_be(monkeypatch):
     answer["v"] = (200, {"content-type": "text/html", "content-encoding": "gzip"}, gzip.compress(b"<title>Packed</title>"))
     got = svc.fetch_page("https://good.example.org/x")                                            # gzip is unpacked
     assert got["title"] == "Packed" and got["data"] == b"<title>Packed</title>"
+    answer["v"] = (200, {"content-type": "text/html", "content-encoding": "gzip"}, gzip.compress(b"<title>Two") + gzip.compress(b" parts</title>"))
+    assert svc.fetch_page("https://good.example.org/x")["data"] == b"<title>Two parts</title>"    # several members in a row
 
 
 def _serve(answer):
