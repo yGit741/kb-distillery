@@ -11,6 +11,7 @@ the index is still enough; this supplements it with full-text term scoring.
     python3 -m kb_distillery.search.query scope-status scope-x                          # coverage + undigested files
 """
 import argparse
+import math
 import os
 import re
 import sys
@@ -68,27 +69,63 @@ def read_body(slug):
     return text
 
 
-def score_slug(slug, meta, qtokens):
-    slug_l = slug.lower().replace("-", " ")
-    summary = (meta or {}).get("summary", "")
-    blob = f"{slug_l} {summary.lower()}"
-    body = read_body(slug).lower()[:12000]
+def stem(t):
+    """`filtering` -> `filter`, `lanes` -> `lane`, `classes` -> `class`: a crude suffix cut, so a substring match finds
+    the other forms. Conservative on purpose: `-es` only after s, x, z, ch or sh, no `-s` after s, u or i (`class`,
+    `status`, `analysis` stay), and every cut keeps at least four letters."""
+    if t.endswith("ing") and len(t) >= 7:
+        return t[:-3]
+    if t.endswith("ed") and len(t) >= 6:
+        return t[:-2]
+    if t.endswith("es") and len(t) >= 6 and t[:-2].endswith(("s", "x", "z", "ch", "sh")):
+        return t[:-2]
+    if t.endswith("s") and len(t) >= 5 and not t.endswith(("ss", "us", "is")):
+        return t[:-1]
+    return t
+
+
+def _texts(slug, meta):
+    return slug.lower().replace("-", " "), ((meta or {}).get("summary") or "").lower(), read_body(slug).lower()[:12000]
+
+
+MAX_WEIGHT = 4.0
+
+
+def term_weights(qtokens, texts):
+    """Rarer terms count more: log2((N+1)/(df+1)) per query term, df = pages whose slug, summary or body contain it,
+    between 0.5 (a term on nearly every page) and MAX_WEIGHT (a term on a few pages of a large kb)."""
+    n = len(texts)
+    out = {}
+    for t in qtokens:
+        s = stem(t)
+        df = sum(1 for parts in texts if any(s in p for p in parts))
+        out[t] = min(MAX_WEIGHT, max(0.5, math.log2((n + 1) / (df + 1))))
+    return out
+
+
+def score_slug(slug, meta, qtokens, weights=None, texts=None):
+    """(score, hits) of one page for the query tokens. With `weights` (the candidate list) each term matches by its stem
+    and counts by its rarity; without (the direct chat's retrieval) every term matches as typed and counts once, as
+    before. A page with any hit scores more than 0."""
+    slug_l, summary, body = texts or _texts(slug, meta)
     score = 0
     hits = []
     for t in qtokens:
-        if t in slug_l.replace(" ", "-") or t in slug_l:
-            score += 12
+        s = stem(t) if weights is not None else t
+        w = (weights or {}).get(t, 1)
+        if s in slug_l.replace(" ", "-") or s in slug_l:
+            score += 12 * w
             hits.append(f"slug:{t}")
-        elif t in summary.lower():
-            score += 6
+        elif s in summary:
+            score += 6 * w
             hits.append(f"summary:{t}")
-        elif t in body:
-            n = body.count(t)
-            score += min(4, 1 + n // 2)
+        elif s in body:
+            n = body.count(s)
+            score += min(4, 1 + n // 2) * w
             hits.append(f"body:{t}")
     if meta and meta.get("section") == "Maps of Content" and score > 0:
         score += 2
-    return score, hits
+    return (max(1, round(score)) if hits else 0), hits
 
 
 def load_scope(scope_slug):
@@ -113,14 +150,12 @@ def cmd_candidates(query, limit=12, scope=None):
     index = parse_index()
     ranked = []
     skip = page_conventions.skip_slugs()
-    for slug, meta in index.items():
-        if slug in skip:
-            continue
-        if allowed is not None and slug not in allowed:
-            continue
-        if not os.path.isfile(wiki_path(slug)):
-            continue
-        score, hits = score_slug(slug, meta, qtokens)
+    pages = {slug: meta for slug, meta in index.items()
+             if slug not in skip and (allowed is None or slug in allowed) and os.path.isfile(wiki_path(slug))}
+    texts = {slug: _texts(slug, meta) for slug, meta in pages.items()}
+    weights = term_weights(qtokens, list(texts.values()))
+    for slug, meta in pages.items():
+        score, hits = score_slug(slug, meta, qtokens, weights, texts[slug])
         if score > 0:
             ranked.append((score, slug, meta, hits))
     ranked.sort(key=lambda x: (-x[0], x[1]))
