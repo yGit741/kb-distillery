@@ -164,10 +164,10 @@ function filterClause(clause: string): Layer | null {
 
 function clauseLayers(clause: string): Layer[] | null {
   const c = clause.trim();
-  // graph-theory words first (flag graph-algos): shortest paths, components, "and their neighbours"
   // Favorite Focus: "favorite focus", "connect my favorites", "how my favourites connect"
   if (/^(?:show |open |draw )?(?:me )?(?:the |my )?favou?rites? focus$/i.test(c) || /^(?:connect|join|link) (?:the |my |all )?favou?rites$/i.test(c) || /^how (?:do )?(?:the |my )?favou?rites (?:are )?connect(?:ed)?$/i.test(c))
     return [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] })];
+  // graph-theory words first (flag graph-algos): shortest paths, components, "and their neighbours"
   const algo = algoClause(c, clauseLayers);
   if (algo !== undefined) return algo;
   let m = c.match(/^(?:colou?r)(?:ed)?(?: the)?(?: nodes| pages)? by (?:the )?([\w-]+(?: [\w-]+)?)$/i);

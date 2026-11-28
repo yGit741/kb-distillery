@@ -48,6 +48,8 @@ describe("fromSentence", () => {
     expect(fromSentence('about "Colorado"').lines[0]).toContain("Colorado");
     expect(fromSentence("don't show orphnas").lines).toEqual(["hide nodes degree = 0"]);
     expect(fromSentence("favorites").lines).toEqual(["show nodes favorite"]);
+    // Favorite Focus: the favorites and the pages that join them
+    for (const said of ["favorite focus", "connect my favorites", "how do my favourites connect"]) expect(fromSentence(said).lines).toEqual(["show nodes favorite focus"]);
     expect(fromSentence("colour by score").lines).toEqual(["style nodes color by score"]);
     // topic colouring is a view of its own, never a layer colour
     expect(fromSentence("colour by topic").unknown).toBe("colour by topic");

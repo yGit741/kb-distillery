@@ -673,7 +673,11 @@ export function evaluate(vs: ViewStack, graph: EvalGraph): Evaluation {
             continue;
           }
           const marked = [...graph.favorites].filter((f) => byId.has(f));
-          if (!marked.length) skip(`${label}: no favorite page yet (mark one from a page's menu)`);
+          // no favorite on this graph: say so and leave the view as it is, never a blank canvas
+          if (!marked.length) {
+            skip(`${label}: no favorite page yet (mark one from a page's menu)`);
+            continue;
+          }
           const tree = joinTree(adj, marked);
           routes.push(...tree.links);
           keep = (n) => tree.ids.has(n.id);

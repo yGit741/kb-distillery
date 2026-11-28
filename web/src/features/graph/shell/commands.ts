@@ -131,7 +131,7 @@ export function buildCommands(c: CommandCtx): Command[] {
             icon: "favorite",
             hint: LINE_COPY.favoriteFocus.hint,
             keywords: "starred marked connect join path tree steiner between",
-            run: () => void useLayers.getState().apply("replace", [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] }, LINE_COPY.favoriteFocus.label)]),
+            run: () => void useLayers.getState().apply("replace", [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] })]),
           } satisfies Command,
         ]
       : []),

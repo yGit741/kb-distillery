@@ -251,7 +251,9 @@ describe("Favorite Focus", () => {
     expect([...out.nodeIds!].sort()).toEqual(["a", "b", "c", "d"]);
     expect(out.pathLinks).toHaveLength(3);
     expect(evaluate(view, { nodes, links }).skipped[0]).toMatch(/favorites \(not loaded/);
-    expect(evaluate(view, { nodes, links, favorites: new Set() }).skipped[0]).toMatch(/no favorite page yet/);
+    const none = evaluate(view, { nodes, links, favorites: new Set() });
+    expect(none.skipped[0]).toMatch(/no favorite page yet/);
+    expect(none.nodeIds?.size).toBe(nodes.length); // the layer is skipped, so the graph is not blanked
     expect(words(view.layers[0]!)).toBe("Show pages: favorites and the pages that join them");
   });
 });
