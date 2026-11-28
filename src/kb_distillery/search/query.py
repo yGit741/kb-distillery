@@ -11,6 +11,7 @@ the index is still enough; this supplements it with full-text term scoring.
     python3 -m kb_distillery.search.query scope-status scope-x                          # coverage + undigested files
 """
 import argparse
+import math
 import os
 import re
 import sys
@@ -68,27 +69,53 @@ def read_body(slug):
     return text
 
 
-def score_slug(slug, meta, qtokens):
-    slug_l = slug.lower().replace("-", " ")
-    summary = (meta or {}).get("summary", "")
-    blob = f"{slug_l} {summary.lower()}"
-    body = read_body(slug).lower()[:12000]
+_SUFFIXES = ("ing", "ed", "es", "s")
+
+
+def stem(t):
+    """`filtering` → `filter`, `lanes` → `lane`: a crude suffix cut, so a substring match finds the other forms."""
+    for suf in _SUFFIXES:
+        if t.endswith(suf) and len(t) - len(suf) >= 4:
+            return t[: -len(suf)]
+    return t
+
+
+def _texts(slug, meta):
+    return slug.lower().replace("-", " "), ((meta or {}).get("summary") or "").lower(), read_body(slug).lower()[:12000]
+
+
+def term_weights(qtokens, texts):
+    """Rarer terms count more: log2((N+1)/(df+1)) per query term, df = pages whose slug, summary or body contain it,
+    scaled so a term found on every page weighs about 0.5 and one found on a few pages several times that."""
+    n = len(texts)
+    out = {}
+    for t in qtokens:
+        s = stem(t)
+        df = sum(1 for parts in texts if any(s in p for p in parts))
+        out[t] = max(0.5, math.log2((n + 1) / (df + 1)))
+    return out
+
+
+def score_slug(slug, meta, qtokens, weights=None, texts=None):
+    slug_l, summary, body = texts or _texts(slug, meta)
     score = 0
     hits = []
     for t in qtokens:
-        if t in slug_l.replace(" ", "-") or t in slug_l:
-            score += 12
+        s = stem(t)
+        w = (weights or {}).get(t, 1)
+        if s in slug_l.replace(" ", "-") or s in slug_l:
+            score += 12 * w
             hits.append(f"slug:{t}")
-        elif t in summary.lower():
-            score += 6
+        elif s in summary:
+            score += 6 * w
             hits.append(f"summary:{t}")
-        elif t in body:
-            n = body.count(t)
-            score += min(4, 1 + n // 2)
+        elif s in body:
+            n = body.count(s)
+            score += min(4, 1 + n // 2) * w
             hits.append(f"body:{t}")
     if meta and meta.get("section") == "Maps of Content" and score > 0:
         score += 2
-    return score, hits
+    return round(score), hits
 
 
 def load_scope(scope_slug):
@@ -113,14 +140,12 @@ def cmd_candidates(query, limit=12, scope=None):
     index = parse_index()
     ranked = []
     skip = page_conventions.skip_slugs()
-    for slug, meta in index.items():
-        if slug in skip:
-            continue
-        if allowed is not None and slug not in allowed:
-            continue
-        if not os.path.isfile(wiki_path(slug)):
-            continue
-        score, hits = score_slug(slug, meta, qtokens)
+    pages = {slug: meta for slug, meta in index.items()
+             if slug not in skip and (allowed is None or slug in allowed) and os.path.isfile(wiki_path(slug))}
+    texts = {slug: _texts(slug, meta) for slug, meta in pages.items()}
+    weights = term_weights(qtokens, list(texts.values()))
+    for slug, meta in pages.items():
+        score, hits = score_slug(slug, meta, qtokens, weights, texts[slug])
         if score > 0:
             ranked.append((score, slug, meta, hits))
     ranked.sort(key=lambda x: (-x[0], x[1]))
