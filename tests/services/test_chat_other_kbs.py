@@ -76,3 +76,16 @@ def test_six_modes_in_order_for_the_base_and_the_research_kit():
     assert [p["title"] for p in chat_data.list_prompts(extra_dirs=[])] == want
     research = os.path.join(os.path.dirname(chat_data.PROMPTS_DIR), "..", "kits", "research", "prompts")
     assert [p["title"] for p in chat_data.list_prompts(extra_dirs=[research])] == want
+
+
+def test_grep_and_glob_reach_their_wiki_but_never_their_root(bases):
+    _, listing = bases
+    (other,) = chat_agent.resolve_other_kbs(["other"], listing)
+    token = chat_agent.OTHER_KBS.set((other,))
+    try:
+        assert chat_agent.tool_policy("Grep", {"pattern": "x", "path": other.wiki}).allow
+        assert chat_agent.tool_policy("Glob", {"pattern": "*.md", "path": other.wiki}).allow
+        assert not chat_agent.tool_policy("Grep", {"pattern": "x", "path": other.root}).allow
+        assert not chat_agent.tool_policy("Read", {"file_path": os.path.join(other.root, "kb.toml")}).allow
+    finally:
+        chat_agent.OTHER_KBS.reset(token)

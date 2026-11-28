@@ -124,6 +124,11 @@ export function SparkComposer({ text, setText, busy, box, onSend, onStop, rich, 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const ready = shots.filter((s) => s.status === "ready");
+    // never send as if an image were attached when its upload failed: the answer would talk about a missing picture
+    if (shots.some((s) => s.status === "error")) {
+      setProblem("An image did not upload. Remove it, or attach it again, before sending.");
+      return;
+    }
     const q = text.trim() || (ready.length ? "What does this show?" : "");
     if (!q || uploading) return;
     const label = (id: string) => link(id, pages.find((p) => p.id === id)?.title || id);
@@ -186,7 +191,10 @@ export function SparkComposer({ text, setText, busy, box, onSend, onStop, rich, 
     if (!list) return;
     const imgs = attachSession ? imagesOf(list) : [];
     if (imgs.length) addImages(imgs);
-    const texts = Array.from(list).filter((f) => !imgs.includes(f));
+    // text files are inlined only by the rich composer; here a text file would show a chip and never be sent
+    const others = Array.from(list).filter((f) => !imgs.includes(f));
+    const texts = rich ? others : [];
+    if (!rich && others.length) setProblem("Only images can be attached here.");
     const added: { name: string; text: string }[] = [];
     let total = files.reduce((n, f) => n + f.text.length, 0);
     for (const f of texts) {
@@ -326,13 +334,13 @@ export function SparkComposer({ text, setText, busy, box, onSend, onStop, rich, 
           size="icon"
           className="size-8 shrink-0 rounded-full"
           aria-label="Attach"
-          title={attachSession ? "Attach an image or a text file (or paste a screenshot)" : rich ? "Attach a text file" : "Attach, coming soon"}
+          title={attachSession ? (rich ? "Attach an image or a text file (or paste a screenshot)" : "Attach an image (or paste a screenshot)") : rich ? "Attach a text file" : "Attach, coming soon"}
           onClick={() => file.current?.click()}
           disabled={!rich && !attachSession}
         >
           <Plus aria-hidden strokeWidth={1.6} />
         </Button>
-        {(rich || attachSession) && <input ref={file} type="file" multiple accept={`${attachSession ? `${IMAGE_TYPES.join(",")},` : ""}text/*,.md,.csv,.json,.tsv,.yaml,.yml,.toml,.py,.ts,.tex`} className="hidden" aria-label="Attach files" data-testid="attach-input" onChange={(e) => void attach(e.target.files)} />}
+        {(rich || attachSession) && <input ref={file} type="file" multiple accept={[attachSession ? IMAGE_TYPES.join(",") : "", rich ? "text/*,.md,.csv,.json,.tsv,.yaml,.yml,.toml,.py,.ts,.tex" : ""].filter(Boolean).join(",")} className="hidden" aria-label="Attach files" data-testid="attach-input" onChange={(e) => void attach(e.target.files)} />}
         <textarea
           ref={box}
           rows={1}
