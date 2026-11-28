@@ -81,8 +81,9 @@ export function AddSources({ className }: { className?: string }) {
         tabIndex={0}
         aria-label="Drop files here"
         data-over={over}
-        // design contract F4: the whole area is the drop target; a double-click (or Enter) opens the picker
-        onDoubleClick={() => input.current?.click()}
+        // design contract F4: the whole area is the drop target, with no button of its own. A click opens the
+        // picker (a double-click therefore does too, and a tap on a phone, where there is no double-click).
+        onClick={() => input.current?.click()}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();

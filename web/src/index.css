@@ -83,7 +83,8 @@ h1,
   font-weight: 400;
   letter-spacing: -0.01em;
 }
-th,
+/* a row's own label and a header that is data (a query's column name: .kb-data) keep their case and face */
+th:not([scope="row"]):not(.kb-data),
 .kb-label {
   font-family: var(--font-mono);
   font-size: 0.65625rem; /* 10.5px */
@@ -97,8 +98,7 @@ th,
   letter-spacing: normal;
   text-transform: none;
 }
-/* Text picked as context for an edit [K2]. */
-mark,
+/* Text picked as context for an edit [K2]. A class, not the mark element: a search hit keeps its own tint. */
 .kb-mark {
   background: var(--mark);
   color: inherit;

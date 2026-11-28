@@ -197,15 +197,32 @@ function offenders(pattern: RegExp, rule: string, among: string[] = APP): string
   return found;
 }
 
+/** Like `offenders`, for a class list written over several lines (a multi-line `cn(...)`): a line matching
+ *  `first` whose own text or the two lines after it match `second`. The allow comment may sit up to five lines
+ *  above, since the element's opening tag and other props come between it and the class list. */
+function pairedOffenders(first: RegExp, second: RegExp, rule: string): string[] {
+  const found: string[] = [];
+  for (const file of APP) {
+    const lines = readFileSync(file, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (!first.test(line) || !second.test(lines.slice(i, i + 3).join("\n"))) return;
+      if (lines.slice(Math.max(0, i - 5), i + 1).some((l) => ALLOW(rule).test(l))) return;
+      found.push(`${relative(SRC, file)}:${i + 1}`);
+    });
+  }
+  return found;
+}
+
 describe("design contract: source", () => {
   it("has no emoji or pictographs; words and line icons only [T4]", () => {
     expect(offenders(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u, "T4", ALL)).toEqual([]);
   });
 
   it("never hides a control until hover [A1]", () => {
-    const fade = offenders(/opacity-0[^"'`]*\bhover(?:\/[\w-]+)?:opacity-100/, "A1");
-    const fold = offenders(/\b(hidden|invisible)\b[^"'`]*\bgroup-hover(?:\/[\w-]+)?:(inline|block|flex|grid|visible)/, "A1");
-    expect([...fade, ...fold]).toEqual([]);
+    // the hidden state and its hover reveal may sit in one class string or in neighbouring lines of a cn(...)
+    const fade = pairedOffenders(/opacity-0\b/, /\bhover(?:\/[\w-]+)?:opacity-100\b/, "A1");
+    const fold = pairedOffenders(/(?<![\w:-])(hidden|invisible)\b/, /\bgroup-hover(?:\/[\w-]+)?:(inline|block|flex|grid|visible)\b/, "A1");
+    expect([...new Set([...fade, ...fold])]).toEqual([]);
   });
 
   it("opens menus on click, never on hover [A5]", () => {
