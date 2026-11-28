@@ -39,7 +39,7 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "envs": {
       "local": true,
       "private": true,
-      "public": false
+      "public": true
     }
   },
   "chat-full": {
@@ -77,8 +77,8 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "default": false,
     "envs": {
       "local": true,
-      "private": false,
-      "public": false
+      "private": true,
+      "public": true
     }
   },
   "graph-algos": {
@@ -90,8 +90,8 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "default": false,
     "envs": {
       "local": true,
-      "private": false,
-      "public": false
+      "private": true,
+      "public": true
     }
   },
   "graph-corners": {
@@ -103,8 +103,8 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "default": false,
     "envs": {
       "local": true,
-      "private": false,
-      "public": false
+      "private": true,
+      "public": true
     }
   },
   "graph-intent": {
@@ -116,8 +116,8 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "default": false,
     "envs": {
       "local": true,
-      "private": false,
-      "public": false
+      "private": true,
+      "public": true
     }
   },
   "graph-relations": {
@@ -142,8 +142,8 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "default": false,
     "envs": {
       "local": true,
-      "private": false,
-      "public": false
+      "private": true,
+      "public": true
     }
   },
   "graph.artifacts": {
@@ -169,7 +169,7 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "envs": {
       "local": true,
       "private": true,
-      "public": false
+      "public": true
     }
   },
   "inbox-pickup": {
@@ -221,7 +221,7 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "envs": {
       "local": true,
       "private": true,
-      "public": false
+      "public": true
     }
   },
   "line-routing": {
@@ -273,7 +273,7 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "envs": {
       "local": true,
       "private": true,
-      "public": false
+      "public": true
     }
   },
   "research-tools": {
@@ -598,7 +598,7 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     "envs": {
       "local": true,
       "private": true,
-      "public": false
+      "public": true
     }
   }
 };
