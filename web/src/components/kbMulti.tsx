@@ -7,8 +7,8 @@ import { useApiQuery } from "@/lib/useApiQuery";
 
 /** Flag kb.multi: what the header menu needs to move the app to another knowledge base and to make a new one. */
 
-const POLL_MS = 700;
-const GIVE_UP_MS = 60_000;
+/** How often the page asks which knowledge base the app serves, and for how long; an object so a test can shorten it. */
+export const kbSwitchTiming = { pollMs: 700, giveUpMs: 60_000 };
 
 /** "My Notes 2" -> "my-notes-2": the id rule of `distill init` (lowercase letters, digits and dashes). */
 export const kbIdFrom = (name: string) =>
@@ -36,7 +36,14 @@ export function useKbSwitch() {
   const [switching, setSwitching] = useState<KbSwitchState>(null);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  const gone = useRef(false); // the menu left the page: an answer still on its way must not ask again
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
 
   const wait = (to: string, since: number) => {
     timer.current = setTimeout(async () => {
@@ -46,14 +53,19 @@ export function useKbSwitch() {
       } catch {
         id = null; // the old server is gone and the new one is not up yet
       }
+      if (gone.current) return;
       if (id === to) return kbSwitchNav.reload(to);
-      if (Date.now() - since > GIVE_UP_MS) {
+      if (Date.now() - since > kbSwitchTiming.giveUpMs) {
         setSwitching(null);
-        setError(`The app did not come back. Start it again with: distill launch --kb ${to}`);
+        setError(
+          id
+            ? `The switch did not happen: the app still serves ${id}. Its log says why; or start it with: distill launch --kb ${to}`
+            : `The app did not come back. Start it again with: distill launch --kb ${to}`,
+        );
         return;
       }
       wait(to, since);
-    }, POLL_MS);
+    }, kbSwitchTiming.pollMs);
   };
 
   const start = async (id: string) => {

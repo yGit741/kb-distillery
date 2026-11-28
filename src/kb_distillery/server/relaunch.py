@@ -51,9 +51,18 @@ def next_env(environ=None) -> dict[str, str]:
 
 
 def _exec(argv: list[str]) -> None:
+    """Replace this process. When the exec itself fails this server goes on serving the knowledge base it has: the
+    reason goes to its log and a later switch may try again (the page says the switch did not happen)."""
+    global _pending
     sys.stdout.flush()
     sys.stderr.flush()
-    os.execve(argv[0], argv, next_env())
+    try:
+        os.execve(argv[0], argv, next_env())
+    except OSError as e:
+        print(f"relaunch: the server could not restart ({e}); it still serves the same knowledge base",
+              file=sys.stderr, flush=True)
+        with _lock:
+            _pending = None
 
 
 def schedule(kb_id: str, delay: float | None = None) -> list[str]:

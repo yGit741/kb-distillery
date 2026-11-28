@@ -8,7 +8,7 @@ import type { DataSource } from "@/api";
 import type { KbInfo, KbList } from "@/api/types";
 import { sampleSnapshot } from "@/features/graph/fixtures";
 import { withFlag } from "@/flags/testing";
-import { kbSwitchNav } from "@/components/kbMulti";
+import { kbSwitchNav, kbSwitchTiming } from "@/components/kbMulti";
 import { mockDataSource } from "@/test/datasource";
 
 // the menu drives the graph screen; its canvas needs a real 2D context, which jsdom has not
@@ -138,12 +138,14 @@ describe("header knowledge base menu (kb-view)", () => {
 
 describe("header knowledge base menu: switch and create (kb.multi)", () => {
   const reload = kbSwitchNav.reload;
+  const timing = { ...kbSwitchTiming };
   beforeEach(() => {
     localStorage.clear();
     useHeaderFold.setState({ folded: false });
   });
   afterEach(() => {
     kbSwitchNav.reload = reload;
+    Object.assign(kbSwitchTiming, timing);
   });
   const menu = async () => userEvent.click(await screen.findByRole("button", { name: "Knowledge bases" }));
 
@@ -182,6 +184,19 @@ describe("header knowledge base menu: switch and create (kb.multi)", () => {
         await menu();
         await userEvent.click(await screen.findByRole("button", { name: "Switch to Beta" }));
         expect(await screen.findByRole("alert")).toHaveTextContent("an edit session is open here");
+        expect(kbSwitchNav.reload).not.toHaveBeenCalled();
+      }),
+    ));
+
+  it("flag on: a server that never restarted is named as such when the wait gives up", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("kb.multi", true, async () => {
+        Object.assign(kbSwitchTiming, { pollMs: 10, giveUpMs: 30 });
+        kbSwitchNav.reload = vi.fn();
+        open("/graph", { switchKb: async (id: string) => ({ previous: "alpha", to: id, name: "Beta" }) });
+        await menu();
+        await userEvent.click(await screen.findByRole("button", { name: "Switch to Beta" }));
+        expect(await screen.findByText(/The switch did not happen: the app still serves alpha/)).toBeInTheDocument();
         expect(kbSwitchNav.reload).not.toHaveBeenCalled();
       }),
     ));

@@ -165,6 +165,17 @@ def test_the_next_process_forgets_the_old_knowledge_base_only():
     assert env == {"KB_READ_ONLY": "1", "KB_BASES_DIR": "/b", "PATH": "/bin"}
 
 
+def test_a_failed_exec_is_logged_and_leaves_the_server_running(monkeypatch, capsys):
+    def refuse(*_a):
+        raise OSError("exec format error")
+
+    monkeypatch.setattr(relaunch.os, "execve", refuse)
+    monkeypatch.setattr(relaunch, "_pending", object())
+    relaunch._exec(["/nonexistent/python", "-m", "kb_distillery.server", "--kb", "beta"])      # does not raise
+    assert relaunch._pending is None                                                           # a later switch may try again
+    assert "could not restart (exec format error)" in capsys.readouterr().err
+
+
 def test_windows_cannot_restart_in_place(restarts, monkeypatch):
     monkeypatch.setattr(relaunch.os, "name", "nt")
     with pytest.raises(relaunch.RelaunchError):
