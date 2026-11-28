@@ -1,0 +1,182 @@
+"""Flag `kb.multi`: GET /api/kb/kits, POST /api/kb (a new, empty knowledge base) and POST /api/kb/switch (the
+server restarts itself on another one). Off: all three are 404 and nothing is made."""
+import os
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from kb_distillery.config import kb as kbconfig
+from kb_distillery.config import paths
+from kb_distillery.server import relaunch
+from kb_distillery.server.app import create_app
+
+ORIGIN = {"Origin": "http://127.0.0.1:8765"}
+
+
+def _kb(bases, kb_id):
+    root = os.path.join(bases, kb_id)
+    os.makedirs(root)
+    with open(os.path.join(root, "kb.toml"), "w", encoding="utf-8") as f:
+        f.write(f'[kb]\nid = "{kb_id}"\nname = "{kb_id.title()}"\nschema_version = "1.5"\n')
+    os.makedirs(os.path.join(root, "wiki"))
+
+
+@pytest.fixture
+def bases(monkeypatch, tmp_path):
+    out = tmp_path / "kbs"
+    monkeypatch.setenv("KB_BASES_DIR", str(out))
+    for k in ("KB", "KB_ROOT", kbconfig.READ_ONLY_ENV):
+        monkeypatch.delenv(k, raising=False)
+    _kb(str(out), "alpha")
+    _kb(str(out), "beta")
+    monkeypatch.setattr(relaunch, "_bound", None)
+    monkeypatch.setattr(relaunch, "_pending", None)
+    return out
+
+
+@pytest.fixture
+def restarts(monkeypatch):
+    """The server's address is known and a restart is recorded instead of replacing the test process."""
+    seen = []
+    monkeypatch.setattr(relaunch, "_bound", ("127.0.0.1", 8765))
+    monkeypatch.setattr(relaunch, "_exec", seen.append)
+    monkeypatch.setattr(relaunch, "DELAY", 0)
+    return seen
+
+
+@pytest.mark.flag("kb.multi", False)
+def test_off_serves_nothing(bases, restarts):
+    with TestClient(create_app()) as c:
+        assert c.get("/api/kb/kits").status_code == 404
+        assert c.post("/api/kb", json={"id": "gamma", "name": "Gamma"}, headers=ORIGIN).status_code == 404
+        assert c.post("/api/kb/switch", json={"id": "beta"}, headers=ORIGIN).status_code == 404
+    assert not (bases / "gamma").exists()
+    assert relaunch._pending is None and restarts == []
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_kits_lists_base_first(bases):
+    with TestClient(create_app()) as c:
+        kits = c.get("/api/kb/kits").json()["kits"]
+    assert kits[0]["id"] == "base" and kits[0]["description"]
+    assert len({k["id"] for k in kits}) == len(kits)
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_create_makes_a_folder_with_its_own_repo(bases):
+    with TestClient(create_app()) as c:
+        r = c.post("/api/kb", json={"id": "productivity", "name": "Productivity", "kit": "base"}, headers=ORIGIN)
+        assert r.status_code == 200, r.text
+        row = {k["id"]: k for k in r.json()["kbs"]}["productivity"]
+        assert row["name"] == "Productivity" and row["git"]["repo"] and not row["error"]
+        root = bases / "productivity"
+        assert (root / "kb.toml").is_file() and (root / "raw" / "inbox").is_dir()
+        log = subprocess.run(["git", "-C", str(root), "log", "--oneline"], capture_output=True, text=True, check=True)
+        assert len(log.stdout.splitlines()) == 1
+        # the others are untouched: a knowledge base is its own folder
+        assert sorted(os.listdir(bases / "alpha")) == ["kb.toml", "wiki"]
+        assert c.post("/api/kb", json={"id": "productivity"}, headers=ORIGIN).status_code == 409
+
+
+@pytest.mark.flag("kb.multi", True)
+@pytest.mark.parametrize("body", [{"id": "Bad Id"}, {"id": ""}, {"id": "ok-id", "kit": "no-such-kit"}])
+def test_create_refuses_bad_input(bases, body):
+    with TestClient(create_app()) as c:
+        assert c.post("/api/kb", json=body, headers=ORIGIN).status_code == 422
+    assert sorted(p.name for p in bases.iterdir() if not p.name.startswith(".")) == ["alpha", "beta"]
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_switch_restarts_on_the_same_address(bases, restarts):
+    with TestClient(create_app()) as c:
+        r = c.post("/api/kb/switch", json={"id": "beta"}, headers=ORIGIN)
+        assert r.status_code == 200, r.text
+        assert r.json()["to"] == "beta" and r.json()["name"] == "Beta"
+        relaunch._pending.join(5)
+        assert len(restarts) == 1
+        argv = restarts[0]
+        assert argv[1:3] == ["-m", "kb_distillery.server"]
+        assert argv[argv.index("--kb") + 1] == "beta" and argv[argv.index("--port") + 1] == "8765"
+        assert "--no-open" in argv and "--no-build" in argv
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_switch_refusals(bases, restarts, monkeypatch):
+    from kb_distillery.ops import core as ops
+    with TestClient(create_app()) as c:
+        assert c.post("/api/kb/switch", json={"id": "nope"}, headers=ORIGIN).status_code == 404
+        monkeypatch.setattr(paths, "KB", SimpleNamespace(id="alpha", name="Alpha", root=str(bases / "alpha")))
+        assert c.post("/api/kb/switch", json={"id": "alpha"}, headers=ORIGIN).status_code == 409      # already here
+        monkeypatch.setattr(ops, "current_session", lambda root=None: {"op": "refine", "target": "x"})
+        r = c.post("/api/kb/switch", json={"id": "beta"}, headers=ORIGIN)
+        assert r.status_code == 409 and "edit session" in r.json()["detail"]
+    assert restarts == [] and relaunch._pending is None
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_a_server_that_does_not_know_its_address_cannot_restart(bases):
+    with TestClient(create_app()) as c:
+        r = c.post("/api/kb/switch", json={"id": "beta"}, headers=ORIGIN)
+    assert r.status_code == 409 and "distill launch --kb beta" in r.json()["detail"]
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_a_read_only_server_refuses_both(bases, restarts, monkeypatch):
+    monkeypatch.setenv(kbconfig.READ_ONLY_ENV, "1")
+    with TestClient(create_app()) as c:
+        assert c.post("/api/kb", json={"id": "gamma"}, headers=ORIGIN).status_code == 405
+        assert c.post("/api/kb/switch", json={"id": "beta"}, headers=ORIGIN).status_code == 405
+    assert not (bases / "gamma").exists() and restarts == []
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_a_running_ingest_job_holds_the_switch(bases, restarts, monkeypatch):
+    from kb_distillery.services import ingest_ui
+    monkeypatch.setattr(ingest_ui, "listing", lambda root=None, limit=50: [{"id": "0000aaaa", "status": "running"}])
+    with TestClient(create_app()) as c:
+        r = c.post("/api/kb/switch", json={"id": "beta"}, headers=ORIGIN)
+    assert r.status_code == 409 and "ingest job is still running" in r.json()["detail"]
+    assert restarts == []
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_an_app_on_a_read_only_example_can_still_make_a_knowledge_base_and_leave(bases, restarts, monkeypatch):
+    # `[kb] read_only` or an example kb (not KB_READ_ONLY=1): every other write is 403, these two write nothing into it
+    monkeypatch.setattr(kbconfig, "is_read_only", lambda root=None, examples=None: True)
+    with TestClient(create_app()) as c:
+        assert c.put("/api/kb/beta/star", json={"starred": True}, headers=ORIGIN).status_code == 403
+        assert c.post("/api/kb", json={"id": "gamma", "name": "Gamma"}, headers=ORIGIN).status_code == 200
+        assert c.post("/api/kb/switch", json={"id": "beta"}, headers=ORIGIN).status_code == 200
+    assert (bases / "gamma" / "kb.toml").is_file()
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_a_name_must_be_one_short_line(bases):
+    with TestClient(create_app()) as c:
+        assert c.post("/api/kb", json={"id": "gamma", "name": "two\nlines"}, headers=ORIGIN).status_code == 422
+        assert c.post("/api/kb", json={"id": "gamma", "name": "x" * 81}, headers=ORIGIN).status_code == 422
+    assert not (bases / "gamma").exists()
+
+
+def test_the_next_process_forgets_the_old_knowledge_base_only():
+    env = relaunch.next_env({"KB_ROOT": "/old", "KB": "old", "KB_READ_ONLY": "1", "KB_BASES_DIR": "/b", "PATH": "/bin"})
+    assert env == {"KB_READ_ONLY": "1", "KB_BASES_DIR": "/b", "PATH": "/bin"}
+
+
+def test_windows_cannot_restart_in_place(restarts, monkeypatch):
+    monkeypatch.setattr(relaunch.os, "name", "nt")
+    with pytest.raises(relaunch.RelaunchError):
+        relaunch.argv_for("beta")
+
+
+def test_one_restart_at_a_time(restarts, monkeypatch):
+    monkeypatch.setattr(relaunch, "_pending", None)
+    relaunch.schedule("beta", delay=30)
+    try:
+        with pytest.raises(relaunch.RelaunchError):
+            relaunch.schedule("alpha", delay=30)
+    finally:
+        relaunch._pending.cancel()
+    assert restarts == []

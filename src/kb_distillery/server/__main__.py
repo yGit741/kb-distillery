@@ -78,6 +78,8 @@ def main(argv=None):
     print("(Ctrl+C to stop)", flush=True)
     if not args.no_open:
         webbrowser.open(f"{base}{args.open_path}")
+    from kb_distillery.server import relaunch
+    relaunch.configure(args.host, args.port)      # POST /api/kb/switch restarts this process on the same address
     from kb_distillery.graph.cache import start_refresher
     start_refresher()                 # warm the graph snapshot in a daemon thread and keep it fresh (KB_GRAPH_WARM=0: off)
     # proxy_headers=False: the ASGI client stays the TCP peer, never an X-Forwarded-For value (the trusted-header

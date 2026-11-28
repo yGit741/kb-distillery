@@ -802,7 +802,8 @@ export interface paths {
         /** The active knowledge base: kb.toml, folder, git, types */
         get: operations["get_kb_api_kb_get"];
         put?: never;
-        post?: never;
+        /** Create a new, empty knowledge base in the bases dir (its own folder and git repo) */
+        post: operations["create_kb_api_kb_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -877,6 +878,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kb/kits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ontology kits a new knowledge base can start from */
+        get: operations["kb_kits_api_kb_kits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/kb/library": {
         parameters: {
             query?: never;
@@ -923,6 +941,23 @@ export interface paths {
         get: operations["kb_stats_api_kb_stats_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kb/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restart this server on another knowledge base (same address); ask GET /api/kb for the new id */
+        post: operations["switch_kb_api_kb_switch_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4589,6 +4624,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** KbCreate */
+        KbCreate: {
+            /** Id */
+            id: string;
+            /**
+             * Kit
+             * @default base
+             */
+            kit: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** KbDigestPart */
         KbDigestPart: {
             /**
@@ -4822,6 +4874,22 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** KbKit */
+        KbKit: {
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** KbKits */
+        KbKits: {
+            /** Kits */
+            kits: components["schemas"]["KbKit"][];
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * KbLibrary
          * @description The knowledge library (a local folder of bundles) and what a scan of it found.
@@ -4897,6 +4965,27 @@ export interface components {
         KbStarPut: {
             /** Starred */
             starred: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * KbSwitch
+         * @description The server is restarting on `to`: ask GET /api/kb until its id is `to`, then reload the page.
+         */
+        KbSwitch: {
+            /** Name */
+            name: string;
+            /** Previous */
+            previous: string | null;
+            /** To */
+            to: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** KbSwitchPost */
+        KbSwitchPost: {
+            /** Id */
+            id: string;
         } & {
             [key: string]: unknown;
         };
@@ -10050,6 +10139,51 @@ export interface operations {
             };
         };
     };
+    create_kb_api_kb_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KbCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbList"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     import_new_kb_api_kb_import_post: {
         parameters: {
             query?: never;
@@ -10160,6 +10294,33 @@ export interface operations {
             };
         };
     };
+    kb_kits_api_kb_kits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbKits"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_library_api_kb_library_get: {
         parameters: {
             query?: never;
@@ -10247,6 +10408,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KbGraphSizes"];
+                };
+            };
+        };
+    };
+    switch_kb_api_kb_switch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KbSwitchPost"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbSwitch"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -2,7 +2,10 @@
 
 Facts only, read from kb.toml, the folder and its git repo. The one write is the star set: the ids the user starred,
 in `<bases dir>/.stars.json` (a dotfile, so discovery skips it; never inside a kb). Switching the active knowledge
-base is a relaunch (`distill launch --kb <id|path>`): ROOT is resolved when the process starts.
+base is a relaunch (`distill launch --kb <id|path>`): ROOT is resolved when the process starts. With the runtime
+flag `kb.multi` the app does both itself: `check_create` says whether a new, empty knowledge base may be made in the
+bases dir (the router calls `init_kb.create`) and `check_switch` says whether this server may restart on another one
+(`kb_distillery.server.relaunch` does it).
 """
 import contextlib
 import fcntl
@@ -208,3 +211,90 @@ def graph_sizes(wait=False):
                 _SIZES_WORKER = threading.Thread(target=_drain, name="kb-sizes", daemon=True)
                 _SIZES_WORKER.start()
     return {"kbs": out, "pending": pending}
+
+
+MULTI_FLAG = "kb.multi"
+
+
+class KbActionError(Exception):
+    """A create or switch that cannot happen; `status` is the HTTP answer (404 unknown or dark, 409 not now, 422 bad input)."""
+
+    def __init__(self, message: str, status: int = 422):
+        super().__init__(message)
+        self.status = status
+
+
+def multi_on() -> bool:
+    from kb_distillery.services.pages import _flag_on
+    return bool(_flag_on(MULTI_FLAG))
+
+
+def _require_multi() -> None:
+    if not multi_on():                # a dark feature serves nothing
+        raise KbActionError("not found", 404)
+    if os.environ.get(kbconfig.READ_ONLY_ENV) == "1":      # the shared site: no folder is made, no restart
+        raise KbActionError(kbconfig.READ_ONLY_MESSAGE, 405)
+
+
+def kits():
+    """The ontology kits a new knowledge base can start from, `base` first."""
+    from kb_distillery.config import kit as kitconfig
+    _require_multi()
+    rows = []
+    for name in kitconfig.names():
+        try:
+            meta = kitconfig.load(name).get("kit", {})
+        except Exception:            # noqa: BLE001 — a kit that does not load is not offered
+            continue
+        rows.append({"id": name, "description": str(meta.get("description", "")) if isinstance(meta, dict) else ""})
+    rows.sort(key=lambda r: (r["id"] != "base", r["id"]))
+    return {"kits": rows}
+
+
+def check_create(kb_id: str, name: str) -> tuple[str, str]:
+    """(id, name) of a knowledge base that may be created now, cleaned; KbActionError otherwise. The folder itself is
+    made by `kb_distillery.init_kb.create`, an entry point the router calls (this layer sits below it)."""
+    _require_multi()
+    kb_id, name = (kb_id or "").strip(), (name or "").strip()
+    if len(name) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise KbActionError("the name must be one line of at most 80 characters")
+    if kb_id in kbconfig.discover():
+        raise KbActionError(f"a knowledge base {kb_id!r} already exists", 409)
+    return kb_id, name or kb_id
+
+
+def check_switch(kb_id: str) -> dict:
+    """`{"from": active id, "to": kb_id, "name": its name}` when this server may restart on `kb_id`; KbActionError otherwise.
+
+    Refused while an ops session is open on the active knowledge base (its unfinished edits would be left behind
+    with nobody looking at them) or an ingest job of this app is running (the restart would kill it). Not checked:
+    an open chat stream and the background graph refresh, which are safe to cut."""
+    from kb_distillery.ops import core as ops
+    _require_multi()
+    known = kbconfig.discover()
+    if kb_id not in known:
+        raise KbActionError(f"no knowledge base {kb_id!r} in {kbconfig.bases_dir()}", 404)
+    if paths.KB and os.path.realpath(paths.KB.root) == os.path.realpath(known[kb_id]):
+        raise KbActionError(f"{kb_id!r} is already the knowledge base of this app", 409)
+    try:
+        cfg = kbconfig.load_dir(known[kb_id], kb_id)
+    except kbconfig.KbConfigError as e:
+        raise KbActionError(f"{kb_id!r} cannot be opened: {e}", 409) from None
+    session = None
+    if paths.KB:
+        try:
+            session = ops.current_session(paths.ROOT)
+        except (OSError, ValueError):
+            session = None
+    if session:
+        raise KbActionError(f"an edit session is open here ({session.get('op')} {session.get('target')}): "
+                            "finish or abort it before switching", 409)
+    try:
+        from kb_distillery.services import ingest_ui
+        running = [j for j in ingest_ui.listing(limit=50) if j.get("status") == "running"]
+    except Exception:                # noqa: BLE001 — a list that cannot be read must not block the switch
+        running = []
+    if running:
+        raise KbActionError(f"{len(running)} ingest job{'s are' if len(running) != 1 else ' is'} still running here: "
+                            "wait for it to finish before switching", 409)
+    return {"from": paths.KB.id if paths.KB else None, "to": kb_id, "name": cfg.name}

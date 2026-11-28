@@ -108,6 +108,9 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
     getKbStats: () => run(() => client.GET("/api/kb/stats"), "/api/kb/stats"),
     starKb: (id, starred) =>
       run(() => client.PUT("/api/kb/{kb_id}/star", { params: { path: { kb_id: id } }, body: { starred } }), `/api/kb/${id}/star`),
+    listKbKits: () => run(() => client.GET("/api/kb/kits"), "/api/kb/kits"),
+    createKb: (req) => run(() => client.POST("/api/kb", { body: req }), "/api/kb"),
+    switchKb: (id) => run(() => client.POST("/api/kb/switch", { body: { id } }), "/api/kb/switch"),
     previewKbImport: (req) => postImport<T_.KbImportPreview>("/api/kb/import/validate", req),
     importKb: (req) => postImport<T_.KbImportResult>("/api/kb/import", req),
     getKbLibrary: () => run(() => client.GET("/api/kb/library"), "/api/kb/library"),

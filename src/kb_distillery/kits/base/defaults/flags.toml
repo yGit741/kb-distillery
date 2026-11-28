@@ -79,6 +79,16 @@ default = false
 envs = { local = true, private = false, public = false }
 
 [[flag]]
+name = "kb.multi"
+description = "Header menu: switch the app to another knowledge base (the server restarts itself on it) and create a new, empty one. Needs kb-view for the menu."
+owner = "maintainer"
+created = 2026-11-28
+expires = 2027-02-20
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
+
+[[flag]]
 name = "graph-relations"
 description = "Graph: typed relations (a page's `relations:` block plus computed kinds) in /api/graph, the Cypher edge types, the inspector's grouped connections and the query panel."
 owner = "maintainer"

@@ -31,6 +31,9 @@ This table is generated from the schema on `main`.
 | `GET /api/kb/list` | Knowledge bases the app can load; each row says whether it is starred. |
 | `GET /api/kb/stats` | Graph size of each one: concepts, sources, concept-to-concept edges (the header menu sorts by it). |
 | `PUT /api/kb/{id}/star` | Star or unstar one (`{"starred": true}`); kept in `<bases dir>/.stars.json`, never inside a kb. |
+| `GET /api/kb/kits` | Flag `kb.multi` (404 while it is off, like the next two): the kits a new knowledge base can start from. |
+| `POST /api/kb` | Create a new, empty knowledge base in the bases dir (`{"id", "name", "kit"}`): its own folder and git repo. 409 when the id exists, 422 on a bad id or kit. |
+| `POST /api/kb/switch` | Work in another knowledge base (`{"id"}`): the server restarts itself on it, on the same address; ask `GET /api/kb` until it names the new id. 409 while an edit session is open, or when the server was not started by `python -m kb_distillery.server`. |
 | `GET /api/pages` | Every page as a card, plus links and wanted pages. |
 | `GET /api/pages/{slug}` | One page: markdown, backlinks, suggestions. |
 | `GET /api/path` | Shortest undirected link paths between two pages. |
