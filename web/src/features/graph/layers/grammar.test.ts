@@ -24,6 +24,7 @@ const HAND: Layer[] = [
   L("style", "nodes", { nodes: [{ t: "type", value: "paper" }] }, { label: "title" }),
   L("style", "edges", { edges: [{ t: "type", value: "contradicts" }] }, { width: "thick" }),
   L("style", "edges", {}, { width: { by: "count" } }),
+  L("show", "nodes", { nodes: [{ t: "favoriteFocus" }] }),
 ];
 
 describe("the query language round trip", () => {

@@ -54,6 +54,11 @@ class FavoriteCond(Strict):
     t: Literal["favorite"]
 
 
+class FavoriteFocusCond(Strict):
+    """The favorites and the fewest pages that join them (a short tree over the links)."""
+    t: Literal["favoriteFocus"]
+
+
 class AboutCond(Strict):
     t: Literal["about"]
     phrase: str
@@ -151,7 +156,7 @@ class NotCond(Strict):
 
 
 NodeCond = Annotated[
-    Union[TypeCond, DegreeCond, HopsCond, NameCond, TextCond, FavoriteCond, AboutCond, InAreaCond, CreatedWithinCond,
+    Union[TypeCond, DegreeCond, HopsCond, NameCond, TextCond, FavoriteCond, FavoriteFocusCond, AboutCond, InAreaCond, CreatedWithinCond,
           LinkedFromTypeCond, PathsCond, ShortestCond, CommonCond, ComponentCond, CliqueCond, CoreCond, CutCond, BridgeCond,
           TopCond, CommunityCond, HasEdgeCond, MentionedInCond, NotCond, AllNodesCond],
     Field(discriminator="t")]

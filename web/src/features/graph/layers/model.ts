@@ -21,6 +21,8 @@ export type NodeCond =
   | { t: "name"; slugs: string[] }
   | { t: "text"; phrase: string }
   | { t: "favorite" }
+  /** Favorite Focus: the favorites and the fewest pages that join them (a short tree over the links), per part of the graph. */
+  | { t: "favoriteFocus" }
   /** Pages close in meaning to `phrase`. `slugs` is the answer of the meaning service (filled in before the layer is applied, see meaning.ts); `slug` marks "similar to this": the page whose own card asked. */
   | { t: "about"; phrase: string; slug?: string; slugs?: string[] }
   | { t: "inArea"; area: string }
@@ -178,6 +180,8 @@ export function describeNodeCond(c: NodeCond): string {
       return `mentioning "${c.phrase}"`;
     case "favorite":
       return "favorites";
+    case "favoriteFocus":
+      return "favorites and the pages that join them";
     case "about":
       return `about "${c.phrase}"`;
     case "inArea":
@@ -355,6 +359,51 @@ export function shortestRoute(adj: ReadonlyMap<string, ReadonlySet<string>>, a: 
   }
   order.reverse();
   return { ids: new Set(order), links: order.slice(1).map((id, i) => [order[i]!, id]) };
+}
+
+/**
+ * Favorite Focus: the smallest set of links found that joins the pages `marked`, with every page on those links. Per
+ * part of the graph: start from one marked page, then again and again bring in the nearest marked page by a shortest
+ * path to what is already joined (the shortest-path heuristic for a Steiner tree: at most twice the fewest links).
+ * A marked page no link reaches stays, alone. Stable: pages are taken in id order.
+ */
+export function joinTree(adj: ReadonlyMap<string, ReadonlySet<string>>, marked: Iterable<string>): { ids: Set<string>; links: [string, string][] } {
+  const left = new Set([...marked].sort());
+  const ids = new Set<string>();
+  const links: [string, string][] = [];
+  while (left.size) {
+    const start = left.values().next().value as string;
+    left.delete(start);
+    const tree = new Set([start]);
+    for (;;) {
+      // breadth first from the whole tree at once: the first marked page met is the nearest one
+      const from = new Map<string, string | null>([...tree].map((id) => [id, null]));
+      const queue = [...tree].sort();
+      let found: string | undefined;
+      for (let i = 0; i < queue.length && !found; i++) {
+        for (const o of [...(adj.get(queue[i]!) ?? [])].sort()) {
+          if (from.has(o)) continue;
+          from.set(o, queue[i]!);
+          if (left.has(o)) {
+            found = o;
+            break;
+          }
+          queue.push(o);
+        }
+      }
+      if (!found) break;
+      left.delete(found);
+      for (let at = found; ; ) {
+        const prev = from.get(at);
+        if (prev == null) break;
+        tree.add(at);
+        links.push([prev, at]);
+        at = prev;
+      }
+    }
+    tree.forEach((id) => ids.add(id));
+  }
+  return { ids, links };
 }
 
 /** The connected components of the pages `inside` (links with both ends inside), largest first, ties by first id. */
@@ -618,6 +667,22 @@ export function evaluate(vs: ViewStack, graph: EvalGraph): Evaluation {
           }
           keep = (n) => graph.favorites!.has(n.id);
           break;
+        case "favoriteFocus": {
+          if (!graph.favorites) {
+            skip(`${label}: favorites (not loaded here yet)`);
+            continue;
+          }
+          const marked = [...graph.favorites].filter((f) => byId.has(f));
+          // no favorite on this graph: say so and leave the view as it is, never a blank canvas
+          if (!marked.length) {
+            skip(`${label}: no favorite page yet (mark one from a page's menu)`);
+            continue;
+          }
+          const tree = joinTree(adj, marked);
+          routes.push(...tree.links);
+          keep = (n) => tree.ids.has(n.id);
+          break;
+        }
         case "about": {
           if (!c.slugs) {
             skip(`${label}: about "${c.phrase}" (${LINE_COPY.meaningOff})`);
