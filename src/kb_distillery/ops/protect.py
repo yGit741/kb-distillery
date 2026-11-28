@@ -36,15 +36,16 @@ def _now_text(root, path):
 
 def _head_levels(root, paths=()) -> dict[str, str]:
     """The levels of the last commit. A damaged committed file fails closed: a step that changes a wiki page is refused
-    until a step repairs the file (one that commits meta/protect.json itself, checked as it is written)."""
+    until a step that changes no page repairs the file (meta/protect.json alone, checked as it is written)."""
     from . import favorite
     text = favorite._head_text(root, pv.PROTECT_REL)
     try:
         return pv.parse(text)
     except ProtectError as e:
-        if pv.PROTECT_REL in paths or not any(favorite._slug_of(p) for p in paths):
+        if not any(favorite._slug_of(p) for p in paths):
             return {}
-        raise core.OpsError(f"{e} (in the last commit): repair the file and commit it before changing pages") from None
+        raise core.OpsError(f"{e} (in the last commit): repair the file and commit it on its own before changing "
+                            "pages") from None
 
 
 def violations(root, paths) -> dict[str, str]:
@@ -124,7 +125,13 @@ def hold_back(root, paths) -> tuple[list[str], dict[str, str]]:
         return list(paths), {}
     lowered = pv.PROTECT_REL in paths and pv.lowered(_head_levels(root, paths),
                                                     pv.parse(_now_text(root, pv.PROTECT_REL))) != {}
-    keep = [p for p in paths if favorite._slug_of(p) not in hit and not (lowered and p == pv.PROTECT_REL)]
+    held = {p for p in paths if favorite._slug_of(p) in hit}
+    # a held page that was renamed by hand: its new page waits with it, so the rename is never split in two
+    gone = [p for p in held if not os.path.exists(os.path.join(root, p))]
+    new = [p for p in paths if favorite._slug_of(p) and p not in held and os.path.exists(os.path.join(root, p))
+           and favorite._head_text(root, p) is None]
+    held |= {p for p in new if favorite._slug_of(p) in set(favorite._renames(root, gone, new).values())} if gone else set()
+    keep = [p for p in paths if p not in held and not (lowered and p == pv.PROTECT_REL)]
     return keep, hit
 
 

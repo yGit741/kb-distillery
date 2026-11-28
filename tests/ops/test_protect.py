@@ -181,3 +181,24 @@ def test_a_confirmed_delete_leaves_a_hand_edited_file_alone(kb):  # noqa: F811
     os.remove(page_path(kb, "beta"))
     core.commit(root=kb, confirm_protected=True)
     assert pv.load(kb) == {"beta": "structure", "gamma": "content"}
+
+
+def test_a_held_rename_keeps_its_new_page_back_too(kb):  # noqa: F811
+    ops_protect.set_level("beta", "structure", root=kb)
+    os.rename(page_path(kb, "beta"), page_path(kb, "beta-renamed"))
+    keep = core._hold_back_protected(kb, ["wiki/beta.md", "wiki/beta-renamed.md", "wiki/gamma.md"])
+    assert keep == ["wiki/gamma.md"]
+
+
+def test_the_repair_of_a_damaged_file_cannot_carry_page_changes(kb):  # noqa: F811
+    ops_protect.set_level("alpha", "content", root=kb)
+    with open(os.path.join(kb, pv.PROTECT_REL), "w", encoding="utf-8") as f:
+        f.write("{not json")
+    git(kb, "add", pv.PROTECT_REL)
+    git(kb, "commit", "-q", "-m", "chore: a raw edit (test only)")
+    core.begin("refine", "edit", "x", root=kb)
+    pv.write(kb, {})
+    append(kb, "alpha", "Changed under cover of the repair.\n")
+    with pytest.raises(core.OpsError, match="on its own"):
+        core.commit(root=kb)
+    core.abort(root=kb)
