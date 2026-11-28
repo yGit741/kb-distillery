@@ -149,6 +149,7 @@ def test_the_prompt_learns_the_graph_theory_words_only_with_the_flag():
     # both: favorite only when asked, and a request no condition expresses keeps what is true and says what was left out
     for p in (on, off):
         assert "Use favorite only when the request says favourite" in p
+        assert "favorite focus (the favorites and the fewest pages" in p and '{"t":"favoriteFocus"}' in p
         assert "say in the explanation what was left out" in p
         # and one worked example does exactly that
         assert "the year is not a condition, so it is left out" in p
@@ -171,3 +172,12 @@ def test_the_explanation_is_one_sentence(monkeypatch):
     assert lt.translate("papers to read", vocabulary=VOCAB)["explanation"] == "Papers; reading status is not a condition."
     fake_ask(monkeypatch, json.dumps({"layers": [layer], "explanation": "  Papers, e.g. v1.2 and all  "}))
     assert lt.translate("papers", vocabulary=VOCAB)["explanation"] == "Papers, e.g. v1.2 and all"
+
+
+def test_favorite_focus_validates_and_prints_like_the_browser():
+    from kb_distillery.graph.layers import Layer
+    from kb_distillery.graph.layers_translate import print_layer
+
+    layer = Layer.model_validate({"id": "L1", "kind": "show", "target": "nodes", "text": "",
+                                  "subgraph": {"nodes": [{"t": "favoriteFocus"}]}})
+    assert "favorite focus" in print_layer(layer)

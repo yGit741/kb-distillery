@@ -40,7 +40,7 @@ A layer is one of:
 Page conditions (kind "nodes"):
   all | type <t> [or <t> ...] | degree <op> <n> | within <n> hops of "<page>"|favorites|this
   | paths between "<page>" and "<page>" up to <n> hops | having edge <type> [exists = false]
-  | linked_from type <t> | created > <days>d | in area "<area>" | about "<phrase>" | favorite
+  | linked_from type <t> | created > <days>d | in area "<area>" | about "<phrase>" | favorite | favorite focus
   | mentioned_in chat "<title>" | text "<phrase>" | name "<page>" [or "<page>" ...] | not <condition>
 Link conditions (target "edges"): all | type <t> | count <op> <n> | direction in|out|both | between "<page>" and "<page>"
 <op> is one of >= <= > < =. Names are page titles or slugs, quoted. Style values: color by
@@ -54,7 +54,8 @@ two layers). The legend's colour names map to values: theme -> area, type or kin
 digest status -> depth, date added -> added, recency -> recency, source count -> evidence, source support -> support.
 Never answer color "type" (it draws as the theme). Words for links counted on screen: orphans or isolated -> degree = 0,
 leaves -> degree = 1, hubs -> degree >= 8. "don't show", "exclude", "without", "no", "remove" mean hide.
-Use favorite only when the request says favourite, starred or pinned. When the request asks for something no condition
+Use favorite only when the request says favourite, starred or pinned; favorite focus (the favorites and the fewest pages
+that join them) only when it asks how the favourites connect. When the request asks for something no condition
 expresses (a reading status, a year, an author), answer the nearest condition that is still true to it, such as the page
 type, and say in the explanation what was left out."""
 
@@ -87,6 +88,7 @@ Node conditions: {"t":"type","value":"paper" or ["paper","idea"]} {"t":"degree",
   {"t":"hops","of":"<page>"|"$favorites"|"$focus","n":2} {"t":"paths","a":"<page>","b":"<page>","n":3}
   {"t":"hasEdge","type":"contradicts","exists":false (omit for "has")} {"t":"linkedFromType","type":"paper"}
   {"t":"createdWithin","days":30} {"t":"inArea","area":"<area>"} {"t":"about","phrase":"..."} {"t":"favorite"}
+  {"t":"favoriteFocus"}
   {"t":"mentionedIn","chat":"<title>"} {"t":"text","phrase":"..."} {"t":"name","slugs":["<page>"]}
   {"t":"not","cond":<node condition>} {"t":"all"}
 Link conditions: {"t":"type","value":"supports"} {"t":"count","op":">","n":1} {"t":"direction","value":"in"|"out"|"both"}
@@ -317,6 +319,8 @@ def _node(c):
         return f"about {_quote(c.phrase)}"
     if t == "favorite":
         return "favorite"
+    if t == "favoriteFocus":
+        return "favorite focus"
     if t == "mentionedIn":
         return f"mentioned_in chat {_quote(c.chat)}"
     if t == "text":

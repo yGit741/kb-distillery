@@ -3749,6 +3749,17 @@ export interface components {
              */
             t: "favorite";
         };
+        /**
+         * FavoriteFocusCond
+         * @description The favorites and the fewest pages that join them (a short tree over the links).
+         */
+        FavoriteFocusCond: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "favoriteFocus";
+        };
         /** FavoriteList */
         FavoriteList: {
             /** Slugs */
@@ -5519,7 +5530,7 @@ export interface components {
         /** NotCond */
         NotCond: {
             /** Cond */
-            cond: components["schemas"]["TypeCond"] | components["schemas"]["DegreeCond"] | components["schemas"]["HopsCond"] | components["schemas"]["NameCond"] | components["schemas"]["TextCond"] | components["schemas"]["FavoriteCond"] | components["schemas"]["AboutCond"] | components["schemas"]["InAreaCond"] | components["schemas"]["CreatedWithinCond"] | components["schemas"]["LinkedFromTypeCond"] | components["schemas"]["PathsCond"] | components["schemas"]["ShortestCond"] | components["schemas"]["CommonCond"] | components["schemas"]["ComponentCond"] | components["schemas"]["CliqueCond"] | components["schemas"]["CoreCond"] | components["schemas"]["CutCond"] | components["schemas"]["BridgeCond"] | components["schemas"]["TopCond"] | components["schemas"]["CommunityCond"] | components["schemas"]["HasEdgeCond"] | components["schemas"]["MentionedInCond"] | components["schemas"]["NotCond"] | components["schemas"]["AllNodesCond"];
+            cond: components["schemas"]["TypeCond"] | components["schemas"]["DegreeCond"] | components["schemas"]["HopsCond"] | components["schemas"]["NameCond"] | components["schemas"]["TextCond"] | components["schemas"]["FavoriteCond"] | components["schemas"]["FavoriteFocusCond"] | components["schemas"]["AboutCond"] | components["schemas"]["InAreaCond"] | components["schemas"]["CreatedWithinCond"] | components["schemas"]["LinkedFromTypeCond"] | components["schemas"]["PathsCond"] | components["schemas"]["ShortestCond"] | components["schemas"]["CommonCond"] | components["schemas"]["ComponentCond"] | components["schemas"]["CliqueCond"] | components["schemas"]["CoreCond"] | components["schemas"]["CutCond"] | components["schemas"]["BridgeCond"] | components["schemas"]["TopCond"] | components["schemas"]["CommunityCond"] | components["schemas"]["HasEdgeCond"] | components["schemas"]["MentionedInCond"] | components["schemas"]["NotCond"] | components["schemas"]["AllNodesCond"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -7509,7 +7520,7 @@ export interface components {
             /** Edges */
             edges?: (components["schemas"]["EdgeTypeCond"] | components["schemas"]["DirectionCond"] | components["schemas"]["EndpointsCond"] | components["schemas"]["CountCond"] | components["schemas"]["AllEdgesCond"])[] | null;
             /** Nodes */
-            nodes?: (components["schemas"]["TypeCond"] | components["schemas"]["DegreeCond"] | components["schemas"]["HopsCond"] | components["schemas"]["NameCond"] | components["schemas"]["TextCond"] | components["schemas"]["FavoriteCond"] | components["schemas"]["AboutCond"] | components["schemas"]["InAreaCond"] | components["schemas"]["CreatedWithinCond"] | components["schemas"]["LinkedFromTypeCond"] | components["schemas"]["PathsCond"] | components["schemas"]["ShortestCond"] | components["schemas"]["CommonCond"] | components["schemas"]["ComponentCond"] | components["schemas"]["CliqueCond"] | components["schemas"]["CoreCond"] | components["schemas"]["CutCond"] | components["schemas"]["BridgeCond"] | components["schemas"]["TopCond"] | components["schemas"]["CommunityCond"] | components["schemas"]["HasEdgeCond"] | components["schemas"]["MentionedInCond"] | components["schemas"]["NotCond"] | components["schemas"]["AllNodesCond"])[] | null;
+            nodes?: (components["schemas"]["TypeCond"] | components["schemas"]["DegreeCond"] | components["schemas"]["HopsCond"] | components["schemas"]["NameCond"] | components["schemas"]["TextCond"] | components["schemas"]["FavoriteCond"] | components["schemas"]["FavoriteFocusCond"] | components["schemas"]["AboutCond"] | components["schemas"]["InAreaCond"] | components["schemas"]["CreatedWithinCond"] | components["schemas"]["LinkedFromTypeCond"] | components["schemas"]["PathsCond"] | components["schemas"]["ShortestCond"] | components["schemas"]["CommonCond"] | components["schemas"]["ComponentCond"] | components["schemas"]["CliqueCond"] | components["schemas"]["CoreCond"] | components["schemas"]["CutCond"] | components["schemas"]["BridgeCond"] | components["schemas"]["TopCond"] | components["schemas"]["CommunityCond"] | components["schemas"]["HasEdgeCond"] | components["schemas"]["MentionedInCond"] | components["schemas"]["NotCond"] | components["schemas"]["AllNodesCond"])[] | null;
         };
         /** SuggestedPage */
         SuggestedPage: {
