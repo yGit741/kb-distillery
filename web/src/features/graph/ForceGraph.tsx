@@ -151,6 +151,8 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
     if (!el) return;
     const g: Instance = createForceGraph()(el);
     fg.current = g;
+    /** a node drag is under way: its first step has held the other pages */
+    let dragging = false;
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel(() => "")
@@ -189,8 +191,22 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       .onRenderFramePre((ctx, s) => latest.current.drawFramePre?.(ctx, s))
       .onZoom((t) => latest.current.onZoom(t.k))
       // dragging moves the dragged page only: force-graph warms the whole layout up while a node is dragged
-      // (alphaTarget 0.3), which set every other page drifting
-      .onNodeDrag(() => void (g as unknown as { d3AlphaTarget(t: number): unknown }).d3AlphaTarget(0))
+      // (alphaTarget 0.3 on its inner instance, which the outer one does not expose: calling d3AlphaTarget here threw
+      // on every drag step), which set every other page drifting. So the first step of a drag holds every other
+      // page where it is, with the same holds a data change uses; the engine's stop releases them.
+      .onNodeDrag((n) => {
+        if (dragging) return;
+        dragging = true;
+        for (const m of g.graphData().nodes as SimNode[]) {
+          if (m === n || m.fx != null || m.x == null || m.y == null) continue;
+          m.fx = m.x;
+          m.fy = m.y;
+          held.current.push({ n: m, x: m.x, y: m.y });
+        }
+      })
+      .onNodeDragEnd(() => {
+        dragging = false;
+      })
       .onEngineStop(() => {
         releaseHeld();
         latest.current.onEngineStop();
