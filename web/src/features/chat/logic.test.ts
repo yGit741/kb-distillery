@@ -1,5 +1,5 @@
 import { fmtUsd, tokenLine } from "./format";
-import { isCustom, parsePrompts, pick, setEdit, systemFor } from "./prompts";
+import { commandOf, isCustom, modeMatches, parseModeLine, parsePrompts, pick, setEdit, systemFor } from "./prompts";
 import { authPayload, authValue, backendLabel, effectiveBackend, parseStatus } from "./status";
 import { applyEvent, canSave, dropLastTurn, historyOf, savableMessages, type Chat } from "./thread";
 import { chatStatus } from "./fixtures";
@@ -117,5 +117,28 @@ describe("billingDetails", () => {
     const { billingDetails } = await import("./status");
     expect(billingDetails(parseStatus(chatStatus())).api.hint).toBe('Key sk-ant-…abcd from saved key "personal"');
     expect(billingDetails(parseStatus(chatStatus({ key_hint: "" }))).api.hint).toBe('Key from saved key "personal"');
+  });
+});
+
+describe("slash modes", () => {
+  const modes = parsePrompts([
+    { id: "query", title: "Ask", description: "", text: "a" },
+    { id: "brainstorm", title: "Brainstorm", description: "", text: "b" },
+    { id: "overview", title: "All I know", description: "", text: "c" },
+  ]);
+  it("names a mode by the first word of its title", () => {
+    expect(modes.map(commandOf)).toEqual(["ask", "brainstorm", "all"]);
+  });
+  it("a bare slash lists every mode, a prefix narrows it, a space ends the list", () => {
+    expect(modeMatches(modes, "/").map((p) => p.id)).toEqual(["query", "brainstorm", "overview"]);
+    expect(modeMatches(modes, "/br").map((p) => p.id)).toEqual(["brainstorm"]);
+    expect(modeMatches(modes, "/brainstorm ")).toEqual([]);
+    expect(modeMatches(modes, "hello /")).toEqual([]);
+  });
+  it("/mode question uses that mode once; an unknown word is an ordinary question", () => {
+    expect(parseModeLine(modes, "/all tensor rank")).toEqual({ id: "overview", text: "tensor rank" });
+    expect(parseModeLine(modes, "/overview rank")).toEqual({ id: "overview", text: "rank" });
+    expect(parseModeLine(modes, "/etc/hosts is what")).toBeNull();
+    expect(parseModeLine(modes, "/all")).toBeNull();
   });
 });

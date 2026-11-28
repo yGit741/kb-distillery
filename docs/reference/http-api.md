@@ -76,7 +76,7 @@ This table is generated from the schema on `main`.
 | `GET /api/flags` | The flag registry and each flag's value. |
 | `PUT /api/flags/{name}` | Set or clear a runtime flag override. Needs the owner token. |
 | `GET /api/backlog` | Backlog items with plan status. |
-| `POST /api/chat` | Ask the chat. The reply is a server-sent event stream. |
+| `POST /api/chat` | Ask the chat. The reply is a server-sent event stream. With the agent backend and no scope, `kbs` (ids from `/api/kb/list`) lets the agent also read those knowledge bases: their `wiki/` and text `raw/` files, read-only, for that turn. |
 | `GET /api/chat/status` | Backend, auth, keys (hints only) and spend. |
 | `GET /api/chat/settings`, `POST /api/chat/settings` | Read and update chat settings. |
 | `GET /api/chat/prompts` | Prompt presets. |

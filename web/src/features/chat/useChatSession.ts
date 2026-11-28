@@ -17,6 +17,11 @@ export interface SendOptions {
   auth: { auth_mode: string; active_key?: string };
   /** appended to the answer's meta line (template title, custom flag) */
   label: string;
+  /** agent backend: other knowledge bases the agent also reads (ids of /api/kb/list) */
+  kbs?: string[];
+  /** agent mode: uploaded attachment ids for this turn, and the session dir they were uploaded under */
+  attachments?: string[];
+  attachmentSession?: string;
 }
 
 const KEY = "kbchat.chat";
@@ -100,6 +105,9 @@ export function useChatSession() {
             scope: opts.scope || undefined,
             session: base.session,
             ...skillsRequest(base.id),
+            ...(opts.kbs?.length ? { kbs: opts.kbs } : {}),
+            ...(opts.attachmentSession ? { attachment_session: opts.attachmentSession } : {}),
+            ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
             system: opts.system,
             ...opts.auth,
             ...(picks ? { effort: picks.effort, ...(opts.backend === "agent" && picks.billing ? { billing: picks.billing } : {}) } : {}),
