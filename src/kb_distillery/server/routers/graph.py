@@ -1,12 +1,18 @@
 """GET /api/graph — the wiki link graph; `?layer=raw` merges the private data layer in; `?kb=a,b` shows other
-knowledge bases (read-only), several on one canvas with ids `<kb>:<slug>`."""
+knowledge bases (read-only), several on one canvas with ids `<kb>:<slug>`; with the runtime flag `graph.all-kbs`
+(and `graph-relations`) that canvas also carries `near-kb` relations between pages of different knowledge bases (kb_distillery.graph.cross_kb)."""
+import logging
+
 from fastapi import APIRouter, HTTPException, Query
 
 from kb_distillery.server.models.graph import GraphSnapshot
 from kb_distillery.services import kbview
+from kb_distillery.services.pages import _flag_on
+from kb_distillery.graph import cross_kb
 from kb_distillery.graph.cache import cached_graph_snapshot
 from kb_distillery.graph.snapshot import merge_snapshots
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["graph"])
 
 
@@ -28,4 +34,12 @@ def get_graph(layer: str = Query("", description="`raw` adds the data layer; any
         snap = cached_graph_snapshot(layer=raw, view=None if v.active else v)
         snap["kbs"] = [{"id": v.id, "name": v.name, "active": v.active}]
         return snap
-    return merge_snapshots([(v, cached_graph_snapshot(view=None if v.active else v)) for v in views])
+    merged = merge_snapshots([(v, cached_graph_snapshot(view=None if v.active else v)) for v in views])
+    # nearness between the knowledge bases, computed for this view only. It rides on the typed relations, so it is
+    # sent only while those are (flag graph-relations): a client that reads "relations present" as that flag stays right
+    if merged.get("relations") is not None and _flag_on(cross_kb.FLAG):
+        try:
+            merged = cross_kb.add_to(merged, views)
+        except Exception:      # noqa: BLE001 — nearness is an overlay: the canvas keeps its graph without it
+            log.exception("near-kb relations could not be computed; the graph is sent without them")
+    return merged

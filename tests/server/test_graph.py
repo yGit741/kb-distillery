@@ -23,7 +23,9 @@ def test_graph_valid_model_and_legacy_keys(client, legacy):
     assert r.status_code == 200
     body = r.json()
     GraphSnapshot.model_validate(body)
-    assert set(body) - {"layer", "kbs", "relations"} == set(legacy) - {"relations"}   # `schema` keeps its legacy key via the alias
+    # `schema` keeps its legacy key via the alias; `cross_kb` is only filled on a canvas of several knowledge bases
+    assert set(body) - {"layer", "kbs", "relations", "cross_kb"} == set(legacy) - {"relations"}
+    assert body["cross_kb"] is None
     assert body["node_count"] == len(body["nodes"]) == legacy["node_count"]
     assert body["link_count"] == len(body["links"])
     assert {k for n in body["nodes"] for k in n} >= {"id", "layer", "depth", "inDegree", "path"}
