@@ -341,7 +341,9 @@ def _step(slug: str, sha12: str, page: str, mark_id: int, edit, action: str, rep
             log_before = _read(root, core.LOG_PATH) if os.path.isfile(os.path.join(root, core.LOG_PATH)) else None
             _write(root, rel, after)
             try:
-                commit = core.commit_op("refine", slug, summary, paths=[rel], root=root, _locked=True)
+                # the owner decided this mark in the app: that click is the approval a protected page asks for
+                commit = core.commit_op("refine", slug, summary, paths=[rel], root=root, _locked=True,
+                                        confirm_protected=True)
             except Exception as e:  # noqa: BLE001
                 _write(root, rel, before)
                 if log_before is not None and _read(root, core.LOG_PATH) != log_before:

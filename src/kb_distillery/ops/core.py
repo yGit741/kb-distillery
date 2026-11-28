@@ -421,10 +421,12 @@ def _log_step(root, op, target, summary, dirty):
 
 
 def commit_op(op, target, summary=None, paths=None, lint=True, trailers=None, root=ROOT, _locked=False,
-              push=True, confirm_favorite=False):
+              push=True, confirm_favorite=False, confirm_protected=False):
     """Commit one knowledge operation. Returns the new sha, or None if nothing changed.
 
     `paths` = files this operation changed (see knowledge_state / changed_since).
+    `confirm_favorite` lets the step delete a favorite page; `confirm_protected` says the owner approved a change to a
+    protected page (meta/protect.json, see kb_distillery.ops.protect), recorded in a KB-Protect-Approved trailer.
     Generated files and meta/log.md are added when dirty; think/ and files owned by
     other open sessions are never included. The step is pushed right away (see push_main)
     so main never sits ahead of origin waiting for the night.
@@ -450,6 +452,11 @@ def commit_op(op, target, summary=None, paths=None, lint=True, trailers=None, ro
         if chosen and op not in ("undo", "restore"):
             from . import favorite          # lazy: favorite imports this module for the step itself
             chosen += favorite.apply_to_step(root, chosen, confirm_favorite)
+            from . import protect           # lazy, like favorite
+            extra, approved = protect.apply_to_step(root, chosen, confirm_protected)
+            chosen += extra
+            if approved:
+                trailers = {**(trailers or {}), protect.TRAILER: ", ".join(approved)}
         if not chosen:
             return None
         version = cp.next_version(root)
@@ -532,14 +539,14 @@ def begin(op, target, summary=None, root=ROOT):
     return session
 
 
-def commit(summary=None, root=ROOT, confirm_favorite=False):
+def commit(summary=None, root=ROOT, confirm_favorite=False, confirm_protected=False):
     s = current_session(root)
     if not s:
         raise OpsError("no ops session open — use `pixi run ops -- begin <op> <target> \"why\"`")
     baseline = {k: tuple(v) if v else None for k, v in s["baseline"].items()}
     paths = changed_since(baseline, root)
     sha = commit_op(s["op"], s["target"], summary or s.get("summary"), paths=paths, root=root,
-                    confirm_favorite=confirm_favorite)
+                    confirm_favorite=confirm_favorite, confirm_protected=confirm_protected)
     _clear(root, "current.json")
     if not sha:
         print("nothing changed since begin — session closed")
@@ -939,6 +946,21 @@ def nightly_autofix(root=ROOT, record=None, run=subprocess.run):
     return results, why
 
 
+def _hold_back_protected(root, paths):
+    """Leftovers nobody approved never carry a change to a protected page: those stay uncommitted, named here, and the
+    rest of the sync (the other leftovers, the push) goes on."""
+    from . import protect
+    try:
+        keep, held = protect.hold_back(root, paths)
+    except OpsError as e:
+        print(f"leftovers not committed: {e}")
+        return []
+    for slug, why in sorted(held.items()):
+        print(f"leftovers: {slug} is protected and {why}: left uncommitted until the owner commits it "
+              "(`ops commit --confirm-protected`) or reverts it")
+    return keep
+
+
 def _sync(push, dry_run, root, prefer=None):
     with ops_lock(root, blocking=False):
         if current_branch(root) != "main" or in_progress(root):
@@ -954,6 +976,7 @@ def _sync(push, dry_run, root, prefer=None):
             print("open sessions — leftovers wait for the next sync")
         else:
             leftovers = [p for p in changed_paths(root)["knowledge"] if not is_human_path(p)]
+            leftovers = _hold_back_protected(root, leftovers)
             if leftovers:
                 pending = _read(root, "pending.json") or {}
                 commit_op(pending.get("op", "refine"), pending.get("target", "leftovers"),

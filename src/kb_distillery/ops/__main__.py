@@ -4,7 +4,7 @@
     log [-n 20] [--kb|--infra]           first-parent history (kb-x.y.z / #N)
     snapshots                            list snapshot tags
     begin <op> <target> ["why"]          open a free-form edit session (refine, digest, …)
-    commit ["summary"] [--no-push] [--confirm-favorite]   commit what changed since begin (pushed right away)
+    commit ["summary"] [--no-push] [--confirm-favorite] [--confirm-protected]   commit what changed since begin (pushed right away)
     abort                                close the session without committing
     undo <sha>                           reverse one knowledge step (new kb(undo) commit)
     restore <kb-x.y.z>                   bring wiki/ back to a snapshot (new kb(restore) commit)
@@ -20,6 +20,8 @@
     view rename <id> <name>              rename a pinned view
     favorite add|remove <slug>           mark / unmark a wiki page as a favorite in meta/favorites.json (one knowledge step)
     favorite list                        the favorite slugs
+    protect set <slug> none|structure|content   protect a page in meta/protect.json (one knowledge step; the owner's switch)
+    protect list                         the protected pages and their levels
 """
 import argparse
 import json
@@ -64,6 +66,8 @@ def main(argv=None):
     c.add_argument("summary", nargs="?")
     c.add_argument("--no-push", action="store_true", help="commit only (offline); the nightly sync pushes later")
     c.add_argument("--confirm-favorite", action="store_true", help="allow deleting a page that is a favorite")
+    c.add_argument("--confirm-protected", action="store_true",
+                   help="the owner approved this change to a protected page (meta/protect.json)")
     sub.add_parser("abort")
     u = sub.add_parser("undo")
     u.add_argument("sha")
@@ -93,6 +97,8 @@ def main(argv=None):
     rc.add_argument("paths", nargs="+")
     rc.add_argument("--no-push", action="store_true", help="commit only (offline); the nightly sync pushes later")
     rc.add_argument("--confirm-favorite", action="store_true", help="allow deleting a page that is a favorite")
+    rc.add_argument("--confirm-protected", action="store_true",
+                    help="the owner approved this change to a protected page (meta/protect.json)")
     ad = sub.add_parser("adopt-history")
     ad.add_argument("bundle")
     ad.add_argument("--checkout", help="checkout to update (default: this one)")
@@ -119,6 +125,13 @@ def main(argv=None):
         f_.add_argument("slug")
         f_.add_argument("--no-push", action="store_true", help="commit only (offline); the nightly sync pushes later")
     fsub.add_parser("list")
+    pr = sub.add_parser("protect", help="protected pages (meta/protect.json), one knowledge step each")
+    psub = pr.add_subparsers(dest="protect_cmd", required=True)
+    ps = psub.add_parser("set")
+    ps.add_argument("slug")
+    ps.add_argument("level", choices=["none", "structure", "content"])
+    ps.add_argument("--no-push", action="store_true", help="commit only (offline); the nightly sync pushes later")
+    psub.add_parser("list")
     args = p.parse_args(argv)
     if getattr(args, "no_push", False):
         os.environ["KB_NO_PUSH"] = "1"
@@ -134,7 +147,8 @@ def main(argv=None):
         elif args.cmd == "begin":
             core.begin(args.op, args.target, args.summary)
         elif args.cmd == "commit":
-            core.commit(args.summary, confirm_favorite=args.confirm_favorite)
+            core.commit(args.summary, confirm_favorite=args.confirm_favorite,
+                        confirm_protected=args.confirm_protected)
         elif args.cmd == "abort":
             core.abort()
         elif args.cmd == "undo":
@@ -166,7 +180,7 @@ def main(argv=None):
                 else:
                     paths.append(p_)
             if not core.commit_op(args.op, args.target, args.summary, paths=paths, root=core.ROOT,
-                                  confirm_favorite=args.confirm_favorite):
+                                  confirm_favorite=args.confirm_favorite, confirm_protected=args.confirm_protected):
                 print("nothing to commit for those paths")
         elif args.cmd == "adopt-history":
             from .adopt import adopt
@@ -178,6 +192,17 @@ def main(argv=None):
             else:
                 out = (fav_mod.add if args.favorite_cmd == "add" else fav_mod.remove)(args.slug, root=core.ROOT)
                 print(f"favorite {args.favorite_cmd} {args.slug}: " + (out["version"] or f"no step ({out.get('reason')})"))
+        elif args.cmd == "protect":
+            from . import protect as protect_mod
+            try:
+                if args.protect_cmd == "list":
+                    print("\n".join(f"{s}  {lv}" for s, lv in protect_mod.list_levels(core.ROOT).items()))
+                else:
+                    out = protect_mod.set_level(args.slug, args.level, root=core.ROOT)
+                    print(f"protect {args.slug} {args.level}: " + (out["version"] or f"no step ({out.get('reason')})"))
+            except protect_mod.ProtectError as e:
+                print(f"ops: {e}", file=sys.stderr)
+                return 1
         elif args.cmd == "view":
             from . import view as view_mod
             if args.view_cmd == "pin":

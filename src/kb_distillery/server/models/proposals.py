@@ -61,6 +61,7 @@ class Hunk(ApiModel):
     at: int = 0
     span: int = 0
     klass: str = ""                 # links | format | typos | claims | structure | new_page | tombstone | merge | split | rename
+    needs_owner: bool = False       # a protected page's change (meta/protect.json): only the owner's own accept applies it
 
 
 class DroppedHunk(ApiModel):
@@ -141,6 +142,7 @@ class ProposalSummary(ApiModel):
     tiers: dict[str, int] = {}          # hunks per trust tier: auto_apply | review | explicit
     stale_pages: list[str] = []         # pages that changed since the proposal was made (open ones only)
     top_class: str = ""                 # the riskiest class present (claims > structure > new_page > ... > typos)
+    protected: dict[str, str] = {}      # its pages the owner protected: slug -> structure | content
 
 
 class ProposalGroup(ApiModel):
@@ -173,6 +175,7 @@ class Proposal(ApiModel):
     checks: Checks
     counts: Counts
     check_counts: CheckCounts
+    protected: dict[str, str] = {}      # its pages the owner protected: slug -> structure | content
     applied: Applied | None = None
     undone: Undone | None = None
 

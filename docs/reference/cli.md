@@ -111,7 +111,7 @@ usage: ops [-h] {status,log,snapshots,begin,commit,abort,undo,restore,snapshot,s
 | `log [-n 20] [--kb\|--infra]` | First-parent history. |
 | `snapshots` | List snapshot tags. |
 | `begin <op> <target> ["why"]` | Open a free-form edit session. |
-| `commit ["summary"] [--no-push] [--confirm-favorite]` | Commit what changed since `begin`. A step that deletes a favorite page is refused without `--confirm-favorite`. |
+| `commit ["summary"] [--no-push] [--confirm-favorite] [--confirm-protected]` | Commit what changed since `begin`. A step that deletes a favorite page is refused without `--confirm-favorite`; one that changes a protected page beyond its level without `--confirm-protected`. |
 | `abort` | Close the session without committing. |
 | `undo <sha>` | Reverse one knowledge step as a new `kb(undo)` commit. |
 | `restore <kb-x.y.z>` | Bring `wiki/` back to a snapshot as a new `kb(restore)` commit. |
@@ -127,6 +127,8 @@ usage: ops [-h] {status,log,snapshots,begin,commit,abort,undo,restore,snapshot,s
 | `view rename <id> <name>` | Rename a pinned view (one knowledge step). |
 | `favorite add <slug>` / `favorite remove <slug>` | Mark or unmark a wiki page as a favorite in `meta/favorites.json`, one knowledge step each. |
 | `favorite list` | The favorite slugs. |
+| `protect set <slug> none\|structure\|content` | Protect a wiki page in `meta/protect.json` (or lift it), one knowledge step. |
+| `protect list` | The protected pages and their levels. |
 
 ## ingest
 

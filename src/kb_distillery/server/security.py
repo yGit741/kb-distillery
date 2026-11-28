@@ -275,7 +275,7 @@ class ProxyAuthMiddleware:
 # sessions, recent steps, attachments and skills (they write under <kb>/.local).
 READ_ONLY_OPEN = ("/api/flags", "/api/graph", "/api/scopes/resolve", "/api/chat/answer", "/api/chat/message",
                   "/api/chat/settings", "/api/chat/keys", "/api/kb/import", "/api/kb/inbox")
-SELF_REFUSING = ("/api/sessions", "/api/chat/skills", "/api/favorites", "/api/views", "/api/recent")
+SELF_REFUSING = ("/api/sessions", "/api/chat/skills", "/api/favorites", "/api/protect", "/api/views", "/api/recent")
 READ_ONLY_OPEN_EXACT = ("/api/chat",)
 
 
