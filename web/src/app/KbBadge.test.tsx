@@ -8,6 +8,7 @@ import type { DataSource } from "@/api";
 import type { KbInfo, KbList } from "@/api/types";
 import { sampleSnapshot } from "@/features/graph/fixtures";
 import { withFlag } from "@/flags/testing";
+import { kbSwitchNav, kbSwitchTiming } from "@/components/kbMulti";
 import { mockDataSource } from "@/test/datasource";
 
 // the menu drives the graph screen; its canvas needs a real 2D context, which jsdom has not
@@ -133,6 +134,90 @@ describe("header knowledge base menu (kb-view)", () => {
       expect(await screen.findByRole("link", { name: "Knowledge base" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Knowledge bases" })).toBeNull();
     }));
+});
+
+describe("header knowledge base menu: switch and create (kb.multi)", () => {
+  const reload = kbSwitchNav.reload;
+  const timing = { ...kbSwitchTiming };
+  beforeEach(() => {
+    localStorage.clear();
+    useHeaderFold.setState({ folded: false });
+  });
+  afterEach(() => {
+    kbSwitchNav.reload = reload;
+    Object.assign(kbSwitchTiming, timing);
+  });
+  const menu = async () => userEvent.click(await screen.findByRole("button", { name: "Knowledge bases" }));
+
+  it("flag off: the menu has no Switch and no form for a new one", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("kb.multi", false, async () => {
+        open("/graph");
+        await menu();
+        await screen.findByRole("checkbox", { name: /Beta/ });
+        expect(screen.queryByRole("button", { name: /Switch to/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /New empty knowledge base/ })).toBeNull();
+      }),
+    ));
+
+  it("flag on: Switch asks the server to restart, waits for the new knowledge base and reloads; this app's row has none", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("kb.multi", true, async () => {
+        let serving = "alpha";
+        const switchKb = vi.fn(async (id: string) => ((serving = id), { previous: "alpha", to: id, name: "Beta" }));
+        kbSwitchNav.reload = vi.fn();
+        open("/graph", { getKb: async () => ({ ...info, id: serving }) as KbInfo, switchKb });
+        await menu();
+        expect(screen.queryByRole("button", { name: "Switch to Alpha" })).toBeNull();
+        await userEvent.click(await screen.findByRole("button", { name: "Switch to Beta" }));
+        expect(switchKb).toHaveBeenCalledWith("beta");
+        expect(await screen.findByText(/Switching to Beta/)).toBeInTheDocument();
+        await waitFor(() => expect(kbSwitchNav.reload).toHaveBeenCalledWith("beta"), { timeout: 4000 });
+      }),
+    ));
+
+  it("flag on: a refused switch shows the server's reason and nothing reloads", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("kb.multi", true, async () => {
+        kbSwitchNav.reload = vi.fn();
+        open("/graph", { switchKb: async () => Promise.reject(new Error("an edit session is open here")) });
+        await menu();
+        await userEvent.click(await screen.findByRole("button", { name: "Switch to Beta" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("an edit session is open here");
+        expect(kbSwitchNav.reload).not.toHaveBeenCalled();
+      }),
+    ));
+
+  it("flag on: a server that never restarted is named as such when the wait gives up", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("kb.multi", true, async () => {
+        Object.assign(kbSwitchTiming, { pollMs: 10, giveUpMs: 30 });
+        kbSwitchNav.reload = vi.fn();
+        open("/graph", { switchKb: async (id: string) => ({ previous: "alpha", to: id, name: "Beta" }) });
+        await menu();
+        await userEvent.click(await screen.findByRole("button", { name: "Switch to Beta" }));
+        expect(await screen.findByText(/The switch did not happen: the app still serves alpha/)).toBeInTheDocument();
+        expect(kbSwitchNav.reload).not.toHaveBeenCalled();
+      }),
+    ));
+
+  it("flag on: the form makes a new, empty knowledge base, its id following the name", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("kb.multi", true, async () => {
+        const createKb = vi.fn(async (r: { id: string; name: string; kit: string }) => list([row(r.id, r.name)]));
+        open("/graph", { createKb, listKbKits: async () => ({ kits: [{ id: "base", description: "A small general knowledge base." }, { id: "research", description: "" }] }) });
+        await menu();
+        await userEvent.click(await screen.findByRole("button", { name: /New empty knowledge base/ }));
+        const form = await screen.findByRole("form", { name: "New knowledge base" });
+        await userEvent.type(within(form).getByLabelText("Name"), "My Notes 2");
+        expect(within(form).getByLabelText("Id (folder name)")).toHaveValue("my-notes-2");
+        expect(await within(form).findByText("A small general knowledge base.")).toBeInTheDocument();
+        await userEvent.click(within(form).getByRole("button", { name: "Create" }));
+        expect(createKb).toHaveBeenCalledWith({ id: "my-notes-2", name: "My Notes 2", kit: "base" });
+        expect(await screen.findByRole("checkbox", { name: /My Notes 2/ })).toBeInTheDocument();
+        expect(screen.queryByRole("form", { name: "New knowledge base" })).toBeNull();
+      }),
+    ));
 });
 
 describe("header title without an import adapter", () => {

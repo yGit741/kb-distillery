@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDataSource } from "@/api";
 import type { KbList } from "@/api/types";
 import { AddKnowledgeBase, useImportAdapter, type ImportAdapter } from "@/components/kb-import";
+import { NewKbForm, useKbSwitch } from "@/components/kbMulti";
 import { KbSearch, KbSizeChip, StarredRows, StarToggle } from "@/components/kbPicker";
 import { useFlag } from "@/flags/useFlag";
 import { formatKbs, matchesKb, parseKbs } from "@/lib/kbSelection";
@@ -85,11 +86,16 @@ type MenuRow = { id: string; name: string; root: string; error: string; active: 
  * The header menu: tick the knowledge bases the graph shows (none is allowed). A search line filters the rows by name
  * or id (Enter shows the first match alone); starred ones (kept by the server, so every browser sees them) lead the
  * menu; the rest follow largest graph first, each with its size in small print, red when it is too small or unlinked.
+ * With flag kb.multi a row of another knowledge base also has Switch (the app restarts on it) and the menu ends with
+ * a form for a new, empty one.
  */
 function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNode; active: string | null; activeName: string; readOnly: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const multi = useFlag("kb.multi");
+  const sw = useKbSwitch();
   const adapter = useImportAdapter();
   const ds = useDataSource();
   const qc = useQueryClient();
@@ -135,6 +141,7 @@ function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNod
   useEffect(() => {
     if (!open) {
       setQuery("");
+      setCreating(false);
       return;
     }
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
@@ -174,6 +181,18 @@ function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNod
         <KbSizeChip size={sizeOf(r)} />
         <span className="shrink-0 text-xs text-muted-foreground">{r.error ? "can't open" : r.active ? "this app" : "view only"}</span>
       </label>
+      {multi && r.listed && !r.active && !r.error && (
+        <button
+          type="button"
+          aria-label={`Switch to ${r.name || r.id}`}
+          title="Work in this knowledge base: the app restarts on it"
+          disabled={!!sw.switching}
+          onClick={() => void sw.start(r.id)}
+          className="shrink-0 rounded px-1.5 py-0.5 text-xs text-primary hover:underline disabled:opacity-50"
+        >
+          Switch
+        </button>
+      )}
       {r.listed && !readOnly && <StarToggle name={r.name || r.id} on={r.starred} onToggle={() => star.mutate({ id: r.id, starred: !r.starred })} />}
     </div>
   );
@@ -195,6 +214,7 @@ function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNod
         ) : others ? (
           <span className="text-xs font-normal text-muted-foreground">+{others}</span>
         ) : null}
+        {sw.switching && <span className="text-xs font-normal text-muted-foreground">switching…</span>}
         <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
       </button>
       {open && (
@@ -222,6 +242,27 @@ function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNod
               <Plus aria-hidden className="size-3.5" />
               Add knowledge base
             </button>
+          )}
+          {multi && !creating && (
+            <button
+              type="button"
+              className="mt-1 flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-primary hover:bg-accent"
+              onClick={() => setCreating(true)}
+            >
+              <Plus aria-hidden className="size-3.5" />
+              New empty knowledge base
+            </button>
+          )}
+          {multi && creating && <NewKbForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />}
+          {sw.switching && (
+            <p role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">
+              Switching to {sw.switching.name}. The app restarts and reloads by itself.
+            </p>
+          )}
+          {sw.error && (
+            <p role="alert" className="mt-1 px-1.5 text-xs text-destructive">
+              {sw.error}
+            </p>
           )}
           <div className="mt-1 border-t px-1.5 pt-1.5 text-xs">
             <Link to={"/system" as never} search={{ tab: "kbs" } as never} className="text-primary hover:underline" onClick={() => setOpen(false)}>

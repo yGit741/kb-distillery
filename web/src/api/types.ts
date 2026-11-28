@@ -117,6 +117,9 @@ export type EmbeddingPairs = S["EmbeddingPairs"];
 // the knowledge base behind this app, and the ones the explorer can load
 export type KbInfo = S["KbInfo"];
 export type KbList = S["KbList"];
+export type KbKits = S["KbKits"];
+export type KbCreate = S["KbCreate"];
+export type KbSwitch = S["KbSwitch"];
 export type KbRow = S["KbRow"];
 export type KbGraphSize = S["KbGraphSize"];
 export type KbGraphSizes = S["KbGraphSizes"];

@@ -276,7 +276,9 @@ class ProxyAuthMiddleware:
 READ_ONLY_OPEN = ("/api/flags", "/api/graph", "/api/scopes/resolve", "/api/chat/answer", "/api/chat/message",
                   "/api/chat/settings", "/api/chat/keys", "/api/kb/import", "/api/kb/inbox")
 SELF_REFUSING = ("/api/sessions", "/api/chat/skills", "/api/favorites", "/api/protect", "/api/views", "/api/recent")
-READ_ONLY_OPEN_EXACT = ("/api/chat",)
+# /api/kb (create a knowledge base) and /api/kb/switch write nothing into the active one, so an app opened on a
+# read-only example can still make a new one and move to it; a KB_READ_ONLY=1 server refuses both itself
+READ_ONLY_OPEN_EXACT = ("/api/chat", "/api/kb", "/api/kb/switch")
 
 
 def _read_only_open(path: str) -> bool:
