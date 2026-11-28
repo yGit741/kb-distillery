@@ -160,6 +160,21 @@ function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNod
       }) as never,
     });
   };
+  // flag graph.all-kbs: every knowledge base on one canvas, in the view that joins near pages across them (the
+  // graph applies the URL's `view`, so the header never reaches into the graph's own state)
+  // the joins ride on the typed relations (graph-relations): without those the view would be an empty canvas
+  const allKbsFlag = useFlag("graph.all-kbs");
+  const typedRelations = useFlag("graph-relations");
+  const allKbs = allKbsFlag && typedRelations;
+  const openable = rows.filter((r) => !r.error).map((r) => r.id);
+  const showAll = () => {
+    setOpen(false);
+    const rank = (id: string) => rows.findIndex((r) => r.id === id) + 1 || Infinity;
+    void navigate({
+      to: "/graph" as "/",
+      search: ((prev: Record<string, unknown>) => ({ ...(onGraph ? prev : {}), kbs: formatKbs([...openable].sort((a, b) => rank(a) - rank(b)), active), view: "across-kbs" })) as never,
+    });
+  };
   const toggle = (kb: string) => show(shown.includes(kb) ? shown.filter((k) => k !== kb) : [...shown, kb]);
   const only = (kb: string) => {
     setOpen(false);
@@ -204,7 +219,14 @@ function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNod
           data-tour="graph-kbs"
           className="absolute left-0 top-full z-50 mt-1 w-[28rem] max-w-[calc(100vw-1rem)] rounded-lg border bg-card p-2 text-sm font-normal shadow-[var(--shadow)]"
         >
-          <p className="px-1.5 pb-1 text-xs text-muted-foreground">Shown on the graph. Other knowledge bases are view only.</p>
+          <div className="flex items-baseline justify-between gap-2 px-1.5 pb-1">
+            <p className="text-xs text-muted-foreground">Shown on the graph. Other knowledge bases are view only.</p>
+            {allKbs && openable.length > 1 && (
+              <button type="button" className="shrink-0 text-xs text-primary hover:underline" onClick={showAll} title="Every knowledge base on one graph, joined where their pages are near each other">
+                Show all
+              </button>
+            )}
+          </div>
           <KbSearch value={query} onChange={setQuery} onEnter={() => query.trim() && first && only(first.id)} autoFocus className="mb-1" />
           {list.isPending && <p className="px-1.5 py-1 text-muted-foreground">Loading…</p>}
           <StarredRows

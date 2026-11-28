@@ -79,6 +79,16 @@ default = false
 envs = { local = true, private = false, public = false }
 
 [[flag]]
+name = "graph.all-kbs"
+description = "Graph: with several knowledge bases on the canvas, near-kb relations join a page of one to the closest pages of another (card vectors, computed for the view, never stored), the view Across knowledge bases draws them, and the header menu gets Show all. Needs kb-view and graph-relations. Tracked in round 405."
+owner = "maintainer"
+created = 2026-11-28
+expires = 2027-02-20
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
+
+[[flag]]
 name = "graph-relations"
 description = "Graph: typed relations (a page's `relations:` block plus computed kinds) in /api/graph, the Cypher edge types, the inspector's grouped connections and the query panel."
 owner = "maintainer"

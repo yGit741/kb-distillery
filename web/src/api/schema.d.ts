@@ -3946,6 +3946,35 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * GraphCrossKb
+         * @description The `near-kb` relations of a canvas with several knowledge bases: computed from each one's card vectors for
+         *     this view only, never stored in a page.
+         */
+        GraphCrossKb: {
+            /** Kind */
+            kind: string;
+            /** Min Cosine */
+            min_cosine: number;
+            /** Relations */
+            relations: number;
+            /**
+             * Skipped
+             * @default []
+             */
+            skipped: components["schemas"]["GraphCrossKbSkip"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** GraphCrossKbSkip */
+        GraphCrossKbSkip: {
+            /** Kbs */
+            kbs: string[];
+            /** Reason */
+            reason: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** GraphFacets */
         GraphFacets: {
             /**
@@ -4115,6 +4144,7 @@ export interface components {
              * @default []
              */
             concept_links: components["schemas"]["ConceptLink"][];
+            cross_kb?: components["schemas"]["GraphCrossKb"] | null;
             /** Etag */
             etag: string;
             /**
