@@ -160,6 +160,12 @@ describe("design contract: tokens", () => {
     expect(THEME_BLOCK["--radius-xl"]).toBe("12px");
   });
 
+  it("keeps the small-label rule at the weight of a bare th, so a page's own table headers stay as written [T3]", () => {
+    // :not() would add its arguments' weight and beat `.kb-prose th`; :where() adds none
+    expect(indexCss).toMatch(/\nth:where\(:not\(\[scope="row"\], \.kb-data\)\),\n\.kb-label \{/);
+    expect(indexCss).toMatch(/\n\.kb-prose th \{[^}]*text-transform: none;/);
+  });
+
   it("opens light the first time, whatever the system prefers [C1]", () => {
     expect(read(WEB, "index.html")).not.toMatch(/prefers-color-scheme/);
     expect(read(SRC, "theme", "theme.ts")).not.toMatch(/prefers-color-scheme/);
@@ -198,7 +204,7 @@ function offenders(pattern: RegExp, rule: string, among: string[] = APP): string
 }
 
 /** Like `offenders`, for a class list written over several lines (a multi-line `cn(...)`): a line matching
- *  `first` whose own text or the two lines after it match `second`. The allow comment may sit up to five lines
+ *  `first` whose own text or the two lines after it match `second`. The allow comment may sit up to four lines
  *  above, since the element's opening tag and other props come between it and the class list. */
 function pairedOffenders(first: RegExp, second: RegExp, rule: string): string[] {
   const found: string[] = [];
@@ -206,7 +212,7 @@ function pairedOffenders(first: RegExp, second: RegExp, rule: string): string[] 
     const lines = readFileSync(file, "utf8").split("\n");
     lines.forEach((line, i) => {
       if (!first.test(line) || !second.test(lines.slice(i, i + 3).join("\n"))) return;
-      if (lines.slice(Math.max(0, i - 5), i + 1).some((l) => ALLOW(rule).test(l))) return;
+      if (lines.slice(Math.max(0, i - 4), i + 1).some((l) => ALLOW(rule).test(l))) return;
       found.push(`${relative(SRC, file)}:${i + 1}`);
     });
   }

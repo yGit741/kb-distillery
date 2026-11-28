@@ -83,8 +83,9 @@ h1,
   font-weight: 400;
   letter-spacing: -0.01em;
 }
-/* a row's own label and a header that is data (a query's column name: .kb-data) keep their case and face */
-th:not([scope="row"]):not(.kb-data),
+/* a row's own label and a header that is data (a query's column name: .kb-data) keep their case and face.
+   :where() keeps this at the weight of a bare `th`, so `.kb-prose th` below still wins for a page's own tables */
+th:where(:not([scope="row"], .kb-data)),
 .kb-label {
   font-family: var(--font-mono);
   font-size: 0.65625rem; /* 10.5px */
