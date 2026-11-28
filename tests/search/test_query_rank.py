@@ -8,13 +8,27 @@ def test_stem_cuts_common_suffixes_but_keeps_short_words():
     assert query.stem("detected") == "detect"
     assert query.stem("lens") == "lens"          # the cut would leave fewer than four letters
     assert query.stem("kalman") == "kalman"
+    assert query.stem("classes") == "class"
+    # no cut that would turn a word into a prefix of unrelated ones
+    for word in ("states", "series", "class", "status", "analysis"):
+        assert query.stem(word) in (word, word[:-1]) and len(query.stem(word)) >= 5
 
 
 def test_a_rare_term_weighs_more_than_a_common_one():
     texts = [("lane detection", "", "lane detection with cameras")] * 9 + [("kalman filter", "", "a kalman filter")]
     w = query.term_weights(["lane", "detection", "kalman"], texts)
     assert w["kalman"] > w["lane"] and w["kalman"] > w["detection"]
-    assert w["lane"] == 0.5                      # found on every page: the floor
+    assert w["lane"] == 0.5                      # on 9 pages of 10: below the floor, so the floor
+    # one page of 9001: log2 would be about 12, the cap keeps a rare slug hit from drowning every other term
+    assert query.term_weights(["kalman"], texts[:9] * 1000 + texts[9:])["kalman"] == query.MAX_WEIGHT
+
+
+def test_a_weak_body_hit_is_still_a_candidate():
+    # a common term (weight at the floor) found once in a body scores 0.5 before rounding: it must not round to 0
+    texts = [("p", "", "lane")] * 10
+    w = query.term_weights(["lane"], texts)
+    score, hits = query.score_slug("p", {}, ["lane"], w, texts[0])
+    assert hits == ["body:lane"] and score >= 1
 
 
 def test_one_rare_term_outranks_two_common_ones():
@@ -30,6 +44,7 @@ def test_one_rare_term_outranks_two_common_ones():
     assert kalman > lane
 
 
-def test_without_weights_every_term_counts_once_and_the_stem_still_matches():
-    score, hits = query.score_slug("kalman-filter", {}, ["filtering"], None, ("kalman filter", "", ""))
-    assert score == 12 and hits == ["slug:filtering"]
+def test_without_weights_every_term_matches_as_typed_and_counts_once():
+    # the direct chat's retrieval calls score_slug without weights: its matching is as it was, no stem
+    assert query.score_slug("kalman-filter", {}, ["filtering"], None, ("kalman filter", "", "")) == (0, [])
+    assert query.score_slug("kalman-filter", {}, ["filter"], None, ("kalman filter", "", "")) == (12, ["slug:filter"])

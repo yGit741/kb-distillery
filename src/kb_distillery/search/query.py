@@ -69,14 +69,18 @@ def read_body(slug):
     return text
 
 
-_SUFFIXES = ("ing", "ed", "es", "s")
-
-
 def stem(t):
-    """`filtering` → `filter`, `lanes` → `lane`: a crude suffix cut, so a substring match finds the other forms."""
-    for suf in _SUFFIXES:
-        if t.endswith(suf) and len(t) - len(suf) >= 4:
-            return t[: -len(suf)]
+    """`filtering` -> `filter`, `lanes` -> `lane`, `classes` -> `class`: a crude suffix cut, so a substring match finds
+    the other forms. Conservative on purpose: `-es` only after s, x, z, ch or sh, no `-s` after s, u or i (`class`,
+    `status`, `analysis` stay), and every cut keeps at least four letters."""
+    if t.endswith("ing") and len(t) >= 7:
+        return t[:-3]
+    if t.endswith("ed") and len(t) >= 6:
+        return t[:-2]
+    if t.endswith("es") and len(t) >= 6 and t[:-2].endswith(("s", "x", "z", "ch", "sh")):
+        return t[:-2]
+    if t.endswith("s") and len(t) >= 5 and not t.endswith(("ss", "us", "is")):
+        return t[:-1]
     return t
 
 
@@ -84,24 +88,30 @@ def _texts(slug, meta):
     return slug.lower().replace("-", " "), ((meta or {}).get("summary") or "").lower(), read_body(slug).lower()[:12000]
 
 
+MAX_WEIGHT = 4.0
+
+
 def term_weights(qtokens, texts):
     """Rarer terms count more: log2((N+1)/(df+1)) per query term, df = pages whose slug, summary or body contain it,
-    scaled so a term found on every page weighs about 0.5 and one found on a few pages several times that."""
+    between 0.5 (a term on nearly every page) and MAX_WEIGHT (a term on a few pages of a large kb)."""
     n = len(texts)
     out = {}
     for t in qtokens:
         s = stem(t)
         df = sum(1 for parts in texts if any(s in p for p in parts))
-        out[t] = max(0.5, math.log2((n + 1) / (df + 1)))
+        out[t] = min(MAX_WEIGHT, max(0.5, math.log2((n + 1) / (df + 1))))
     return out
 
 
 def score_slug(slug, meta, qtokens, weights=None, texts=None):
+    """(score, hits) of one page for the query tokens. With `weights` (the candidate list) each term matches by its stem
+    and counts by its rarity; without (the direct chat's retrieval) every term matches as typed and counts once, as
+    before. A page with any hit scores more than 0."""
     slug_l, summary, body = texts or _texts(slug, meta)
     score = 0
     hits = []
     for t in qtokens:
-        s = stem(t)
+        s = stem(t) if weights is not None else t
         w = (weights or {}).get(t, 1)
         if s in slug_l.replace(" ", "-") or s in slug_l:
             score += 12 * w
@@ -115,7 +125,7 @@ def score_slug(slug, meta, qtokens, weights=None, texts=None):
             hits.append(f"body:{t}")
     if meta and meta.get("section") == "Maps of Content" and score > 0:
         score += 2
-    return round(score), hits
+    return (max(1, round(score)) if hits else 0), hits
 
 
 def load_scope(scope_slug):
