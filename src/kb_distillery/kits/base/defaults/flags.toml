@@ -136,7 +136,7 @@ created = 2026-11-04
 expires = 2027-01-31
 kind = "runtime"
 default = false
-envs = { local = true, private = false, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "spark-chat"
@@ -176,7 +176,7 @@ created = 2026-11-05
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "views-panel"
@@ -186,7 +186,7 @@ created = 2026-11-05
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "pin-fan"
@@ -196,7 +196,7 @@ created = 2026-11-08
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "legend-counts"
@@ -206,7 +206,7 @@ created = 2026-11-05
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "calm-graph"
@@ -216,7 +216,7 @@ created = 2026-11-05
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "graph-intent"
@@ -226,7 +226,7 @@ created = 2026-11-06
 expires = 2027-02-04
 kind = "runtime"
 default = false
-envs = { local = true, private = false, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "screen.first-run"
@@ -426,7 +426,7 @@ created = 2026-11-14
 expires = 2027-02-12
 kind = "runtime"
 default = false
-envs = { local = true, private = false, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "graph-algos"
@@ -436,7 +436,7 @@ created = 2026-11-15
 expires = 2027-02-12
 kind = "runtime"
 default = false
-envs = { local = true, private = false, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "edge-select"
@@ -446,7 +446,7 @@ created = 2026-11-15
 expires = 2027-02-12
 kind = "runtime"
 default = false
-envs = { local = true, private = false, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "graph.artifacts"
