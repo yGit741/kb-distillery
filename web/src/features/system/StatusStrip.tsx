@@ -18,7 +18,7 @@ export function StatusStrip({ items, onOpen, label, cols = "lg:grid-cols-5" }: {
           data-testid={`tile-${t.id}`}
           data-tone={t.tone}
           onClick={() => onOpen(t.tab)}
-          className="flex min-w-0 flex-col gap-0.5 rounded-xl border bg-card p-3 text-left shadow-[var(--shadow)] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="flex min-w-0 flex-col gap-0.5 rounded-xl border bg-card p-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span aria-hidden className={cn("size-2 rounded-full", TONE_DOT[t.tone])} />

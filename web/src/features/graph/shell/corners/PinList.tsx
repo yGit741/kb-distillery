@@ -213,6 +213,7 @@ export function PinList({ open, views, viewsError, recent, recentError, suggest,
                   <span className="grid h-5 w-[30px] flex-none place-items-center rounded-[5px] bg-card text-muted-foreground shadow-[var(--shadow)] group-hover:text-primary">
                     <Plus className="size-[11px]" strokeWidth={1.8} aria-hidden />
                   </span>
+                  {/* design-rule-allow A1: the pin's name is a label shown on hover; the action (the plus) is always visible */}
                   <Pill className={cn("transition-opacity", editing || empty ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[focus=true]:opacity-100")}>
                     {editing ? <NameInput initial={suggest} label="Name for the pinned view" onSubmit={onPin} /> : <span className="text-[11.5px] font-medium">{name}</span>}
                   </Pill>

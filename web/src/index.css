@@ -2,6 +2,8 @@
 /* the ground the app sits on (background, cards, the graph's dots): its colour values live in src/theme/ */
 @import "./theme/surfaces.css";
 @import "./theme/corners.css";
+/* every colour, type and corner token: the design contract (src/theme/designContract.test.ts holds it to the rules) */
+@import "./theme/tokens.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -11,58 +13,6 @@
  * ONE accent (blue). Status colours --ok/--warn/--bad are the only other hues in the chrome;
  * node-type / status / area colours live in src/theme/palette.ts, never here.
  */
-:root {
-  color-scheme: light;
-  --foreground: #18181b; /* --text */
-  --card: #ffffff; /* --surface */
-  --card-foreground: #18181b;
-  --popover: #ffffff; /* --surface-solid */
-  --popover-foreground: #18181b;
-  --primary: #2563eb; /* --accent */
-  --primary-foreground: #ffffff;
-  --secondary: rgba(0, 0, 0, 0.04); /* --control-bg */
-  --secondary-foreground: #18181b;
-  --muted: rgba(0, 0, 0, 0.04);
-  --muted-foreground: color-mix(in srgb, var(--color-zinc-500) 50%, var(--color-zinc-600)); /* --muted: about 4.9:1 on the muted surface over warm paper */
-  --accent: rgba(0, 0, 0, 0.08); /* --control-bg-hover: shadcn "accent" = hover surface */
-  --accent-foreground: #18181b;
-  --accent-soft: color-mix(in srgb, var(--primary) 9%, transparent); /* 9%: --primary text on it stays at least 4.5:1 */
-  --destructive: #dc2626; /* --danger / --bad */
-  --border: #e4e4e7;
-  --input: #e4e4e7;
-  --ring: #2563eb;
-  --ok: #16a34a;
-  --warn: #ca8a04;
-  --bad: #dc2626;
-  --radius: 0.75rem; /* 12px */
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-
-.dark {
-  color-scheme: dark;
-  --foreground: #eceff4;
-  --card-foreground: #eceff4;
-  --popover-foreground: #eceff4;
-  --primary: #7aa2ff;
-  --primary-foreground: #0c0d10;
-  --secondary: rgba(255, 255, 255, 0.06);
-  --secondary-foreground: #eceff4;
-  --muted: rgba(255, 255, 255, 0.06);
-  --accent: rgba(255, 255, 255, 0.1);
-  --accent-foreground: #eceff4;
-  --accent-soft: rgba(122, 162, 255, 0.18);
-  --destructive: #ff6b7a;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.08);
-  --ring: #7aa2ff;
-  --ok: #9ece6a;
-  --warn: #f6c177;
-  --bad: #ff6b7a;
-  --radius: 0.875rem; /* 14px */
-  --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-}
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -86,11 +36,16 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --color-running: var(--running);
+  --color-mark: var(--mark);
+  --color-border-strong: var(--border-strong);
+  --radius-sm: 5px;
+  --radius-md: 7px; /* controls: buttons, inputs, menu items */
+  --radius-lg: var(--radius); /* cards, pills, menus */
+  --radius-xl: 12px; /* frames, dialogs */
   --font-sans: var(--font-sans);
+  --font-serif: var(--font-serif);
+  --font-mono: var(--font-mono);
 }
 
 @layer base {
@@ -114,10 +69,48 @@
   }
 }
 
+/*
+ * Type roles [T1 T3]. Unlayered on purpose: these beat a stray weight or size utility on the element.
+ * The serif is for page titles (h1) and a page's own section headings (.kb-prose) only; cards and dialogs stay sans.
+ * Small labels (table headings in the app's chrome) are uppercase mono.
+ */
+h1,
+.kb-prose h1,
+.kb-prose h2,
+.kb-prose h3,
+.kb-title {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+/* a row's own label and a header that is data (a query's column name: .kb-data) keep their case and face.
+   :where() keeps this at the weight of a bare `th`, so `.kb-prose th` below still wins for a page's own tables */
+th:where(:not([scope="row"], .kb-data)),
+.kb-label {
+  font-family: var(--font-mono);
+  font-size: 0.65625rem; /* 10.5px */
+  font-weight: 400;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.kb-prose th {
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+/* Text picked as context for an edit [K2]. A class, not the mark element: a search hit keeps its own tint. */
+.kb-mark {
+  background: var(--mark);
+  color: inherit;
+  border-radius: 2px;
+}
+
 /* Markdown prose (src/components/Markdown.tsx) and the light code-highlight tokens (highlight.js classes). */
 .kb-prose { overflow-wrap: anywhere; line-height: 1.6; font-size: 0.9375rem; }
 .kb-prose > * + * { margin-top: 0.75rem; }
-.kb-prose h1, .kb-prose h2, .kb-prose h3, .kb-prose h4 { font-weight: 600; line-height: 1.3; margin-top: 1.25rem; }
+.kb-prose h1, .kb-prose h2, .kb-prose h3, .kb-prose h4 { line-height: 1.3; margin-top: 1.25rem; }
+.kb-prose h4 { font-weight: 600; }
 .kb-prose h1 { font-size: 1.5rem; } .kb-prose h2 { font-size: 1.25rem; } .kb-prose h3 { font-size: 1.1rem; }
 .kb-prose ul { list-style: disc; padding-left: 1.5rem; } .kb-prose ol { list-style: decimal; padding-left: 1.5rem; }
 .kb-prose a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }

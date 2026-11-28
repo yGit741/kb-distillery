@@ -81,6 +81,8 @@ export function AddSources({ className }: { className?: string }) {
         tabIndex={0}
         aria-label="Drop files here"
         data-over={over}
+        // design contract F4: the whole area is the drop target, with no button of its own. A click opens the
+        // picker (a double-click therefore does too, and a tap on a phone, where there is no double-click).
         onClick={() => input.current?.click()}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -101,8 +103,8 @@ export function AddSources({ className }: { className?: string }) {
       >
         <span className="text-muted-foreground [&_svg]:size-5"><Upload /></span>
         <span className="flex flex-col">
-          <span className="text-sm font-medium text-foreground">{busy ? "Adding…" : "Drop files here"}</span>
-          <span className="text-xs text-muted-foreground">Or click to pick files. Papers, notes and articles go to the inbox.</span>
+          <span className="text-sm font-medium text-foreground">{busy ? "Adding…" : "Drop a paper or double-click to browse"}</span>
+          <span className="text-xs text-muted-foreground">Papers, notes and articles go to the inbox.</span>
         </span>
         <input
           ref={input}

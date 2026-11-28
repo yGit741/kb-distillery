@@ -241,6 +241,7 @@ function SplitBody({ slug }: { slug: string }) {
                           className="group flex h-5 w-full items-center gap-2 text-xs text-muted-foreground"
                         >
                           <span className={cn("h-px flex-1", cut ? "bg-foreground" : "bg-border group-hover:bg-foreground/60")} />
+                          {/* design-rule-allow A1: the cut line itself is the always-visible control; this is its label */}
                           <span className={cn(cut ? "text-foreground" : "hidden group-hover:inline group-focus-visible:inline")}>{cut ? "Remove cut" : "Cut here"}</span>
                           <span className={cn("h-px flex-1", cut ? "bg-foreground" : "bg-border group-hover:bg-foreground/60", !cut && "hidden group-hover:block group-focus-visible:block")} />
                         </button>
