@@ -7,6 +7,8 @@ import { useUi } from "@/app/ui-store";
 import { useGraphUi } from "../store";
 import { useGallery } from "../views/galleryStore";
 import { LINE_COPY } from "./copy";
+import { makeLayer } from "../layers/model";
+import { useLayers } from "../layers/store";
 import type { ToolHost } from "../hostContext";
 import type { GraphTool } from "../tools";
 
@@ -122,6 +124,15 @@ export function buildCommands(c: CommandCtx): Command[] {
             : []),
           { id: "gallery", label: LINE_COPY.gallery.command.label, group: "View", icon: "labels", hint: LINE_COPY.gallery.command.hint, keywords: "views ready pinned recent browse", run: () => useGallery.getState().show() } satisfies Command,
           { id: "favorites", label: LINE_COPY.favoritesCommand.label, group: "View", icon: "favorite", hint: LINE_COPY.favoritesCommand.hint, keywords: "starred marked pages", fill: "/favorites ", run: () => {} } satisfies Command,
+          {
+            id: "favorite-focus",
+            label: LINE_COPY.favoriteFocus.label,
+            group: "View",
+            icon: "favorite",
+            hint: LINE_COPY.favoriteFocus.hint,
+            keywords: "starred marked connect join path tree steiner between",
+            run: () => void useLayers.getState().apply("replace", [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] })]),
+          } satisfies Command,
         ]
       : []),
     { id: "filters", label: "Filters", group: "Panels", icon: "filters", keywords: "types depth rules", run: () => openPanel("filter") },

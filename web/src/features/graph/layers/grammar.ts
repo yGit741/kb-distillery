@@ -97,6 +97,7 @@ export const NODE_SPECS: Spec<NodeCond>[] = [
   { re: new RegExp(`^in area ${STR}$`), read: (m) => ({ t: "inArea", area: unquote(m[1]!) }), write: (c) => (c.t === "inArea" ? `in area ${quote(c.area)}` : null) },
   { re: new RegExp(`^about ${STR}$`), read: (m) => ({ t: "about", phrase: unquote(m[1]!) }), write: (c) => (c.t === "about" ? `about ${quote(c.phrase)}` : null) },
   { re: /^favorite$/, read: () => ({ t: "favorite" }), write: (c) => (c.t === "favorite" ? "favorite" : null) },
+  { re: /^favorite focus$/, read: () => ({ t: "favoriteFocus" }), write: (c) => (c.t === "favoriteFocus" ? "favorite focus" : null) },
   { re: new RegExp(`^mentioned_in chat ${STR}$`), read: (m) => ({ t: "mentionedIn", chat: unquote(m[1]!) }), write: (c) => (c.t === "mentionedIn" ? `mentioned_in chat ${quote(c.chat)}` : null) },
   { re: new RegExp(`^text ${STR}$`), read: (m) => ({ t: "text", phrase: unquote(m[1]!) }), write: (c) => (c.t === "text" ? `text ${quote(c.phrase)}` : null) },
   {
