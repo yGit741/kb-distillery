@@ -68,7 +68,7 @@ export function RelationsScreen() {
   let budget = limited ? SHOW_FIRST : Infinity;
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6">
+    <div className="w-full flex flex-col gap-4 px-4 py-6">
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">Relation proposals</h1>
         <p className="text-sm text-muted-foreground">

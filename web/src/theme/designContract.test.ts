@@ -243,6 +243,13 @@ describe("design contract: source", () => {
     expect(offenders(/\bfont-serif\b/, "T1", APP.filter((f) => f.endsWith(".tsx")))).toEqual([]);
   });
 
+  it("never puts a screen in a centred narrow column; content is full width [S8]", () => {
+    // a centred box of 3xl (48rem) or wider, or a fixed px cap of three digits, is a screen column; a small centred
+    // control (a search line, a confirm box, a hint) is max-w-md or smaller and stays allowed
+    const wide = String.raw`max-w-(?:[3-7]xl|\[\d{3,}px\])`;
+    expect(offenders(new RegExp(String.raw`\bmx-auto\b[^"]*\b${wide}|\b${wide}[^"]*\bmx-auto\b`), "S8", APP.filter((f) => f.endsWith(".tsx")))).toEqual([]);
+  });
+
   it("keeps a card at rest a line, and the main button a quiet tint [S5 A7]", () => {
     const card = /export const Card = [\s\S]*?cn\("([^"]*)"/.exec(read(SRC, "components", "ui", "card.tsx"))?.[1] ?? "";
     expect(card).toMatch(/\bborder\b/);

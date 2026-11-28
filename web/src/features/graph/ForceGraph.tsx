@@ -430,7 +430,19 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
         fit: (include, ms = 400) => {
           // generous padding on a desktop, tight on a phone (a quarter of the width would be nothing but margin)
           const pad = Math.round(Math.min(90, Math.max(24, (host.current?.clientWidth ?? 800) * 0.08)));
-          g()?.zoomToFit(ms, pad, include ? (n) => include(n as SimNode) : undefined);
+          const inst = g();
+          const el = host.current;
+          const ns = ((inst?.graphData().nodes ?? []) as SimNode[]).filter((n) => (include ? include(n) : true));
+          if (inst && el?.clientWidth && el.clientHeight && ns.length && ns.every((n) => Number.isFinite(n.x) && Number.isFinite(n.y))) {
+            // fitFrame caps the zoom: a small kb (a dozen pages) is framed at the usual size, never blown up to fill
+            const xs = ns.map((n) => n.x as number);
+            const ys = ns.map((n) => n.y as number);
+            const v = fitFrame({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }, el.clientWidth, el.clientHeight, { left: 0, top: pad, pad });
+            inst.centerAt(v.x, v.y, ms);
+            inst.zoom(v.k, ms);
+            return;
+          }
+          inst?.zoomToFit(ms, pad, include ? (n) => include(n as SimNode) : undefined);
         },
         fitIn: (include, left, ms = 600, pad = 72, top = pad, bottom = pad, right = 0) => {
           const inst = g();

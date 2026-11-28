@@ -416,8 +416,8 @@ export function ReviewScreen() {
   const [dropped, setDropped] = useState<File | null>(null);
   const [dropping, setDropping] = useState(false);
 
-  if (!sample && deckQ.isError) return <div className="mx-auto max-w-3xl p-6"><ErrorState title="Could not load the review deck" error={deckQ.error} onRetry={() => void deckQ.refetch()} /></div>;
-  if (!deck) return <div className="mx-auto max-w-3xl p-6"><Loading label="Loading the review deck" /></div>;
+  if (!sample && deckQ.isError) return <div className="w-full p-6"><ErrorState title="Could not load the review deck" error={deckQ.error} onRetry={() => void deckQ.refetch()} /></div>;
+  if (!deck) return <div className="w-full p-6"><Loading label="Loading the review deck" /></div>;
 
   const accentBorder = dx > 40 ? "border-ok/60" : dx < -40 ? "border-foreground/30" : "";
   const dragShare = Math.min(1, Math.abs(dx) / 220);
@@ -432,7 +432,7 @@ export function ReviewScreen() {
   const queueLabel = `Queue${runningCount ? ` · ${runningCount} running` : ""}`;
   return (
     <div
-      className={cn("mx-auto w-full max-w-[1400px] px-4 py-6", dropping && "rounded-xl outline-dashed outline-2 outline-primary/40")}
+      className={cn("w-full px-4 py-6", dropping && "rounded-xl outline-dashed outline-2 outline-primary/40")}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
       onDragLeave={() => setDropping(false)}
       onDrop={(e) => { const f = e.dataTransfer.files?.[0]; if (f) { e.preventDefault(); setDropped(f); setQueueOpen(true); } setDropping(false); }}

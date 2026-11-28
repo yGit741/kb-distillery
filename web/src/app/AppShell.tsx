@@ -62,10 +62,12 @@ function Rail({ pathname, folded }: { pathname: string; folded: boolean }) {
       aria-hidden={folded || undefined}
       inert={folded}
       data-folded={folded || undefined}
-      className={cn("fixed inset-y-0 left-0 z-40 flex w-12 flex-col items-center border-r bg-background py-2 transition-transform duration-200 motion-reduce:transition-none", folded && "-translate-x-full")}
+      // the rail and the bar are one frame: the same surface, and the rail's top cell carries the bar's bottom line on
+      className={cn("fixed inset-y-0 left-0 z-40 flex w-12 flex-col items-center border-r bg-card transition-transform duration-200 motion-reduce:transition-none", folded && "-translate-x-full")}
     >
-      <nav aria-label="Main" className="flex flex-col items-center gap-1">
-        {item("home")}
+      <nav aria-label="Main" className="flex w-full flex-col items-center gap-1">
+        <div className="grid h-12 w-full shrink-0 place-items-center border-b">{item("home")}</div>
+        <div className="h-1" aria-hidden />
         <Tip label="Knowledge" side="right">
           <Link to={"/graph" as "/"} data-status={knowledge ? "active" : undefined} className={cn(RAIL_LINK, knowledge && "active")} activeOptions={{ includeSearch: false }}>
             <Waypoints aria-hidden strokeWidth={1.5} />

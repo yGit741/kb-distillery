@@ -38,7 +38,7 @@ export function IngestOverview({ add, onOpen }: { add: ReactNode; onOpen: (tab: 
   return (
     <div className="flex flex-col gap-4">
       <StatusStrip items={strip} onOpen={(t) => onOpen(t as IngestTab)} label="Data status" cols="lg:grid-cols-4" />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Card>
           <CardHeader>
             <CardTitle>Add</CardTitle>
