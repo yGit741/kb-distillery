@@ -6,14 +6,21 @@
     <title>kb-distillery</title>
     <!-- no icon yet: an empty one stops the browser asking for /favicon.ico, which the server answers with a 404 -->
     <link rel="icon" href="data:," />
+    <!-- Type: Zodiak (titles), Synonym (text), JetBrains Mono (small labels). Hosted faces with real fallbacks in
+         --font-serif / --font-sans / --font-mono, so the app reads the same offline, only in the fallback faces. -->
+    <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=zodiak@400,700&display=swap" />
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=synonym@400,500,600&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" />
     <script>
-      // Apply the saved theme before first paint (no flash). Storage may throw: fall back to the OS setting.
+      // Apply the saved theme before first paint (no flash). No saved choice, or storage that throws: light.
       (function () {
-        var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var dark = false;
         try {
           var saved = localStorage.getItem("kb-theme");
           if (saved === "dark") dark = true;
-          else if (saved === "light") dark = false;
         } catch (e) {}
         document.documentElement.classList.toggle("dark", dark);
       })();

@@ -8,10 +8,11 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:opacity-90",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-accent",
+        // Quiet buttons (design contract A7): the main action is a tint of the accent with its border, never a solid fill.
+        default: "border border-primary bg-accent-soft text-primary hover:bg-primary/20",
+        secondary: "border bg-transparent text-secondary-foreground hover:border-border-strong hover:bg-secondary",
         ghost: "hover:bg-accent hover:text-accent-foreground",
-        outline: "border bg-transparent hover:bg-accent",
+        outline: "border bg-transparent hover:border-border-strong hover:bg-secondary",
       },
       size: { default: "h-9 px-3", sm: "h-8 px-2.5 text-xs", icon: "size-9" },
     },

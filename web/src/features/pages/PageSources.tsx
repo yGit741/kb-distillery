@@ -273,6 +273,7 @@ export function SourcesMarginDots({ sources, articleRef }: { sources: PageSource
             aria-label={`Cited here: ${d.titles.join(", ")}`}
             className="block size-2.5 rounded-full bg-muted-foreground/35 hover:bg-primary focus-visible:bg-primary"
           />
+          {/* design-rule-allow A1: a tooltip naming the dot above, not an action */}
           <span className="pointer-events-none absolute left-0 top-full mt-1 hidden w-max max-w-64 rounded border bg-card px-2 py-1 text-xs text-muted-foreground shadow-sm group-hover:block group-focus-within:block">
             {d.titles.join(" · ")}
           </span>

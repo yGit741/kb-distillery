@@ -144,6 +144,7 @@ export function HealthDial({ nodes, neighbors, byId }: Props) {
               <SourceIcon type={kind.type} className="absolute size-4 text-muted-foreground transition-colors group-hover:text-foreground motion-reduce:transition-none" />
             </span>
             <span
+              /* design-rule-allow A1: the kind's name is a label that folds away on a narrow panel, not an action */
               data-part="names"
               className="min-w-0 rounded-lg leading-tight transition-opacity motion-reduce:transition-none @max-[1100px]:bg-card @max-[1100px]:px-2 @max-[1100px]:py-1 @max-[1100px]:opacity-0 @max-[1100px]:shadow-[var(--shadow)] @max-[1100px]:group-hover:opacity-100 @max-[1100px]:group-focus-visible:opacity-100"
             >

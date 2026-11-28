@@ -1,0 +1,69 @@
+/*
+ * The chrome's colour, type and corner tokens (shadcn names). Colour values live in src/theme/, never in a component.
+ * Imported after surfaces.css, so the grounds there keep their place in the cascade.
+ */
+/*
+ * The owner's design contract (rule IDs in brackets): warm paper by day and warm brown-black by night [C1 C2],
+ * ONE accent, cobalt [C3], vivid status colours that mean status only and never share the accent's hue [C5 C6],
+ * soft corners [S4], shadows only on floating things [S5], Zodiak for titles, Synonym for text and
+ * JetBrains Mono for small labels [T1 T2 T3]. The grounds themselves are in src/theme/surfaces.css.
+ */
+:root {
+  color-scheme: light;
+  --foreground: #1c1a16; /* ink */
+  --card: #faf7f0; /* panel: lists, cards, the main area */
+  --card-foreground: #1c1a16;
+  --popover: #fffdf8; /* raised: menus, dialogs, the side panel */
+  --popover-foreground: #1c1a16;
+  --primary: #2456c7; /* cobalt, the one accent */
+  --primary-foreground: #ffffff;
+  --secondary: rgba(28, 26, 22, 0.045); /* --control-bg */
+  --secondary-foreground: #1c1a16;
+  --muted: rgba(28, 26, 22, 0.045);
+  --muted-foreground: #666156; /* about 4.8:1 on the muted surface over paper, 5.8:1 on a panel */
+  --accent: rgba(28, 26, 22, 0.09); /* --control-bg-hover: shadcn "accent" = hover surface */
+  --accent-foreground: #1c1a16;
+  --accent-soft: color-mix(in srgb, var(--primary) 11%, transparent); /* 11%: --primary text on it stays above 5:1 */
+  --destructive: #a3251a; /* --danger / --bad */
+  --border: #e0dacb; /* hairline */
+  --border-strong: #b3ab98; /* a control's border on hover, a dashed drop frame */
+  --input: #e0dacb;
+  --ring: #2456c7;
+  /* status: each stays at least 4.5:1 as text on its own 15% tint over paper */
+  --ok: #056b38;
+  --warn: #844c00;
+  --bad: #a3251a;
+  --running: #555e6a; /* neutral: a status never shares the accent's hue */
+  --mark: rgba(240, 197, 60, 0.5); /* text picked as context for an edit */
+  --radius: 0.625rem; /* 10px: cards and pills; controls 7px, frames 12px (see @theme) */
+  --shadow: 0 4px 16px rgba(40, 30, 10, 0.1), 0 1px 2px rgba(40, 30, 10, 0.08); /* floating things only: menus, dialogs, what sits over the graph */
+  --font-sans: "Synonym", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Zodiak", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.dark {
+  color-scheme: dark;
+  --foreground: #ece7de;
+  --card-foreground: #ece7de;
+  --popover-foreground: #ece7de;
+  --primary: #8fb0ff;
+  --primary-foreground: #0f1730;
+  --secondary: rgba(236, 231, 222, 0.055);
+  --secondary-foreground: #ece7de;
+  --muted: rgba(236, 231, 222, 0.055);
+  --accent: rgba(236, 231, 222, 0.11);
+  --accent-foreground: #ece7de;
+  --accent-soft: rgba(143, 176, 255, 0.16);
+  --destructive: #f37b70;
+  --border: #342e27;
+  --border-strong: #5a5146;
+  --input: #342e27;
+  --ring: #8fb0ff;
+  --ok: #3ecf8e;
+  --warn: #f0a63a;
+  --bad: #f37b70;
+  --running: #aeb6c1;
+  --mark: rgba(240, 197, 60, 0.3);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}

@@ -30,7 +30,7 @@ function Plan({ rows }: { rows: PlanRow[] }) {
           <li key={r.proposal.id} className="flex items-baseline gap-2 px-3 py-2">
             <span className="min-w-0 flex-1 truncate">{r.proposal.title}</span>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {r.accepted} ✓ · {r.rejected} ✕{r.undecided ? ` · ${r.undecided} left` : ""}
+              {r.accepted} accepted · {r.rejected} rejected{r.undecided ? ` · ${r.undecided} left` : ""}
             </span>
             <Badge variant={r.outcome === "apply" ? "ok" : r.outcome === "wait" ? "warn" : "outline"} className="shrink-0">
               {OUTCOME[r.outcome]}

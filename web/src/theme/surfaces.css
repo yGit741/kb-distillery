@@ -1,29 +1,29 @@
 /*
- * The ground the app sits on: warm paper (light) and graphite (dark), the card one step above it, and the
+ * The ground the app sits on: warm paper (light) and warm brown-black (dark), the card one step above it, and the
  * faint dots under the graph (.kb-canvas). Colour values live here, in src/theme/, like the data palette;
  * index.css keeps the rest of the shadcn tokens.
  */
 :root {
-  --background: #f3efe6; /* warm paper */
+  --background: #f1ede3; /* warm paper */
   /* the dots under the graph: a quiet paper texture, never a mark */
   --canvas-dot: rgba(60, 50, 30, 0.1);
   /* a hollow node's centre: one step lighter than the ground (paper 55% toward white), so a ring reads as a mark
      on the paper and not as a hole in it, and never as a bright white disc */
-  --node-centre: #f8f6f1;
+  --node-centre: #f9f7f2;
 }
 
 /* :root.dark, not .dark: this file is imported before index.css, whose :root (same weight as .dark) would win */
 :root.dark,
 .dark {
-  --background: #17181c; /* graphite */
-  --card: #1f2126; /* --surface-solid (opaque: no glass blur in the shell); one step above graphite */
-  --popover: #1f2126;
-  --muted-foreground: #a6aec2; /* about 6.1:1 on the muted surface over the card; also the graph's links and quiet labels */
-  --canvas-dot: rgba(255, 255, 255, 0.075);
-  --node-centre: #2a2d34; /* a clear step above graphite (9% toward the foreground), so a ring reads as a lit mark */
+  --background: #12100d; /* warm brown-black: the night version of paper */
+  --card: #1a1713; /* --surface-solid (opaque: no glass blur in the shell); one step above the ground */
+  --popover: #231f1a; /* raised: two steps above the ground */
+  --muted-foreground: #a39c8f; /* about 5.8:1 on the muted surface over the card; also the graph's links and quiet labels */
+  --canvas-dot: rgba(236, 231, 222, 0.075);
+  --node-centre: #262320; /* a clear step above the ground (9% toward the foreground), so a ring reads as a lit mark */
 }
 
-/* The graph's ground: warm paper with dots (light), graphite with dots (dark). Only under the graph. */
+/* The graph's ground: warm paper with dots (light), warm brown-black with dots (dark). Only under the graph. */
 .kb-canvas {
   background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1.3px);
   background-size: 18px 18px;
