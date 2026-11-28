@@ -13,6 +13,7 @@ from kb_distillery.git import commit_policy as cp
 from kb_distillery.ops import core as ops
 from kb_distillery.proposals import checks, diff
 from kb_distillery.proposals.model import ProposalError, now, sha
+from kb_distillery.vault import protect as pv
 from kb_distillery.vault import wikiio
 
 OP = "refine"
@@ -38,6 +39,16 @@ def accepted(proposal) -> set[str]:
     return {hid for hid, d in proposal["decisions"].items() if d.get("decision") == "accept"}
 
 
+def protected_hunks(root, proposal, rev, ids) -> list[dict]:
+    """The hunks among `ids` that change a protected page (meta/protect.json) in a way its level reserves for the owner."""
+    try:
+        levels = pv.load(root)
+    except pv.ProtectError:
+        levels = {}
+    restructure = proposal["producer"]["kind"] == "restructure"
+    return [h for h in rev["hunks"] if h["id"] in ids and pv.hunk_needs_owner(levels.get(h["slug"]), h, restructure)]
+
+
 def apply(root: str, proposal: dict, auto: bool = False) -> dict:
     """Commit the accepted hunks; returns {commit, kb_version}. Mutates `proposal` (status, applied) for the caller to save."""
     if proposal["status"] not in ("open", "stale"):
@@ -59,6 +70,11 @@ def apply(root: str, proposal: dict, auto: bool = False) -> dict:
     ok = accepted(proposal) & {h["id"] for h in rev["hunks"]}
     if not ok:
         raise ProposalError(400, "no accepted hunk to apply")
+    guarded = protected_hunks(root, proposal, rev, ok)
+    unsigned = sorted({h["slug"] for h in guarded if auto or proposal["decisions"][h["id"]].get("suggested")})
+    if unsigned:
+        raise ProposalError(403, f"protected page(s) {', '.join(unsigned)}: these changes need your own accept, hunk by "
+                                 "hunk (they are never auto-applied or bulk-accepted)", {"protected": unsigned})
     texts = diff.compose(proposal["base_texts"], rev["ops"], rev["hunks"], ok)
     if not texts:
         raise ProposalError(400, "the accepted hunks change nothing")
@@ -74,7 +90,7 @@ def apply(root: str, proposal: dict, auto: bool = False) -> dict:
             os.makedirs(os.path.dirname(page_path(root, slug)), exist_ok=True)
             wikiio.write_page(page_path(root, slug), text)
             written.append(slug)
-        commit = ops.commit(summary, root=root)
+        commit = ops.commit(summary, root=root, confirm_protected=bool(guarded))
     except Exception as e:                       # put the pages back as they were and close the session
         for slug in written:
             old = proposal["base_texts"].get(slug)

@@ -45,3 +45,11 @@ def test_a_kb_without_views_or_favorites_bakes_empty_lists(tmp_path):
     with mock.patch.dict(os.environ, {"KB_ROOT": str(tmp_path)}):
         out = build.bake_line_data(DATA, "private")
     assert out["views"] == [] and out["favorites"] == []
+
+
+def test_protect_marks_are_private_curation_too(kb):
+    (kb / "meta" / "protect.json").write_text(json.dumps({"v": 1, "pages": {"kept": "content", "cut": "structure"}}))
+    assert build.bake_line_data(DATA, "private")["protected"] == {"kept": "content"}
+    assert build.bake_line_data(DATA, "public")["protected"] == {}
+    (kb / "meta" / "protect.json").write_text("{not json")
+    assert build.bake_line_data(DATA, "private")["protected"] == {}
