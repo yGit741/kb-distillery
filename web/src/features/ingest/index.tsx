@@ -12,8 +12,9 @@ import { useIngestFlow } from "./model";
 import { SingleLayout } from "./Single";
 import { WizardLayout } from "./Wizard";
 import { IngestOverview } from "./Overview";
+import { DraftsView } from "./Drafts";
 
-const TAB_LABEL: Record<IngestTab, string> = { overview: "Overview", pipeline: "Pipeline", health: "Health", history: "History" };
+const TAB_LABEL: Record<IngestTab, string> = { overview: "Overview", drafts: "Drafts", pipeline: "Pipeline", health: "Health", history: "History" };
 
 /** The add flow without its page header: the Add card on the split Overview. */
 function AddBody() {
@@ -47,18 +48,21 @@ function IngestHealth() {
 /**
  * /ingest (flag ui.ingest). With ui.data-system-split Ingest owns the data: tabs Overview (tiles, Add, Data issues, Recent data changes),
  * Pipeline, Health and History, the screens System hosted before, reused as they are. Flag off: the add flow alone.
+ * With drafts.capture a Drafts tab holds the draft space (files and addresses kept outside every knowledge base).
  */
 export default function IngestScreen() {
   const split = useFlag("ui.data-system-split");
+  const drafts = useFlag("drafts.capture");
   const search = useSearch({ strict: false }) as SearchById["ingest"];
   const navigate = useNavigate();
   if (!split) return <AddFlow />;
-  const tab: IngestTab = search.tab && INGEST_TABS.includes(search.tab) ? search.tab : "overview";
+  const tabs = INGEST_TABS.filter((t) => t !== "drafts" || drafts);
+  const tab: IngestTab = search.tab && tabs.includes(search.tab) ? search.tab : "overview";
   const open = (t: IngestTab) => void navigate({ to: ".", search: { tab: t === "overview" ? undefined : t } as never });
   return (
     <div className="flex flex-col gap-4">
       <div className="flex gap-1 border-b" role="tablist" aria-label="Ingest sections">
-        {INGEST_TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t}
             role="tab"
@@ -71,6 +75,9 @@ export default function IngestScreen() {
         ))}
       </div>
       {tab === "overview" && <IngestOverview add={<AddBody />} onOpen={open} />}
+      {tab === "drafts" && (
+        <DraftsView selected={search.draft} onSelect={(id) => void navigate({ to: ".", search: { tab: "drafts", draft: id } as never })} />
+      )}
       {tab === "pipeline" && <PipelineScreen />}
       {tab === "health" && <IngestHealth />}
       {tab === "history" && <LifecycleScreen />}

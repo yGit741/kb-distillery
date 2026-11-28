@@ -163,6 +163,22 @@ A pinned view is `{id, name, created, spec}`. `spec` is a JSON object the app ow
 
 Recent steps are `{at, text, spec}`, oldest first, kept in `<kb>/.local/recent.json`. That file is never committed: `distill init` ignores `.local/`, the server also adds it to the repository's local exclude file, and the ops commit path never stages it. `POST /api/recent` takes `{text, spec?}` and trims the list to the last 20.
 
+## Draft space
+
+Runtime flag `drafts.capture` (every route is 404 while it is off). A draft is a folder `<bases dir>/.drafts/<id>/`, outside every knowledge base: dropped files and captured addresses wait there until they are promoted to one knowledge base or discarded. No route calls a model.
+
+| Route | What it does |
+|---|---|
+| `GET /api/draft-space` | The drafts, newest first. |
+| `POST /api/draft-space` | A new, empty draft (`{"title"}`). |
+| `GET /api/draft-space/{id}` | One draft with its items. `DELETE` discards it. |
+| `POST /api/draft-space/{id}/files` | Drop files in (multipart `files`, 64 MB each). They are stored as they are. |
+| `POST /api/draft-space/{id}/urls` | Capture an address (`{"url"}`). A YouTube video becomes its transcript (Markdown) plus the links of its description, each ticked when it reads as a source and unticked when it reads as promotion; a page or a PDF is saved as it is. Only public http(s) addresses are fetched. |
+| `PUT /api/draft-space/{id}/items/{item}/links` | Set the ticks (`{"picked": [url]}`). |
+| `POST /api/draft-space/{id}/items/{item}/links/fetch` | Fetch the ticked links into the draft, one level deep: a fetched page lists no links of its own. A link that fails keeps its tick and carries `error`. |
+| `DELETE /api/draft-space/{id}/items/{item}` | Take one item out. |
+| `POST /api/draft-space/{id}/promote` | Hand the files (`{"kb", "items": []}`, empty = all) to the inbox of ONE knowledge base: a `kb(catalog)` step there, run in a process started on that knowledge base. The draft is kept and remembers where it went. |
+
 ## Chat sessions
 
 Past chats have one home on the machine that runs the server: one file per chat, `<kb>/.local/sessions/<id>.json`. They are never committed: the first write puts a `.gitignore` of `*` inside `.local/` and, when the knowledge base is a repository, adds `.local/` to its local exclude file.

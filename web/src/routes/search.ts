@@ -28,10 +28,11 @@ export type DevSection = "backlog" | "flags" | "variants" | "queue" | "embedding
 export const DEV_SECTIONS: readonly DevSection[] = ["backlog", "flags", "variants", "queue", "embedding"];
 /** System hosts the pipeline view, so it keeps the pipeline's params (its own `view` included) next to `tab`. */
 export type SystemSearch = PipelineSearch & { tab?: SystemTab; dev?: DevSection };
-export type IngestTab = "overview" | "pipeline" | "health" | "history";
-export const INGEST_TABS: readonly IngestTab[] = ["overview", "pipeline", "health", "history"];
+export type IngestTab = "overview" | "drafts" | "pipeline" | "health" | "history";
+/** `drafts` is offered only while the runtime flag drafts.capture is on (the Ingest screen drops it otherwise). */
+export const INGEST_TABS: readonly IngestTab[] = ["overview", "drafts", "pipeline", "health", "history"];
 /** Ingest (flag ui.data-system-split) hosts the pipeline view too, so it keeps the pipeline's params next to `tab`. */
-export type IngestSearch = PipelineSearch & { tab?: IngestTab };
+export type IngestSearch = PipelineSearch & { tab?: IngestTab; draft?: string };
 export type NoSearch = Record<string, never>;
 /** Relation proposals: the confidence range in whole percent (`?min=90&max=100`) and one kind. */
 export type RelationsSearch = { min?: string; max?: string; kind?: string };
@@ -98,7 +99,7 @@ export const SEARCH: { [K in keyof SearchById]: (raw: Raw) => SearchById[K] } = 
     }),
   scopes: (r) => clean({ scope: str(r.scope), draft: str(r.draft) }),
   system: (r) => clean({ ...pipelineSearch(r), tab: oneOf(r.tab, SYSTEM_TABS), dev: oneOf(r.dev, DEV_SECTIONS) }),
-  ingest: (r) => clean({ ...pipelineSearch(r), tab: oneOf(r.tab, INGEST_TABS) }),
+  ingest: (r) => clean({ ...pipelineSearch(r), tab: oneOf(r.tab, INGEST_TABS), draft: str(r.draft) }),
   pipeline: (r) => pipelineSearch(r),
   relations: (r) => clean({ min: str(r.min), max: str(r.max), kind: str(r.kind) }),
 };

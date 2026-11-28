@@ -457,3 +457,23 @@ expires = 2027-02-17
 kind = "runtime"
 default = false
 envs = { local = false, private = false, public = false }
+
+[[flag]]
+name = "drafts.capture"
+description = "Ingest: the draft space, a holding area outside every knowledge base. Drop files or paste an address (a video gives its transcript and the links of its description, ticked or not), then promote the raw material to one knowledge base or discard it. Tracked in round 405."
+owner = "maintainer"
+created = 2026-11-28
+expires = 2027-02-20
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
+
+[[flag]]
+name = "drafts.preview"
+description = "Drafts: Preview in this knowledge base. Each chosen item of a draft becomes one ingest job (needs ui.ingest) and comes back as a proposal to review; the digest's model backend is picked per run. Needs drafts.capture. Tracked in round 405."
+owner = "maintainer"
+created = 2026-11-28
+expires = 2027-02-20
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
