@@ -64,7 +64,8 @@ export function buildItems(cards: Card[], s: DeckState): Item[] {
   const rest = cards.filter((c) => !c.group.startsWith("source:") && open(c));
   const stacks = new Map<string, Card[]>();
   for (const c of rest) {
-    if (isStackClass(c.klass) && !s.opened.includes(c.klass)) stacks.set(c.klass, [...(stacks.get(c.klass) ?? []), c]);
+    // a change to a protected page is never accepted in bulk: it stays a card of its own
+    if (isStackClass(c.klass) && !s.opened.includes(c.klass) && !(c.protected && c.tier === "explicit")) stacks.set(c.klass, [...(stacks.get(c.klass) ?? []), c]);
     else items.push({ kind: "card", id: c.id, card: c });
   }
   for (const k of STACK_CLASSES) {

@@ -223,7 +223,9 @@ def _migrate_own_repo(root):
         print(f"committed {subject}")
         core.push_main(root, quiet=True)
     if [p for p in core.changed_paths(root)["knowledge"] if p not in ignore and not is_index_path(p)]:
-        core.commit_op("refine", f"schema-{_want().replace('.', '-')}", f"migrate notes to schema {_want()}", root=root)
+        # a schema migration is the owner's own run and rewrites pages mechanically: it carries its own approval
+        core.commit_op("refine", f"schema-{_want().replace('.', '-')}", f"migrate notes to schema {_want()}", root=root,
+                       confirm_protected=True)
     return ids
 
 

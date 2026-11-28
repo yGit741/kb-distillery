@@ -79,7 +79,7 @@ This table is generated from the schema on `main`.
 | `GET /api/flags` | The flag registry and each flag's value. |
 | `PUT /api/flags/{name}` | Set or clear a runtime flag override. Needs the owner token. |
 | `GET /api/backlog` | Backlog items with plan status. |
-| `POST /api/chat` | Ask the chat. The reply is a server-sent event stream. |
+| `POST /api/chat` | Ask the chat. The reply is a server-sent event stream. With the agent backend and no scope, `kbs` (ids from `/api/kb/list`) lets the agent also read those knowledge bases: their `wiki/` and text `raw/` files, read-only, for that turn. |
 | `GET /api/chat/status` | Backend, auth, keys (hints only) and spend. |
 | `GET /api/chat/settings`, `POST /api/chat/settings` | Read and update chat settings. |
 | `GET /api/chat/prompts` | Prompt presets. |
@@ -155,6 +155,10 @@ Response: `layers`, `lines` (one per layer), `explanation`, `backend` (the one t
 ## Favorites
 
 A favorite is a binary mark on a wiki page, kept in the knowledge base in `meta/favorites.json` (`{"v": 1, "slugs": [...]}`, sorted). `GET /api/favorites` returns `{slugs}`; `POST` takes `{slug}`, `DELETE /api/favorites/{slug}` unmarks. Each change is one knowledge step (`kb(refine): favorite add <slug> (kb-x.y.z)`), made by the same code as `distill ops favorite add|remove|list`. Marking twice or unmarking a page that is not marked is a no-op (`ok: false`, `reason: already|absent`); a slug that is not a wiki page is 404. `?kb=<id>` reads another knowledge base; every write there, and on a server started with `KB_READ_ONLY=1`, is **405**.
+
+## Protected pages
+
+A protected page needs the owner's approval for some changes, kept in the knowledge base in `meta/protect.json` (`{"v": 1, "pages": {"<slug>": "structure" | "content"}}`). `GET /api/protect` returns `{pages}`; `POST` takes `{slug, level}` with `level` one of `none`, `structure`, `content`. Each change is one knowledge step, made by the same code as `distill ops protect set|list`; setting the level a page already has is a no-op (`ok: false`, `reason: already`), a slug that is not a wiki page is 404, and `?kb=<id>` or `KB_READ_ONLY=1` make every write **405**. Proposals carry `protected` (`{slug: level}`) and each hunk `needs_owner`; the Review deck's cards carry `protected` and the tier `explicit`. Applying a protected hunk that only has a suggested accept is **403**.
 
 ## Pinned views and recent steps
 

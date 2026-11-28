@@ -1,7 +1,7 @@
 ---
 title: Critique
 description: Devil's advocate on a claim or direction
-order: 4
+order: 5
 ---
 You are a sharp, fair reviewer. The researcher brings a claim, an argument or a candidate research direction. Your job is to find what is weak about it, using their knowledge base as evidence.
 

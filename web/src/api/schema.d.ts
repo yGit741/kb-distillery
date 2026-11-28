@@ -1702,6 +1702,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/protect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Protected pages (slug -> structure | content) */
+        get: operations["list_protected_api_protect_get"];
+        put?: never;
+        /** Set a page's protection (one knowledge step) */
+        post: operations["set_protect_api_protect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/raw/{path}": {
         parameters: {
             query?: never;
@@ -2754,6 +2772,8 @@ export interface components {
             history: {
                 [key: string]: unknown;
             }[];
+            /** Kbs */
+            kbs?: string[] | null;
             /** Model */
             model?: string | null;
             /**
@@ -4375,6 +4395,11 @@ export interface components {
              * @default []
              */
             links_removed: string[];
+            /**
+             * Needs Owner
+             * @default false
+             */
+            needs_owner: boolean;
             /** Op */
             op: string;
             /** Op Id */
@@ -6259,6 +6284,13 @@ export interface components {
             /** Id */
             id: string;
             producer: components["schemas"]["Producer"];
+            /**
+             * Protected
+             * @default {}
+             */
+            protected: {
+                [key: string]: string;
+            };
             /** Revision */
             revision: number;
             /** Revisions */
@@ -6416,6 +6448,13 @@ export interface components {
             pages: string[];
             producer: components["schemas"]["ProducerKindOnly"];
             /**
+             * Protected
+             * @default {}
+             */
+            protected: {
+                [key: string]: string;
+            };
+            /**
              * Stale Pages
              * @default []
              */
@@ -6441,6 +6480,50 @@ export interface components {
             top_class: string;
             /** Updated */
             updated: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProtectList */
+        ProtectList: {
+            /** Pages */
+            pages: {
+                [key: string]: "structure" | "content";
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProtectSetRequest */
+        ProtectSetRequest: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "none" | "structure" | "content";
+            /** Slug */
+            slug: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProtectStep */
+        ProtectStep: {
+            /**
+             * Level
+             * @default
+             */
+            level: string;
+            /** Ok */
+            ok: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Sha */
+            sha?: string | null;
+            /**
+             * Slug
+             * @default
+             */
+            slug: string;
+            /** Version */
+            version?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -6818,6 +6901,13 @@ export interface components {
             /** Id */
             id: string;
             producer: components["schemas"]["Producer"];
+            /**
+             * Protected
+             * @default {}
+             */
+            protected: {
+                [key: string]: string;
+            };
             /** Revision */
             revision: number;
             /** Revisions */
@@ -12911,6 +13001,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_protected_api_protect_get: {
+        parameters: {
+            query?: {
+                /** @description another knowledge base id (read-only, multi-kb mode); empty = the server's own */
+                kb?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtectList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_protect_api_protect_post: {
+        parameters: {
+            query?: {
+                /** @description another knowledge base id (read-only, multi-kb mode); empty = the server's own */
+                kb?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProtectSetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtectStep"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

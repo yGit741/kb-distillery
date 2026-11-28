@@ -29,6 +29,7 @@ class ChatRequest(ApiModel):
     attachment_session: Optional[str] = None         # the session the attachments were uploaded under
     skills: Optional[list[str]] = None               # this chat's subset of the kb's skill whitelist
     skills_session: Optional[str] = None             # the chat's stored id: with no `skills`, its saved subset applies (else all)
+    kbs: Optional[list[str]] = None                  # agent backend, unscoped: other knowledge bases (ids of /api/kb/list) it also reads
 
 
 class AttachmentInfo(ApiModel):
