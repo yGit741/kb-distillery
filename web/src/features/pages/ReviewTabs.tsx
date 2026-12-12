@@ -23,9 +23,10 @@ export const isReviewed = (fm: Record<string, unknown>): boolean => fm["review"]
 /** A clipped post starts with a frontmatter block; the reader sees the text only. */
 export const withoutFrontmatter = (text: string): string => text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/, "");
 
-/** The clip's own notes (`<!-- … -->` comments, such as its source line) are for tools, not the reader. */
+/** The clip's own header notes (`<!-- … -->` lines before the text, such as its source line) are for tools, not
+ * the reader. Only whole comment lines at the top go: a `<!--` further down may be part of the post itself. */
 export const postText = (text: string): string =>
-  withoutFrontmatter(text).replace(/<!--[\s\S]*?-->[ \t]*\r?\n?/g, "").replace(/^\s+/, "");
+  withoutFrontmatter(text).replace(/^(?:[ \t]*\r?\n|[ \t]*<!--[\s\S]*?-->[ \t]*(?:\r?\n|$))+/, "");
 
 const Note = ({ children }: { children: ReactNode }) => <p className="py-4 text-sm text-muted-foreground">{children}</p>;
 
