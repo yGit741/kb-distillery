@@ -277,8 +277,10 @@ discussed_with: []
     return out
 
 
-def _write_question_stubs(plan, staging, slug, self_title, areas):
-    """q- stubs for the plan's new questions, each linking back to the page that raised it."""
+def _write_question_stubs(plan, staging, slug, self_title, areas, concepts=()):
+    """q- stubs for the plan's new questions, each linking back to the page that raised it (and to `concepts`,
+    (slug, title) pairs of that page's concepts, when given)."""
+    more = "".join(f"\n- {links.link(c, t)}" for c, t in concepts)
     for q in plan.get("question_updates", []):
         if q.get("action") != "create":
             continue
@@ -313,7 +315,7 @@ Spawned during ingest of {links.link(slug, self_title)}.
 -
 
 ## Papers / concepts to read
-- {links.link(slug, self_title)}
+- {links.link(slug, self_title)}{more}
 """
         with open(qpath, "w", encoding="utf-8") as f:
             f.write(qbody)
@@ -354,10 +356,17 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
             by_target.setdefault(r["to"], []).append(r)
     for target in findings:                                 # a finding on an idea the paper has no relation to
         by_target.setdefault(target, [])
-    touched = []
+    wiki_dir = os.path.join(ROOT, "wiki")
+    titles = dict(known)
+    titles.update({k: (v.get("name") or k) for k, v in new_ideas.items()})
+    home = {}                                           # a new idea's one area: the model's pick, else the paper's
+    for k, v in new_ideas.items():
+        picked = _theme_areas([v.get("area") or ""])
+        home[k] = (picked or areas or [None])[0]
+    touched, created = [], []
     for target, rels in by_target.items():
         staged = os.path.join(staging, f"{target}.md")
-        wiki_path = os.path.join(ROOT, "wiki", f"{target}.md")
+        wiki_path = os.path.join(wiki_dir, f"{target}.md")
         base = None
         if os.path.isfile(staged):
             with open(staged, encoding="utf-8") as f:
@@ -370,11 +379,29 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
         if base is None and not rels:
             continue                                       # a finding alone never creates a page
         text = review.idea_page(target, new_ideas.get(target), areas, slug, paper_title, rels,
-                                findings.get(target, []), existing_text=base, known=known)
+                                findings.get(target, []), existing_text=base, known=titles,
+                                home_area=home.get(target) if base is None else None)
         with open(staged, "w", encoding="utf-8") as f:
             f.write(text)
         touched.append(target)
-    _write_question_stubs(plan, staging, slug, paper_title, areas)
+        if base is None:                                   # a new idea joins its area (and below, its broader idea)
+            created.append(target)
+            if home.get(target):
+                review.stage_lines(staging, wiki_dir, f"theme-{home[target]}", "Key concepts",
+                                   [f"- {links.link(target, titles[target])}"])
+    for target in created:                              # after the loop: a broader idea may be new in this paper too
+        broader = review.concept_slug((new_ideas.get(target) or {}).get("broader") or "")
+        if broader and broader != target and broader in titles:
+            review.stage_lines(staging, wiki_dir, broader, "Narrower",
+                               [f"- {links.link(target, titles[target])}"], only_type="idea")
+    for r in claims.get("related") or []:               # both ends name each other, with the note
+        for a, b in ((r["from"], r["to"]), (r["to"], r["from"])):
+            if b in titles:
+                review.stage_lines(staging, wiki_dir, a, "Related",
+                                   [f"- {links.link(b, titles[b])} — {r['note']} ({links.link(slug, paper_title)})"],
+                                   only_type="idea")
+    concepts = [(t, titles.get(t, t)) for t in dict.fromkeys(touched)]
+    _write_question_stubs(plan, staging, slug, paper_title, areas, concepts=concepts)
     with open(os.path.join(sdir, "plan.json"), "w", encoding="utf-8") as f:
         json.dump(plan, f, indent=2)
         f.write("\n")

@@ -60,7 +60,7 @@ def test_check_keeps_only_quoted_allowed_relations():
     assert len(out["relations"]) == 3 and len(dropped) == 4
     assert [i["slug"] for i in out["new_ideas"]] == ["recursive-agent-harnessing"]
     assert [f["idea"] for f in out["findings"]] == ["workbuddy-bench"]
-    assert out["open_questions"][0].startswith("Can an agent") and len(out["open_questions"]) == 3
+    assert out["open_questions"] == ["Can an agent improve without an answer key?"]   # one question per paper
     assert out["concepts"] == ["agents", "recursive-agent-harnessing", "workbuddy-bench"]
     assert out["results"] == ["Agents edit their harness."]
     assert next(r for r in out["relations"] if r["kind"] == "evaluated-on")["page"] == 2
@@ -160,3 +160,43 @@ def test_concept_slug_never_takes_a_page_type_prefix():
         "new_ideas": [{"slug": "video-models-x", "name": "Video models X", "definition": "A thing."}]},
         PAGES, list(review.KINDS), known=set())
     assert out["relations"][0]["to"] == "models-x-video" and out["new_ideas"][0]["slug"] == "models-x-video"
+
+
+def test_one_question_and_checked_related_links():
+    q = "executed on the same task under matched model and environment configurations"
+    claims = {"results": ["r"], "relations": [
+        {"kind": "addresses", "to": "Can agents improve alone?", "quote": q},
+        {"kind": "addresses", "to": "Is a second question allowed?", "quote": q},
+        {"kind": "uses", "to": "agent-harness", "quote": "a plug-and-play, recursive agent harnessing framework"}],
+        "open_questions": ["Another open one?"],
+        "related": [{"from": "agent-harness", "to": "self-refine", "note": "Both edit the agent from its own runs."},
+                    {"from": "agent-harness", "to": "nowhere", "note": "x"},
+                    {"from": "self-refine", "to": "agent-harness", "note": "the same pair again"},
+                    {"from": "agent-harness", "to": "self-refine", "note": ""}]}
+    out, dropped = review.check(claims, PAGES, list(review.KINDS), known={"agent-harness", "self-refine"})
+    assert [r["kind"] for r in out["relations"]].count("addresses") == 1
+    assert out["open_questions"] == ["Can agents improve alone?"]
+    assert out["related"] == [{"from": "agent-harness", "to": "self-refine", "note": "Both edit the agent from its own runs."}]
+
+
+def test_new_idea_names_its_area_and_broader():
+    page = review.idea_page("x", {"name": "X", "definition": "An x.", "broader": "y"}, ["agents-and-tool-use"],
+                            "paper-a", "A", [{"kind": "uses", "to": "x", "quote": "q one two three", "page": 1}], [],
+                            known={"y": "Y", "theme-agents-and-tool-use": "Agents and tool use"},
+                            home_area="agents-and-tool-use")
+    assert "area: [agents-and-tool-use]" in page
+    assert "Part of [Y](y.md)." in page and "Area: [Agents and tool use](theme-agents-and-tool-use.md)" in page
+
+
+def test_stage_lines_reads_staged_first_and_skips_other_types(tmp_path):
+    staging, wiki = tmp_path / "staging", tmp_path / "wiki"
+    staging.mkdir(); wiki.mkdir()
+    (wiki / "theme-a.md").write_text("---\ntype: topic\n---\n\n# A\n\n## Key concepts\n\n## Threads\n\nt\n")
+    (wiki / "q-x.md").write_text("---\ntype: question\n---\n\n# X?\n")
+    assert review.stage_lines(str(staging), str(wiki), "theme-a", "Key concepts", ["- [I](i.md)"])
+    assert review.stage_lines(str(staging), str(wiki), "theme-a", "Key concepts", ["- [J](j.md)"])
+    text = (staging / "theme-a.md").read_text()
+    assert "## Key concepts\n\n- [I](i.md)\n- [J](j.md)\n\n## Threads" in text
+    assert not review.stage_lines(str(staging), str(wiki), "q-x", "Related", ["- y"], only_type="idea")
+    assert not review.stage_lines(str(staging), str(wiki), "missing", "Related", ["- y"])
+    assert not (staging / "q-x.md").exists()
