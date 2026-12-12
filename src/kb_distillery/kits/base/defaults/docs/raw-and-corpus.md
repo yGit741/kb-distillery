@@ -93,3 +93,15 @@ The Ingest screen (flag `ui.ingest`, `/ingest`; the form on top and under it an 
 - `POST /api/ingest` (multipart `file` + `tier`, `collection`, `backend`; or JSON `{url, tier, collection, backend}`) answers `{job_id}` at once. A file type outside the list is 415; a URL must be public http(s) (no localhost, private addresses or credentials) or 422. `GET /api/ingest/{job_id}` is `{status, steps, pages, proposal_id?, error?}`; `GET /api/ingest/{job_id}/events` is the same over SSE (`job` on every change, `end` when it stops). `GET /api/ingest` lists the last 200 jobs newest first (`id`, `source`, `kind` file|url, `tier`, `collection`, `backend`, `started`, `finished`, `status` running|done|failed|interrupted, `step`, `error`, `proposal_id`, plus `proposal_status` open|stale|applied|rejected|undone and `proposal_updated`, both read from the proposals each time, never copied); it also answers on a read-only server. Each job's public record is kept as small JSON in `<kb>/.local/ingest/<id>.json` (kb-local, untracked, written atomically), so the list survives a restart; a record still `running` that no thread of this server owns is reported as `interrupted`. The proposal outlives the job.
 - The job runs `fetch` (URLs), `convert` (the bytes are saved and catalogued through the inbox code, one `kb(catalog)` step, and their text is read), `digest` (one call through `kb_distillery.llm` on the request's `backend`; `listed` makes no call; `easy`/`full`/`deep` use the `light`/`standard`/`strong` model tiers and read 12k/60k/100k characters) and `propose` (ONE proposal, producer kind `ingest`, context `{source, tier, collection}`): a `create_page` op for the source page and each new idea (at most four), an `edit_page` op for an idea that already exists (one more bullet under `## Connections`, `## My notes` untouched) and for catalog's depth-listed stub of a paper.
 - Catalog's own bookkeeping is unchanged and is the only thing that lands before review: the raw file, its `meta/corpus.tsv` row, a paper's listed stub, and, for a course or series `collection`, its Contents row.
+
+## Source records
+
+A source record is one JSON file per paper, keyed by `arxiv:<id>` or `doi:<doi>`, harvested with no LLM from arXiv, OpenAlex, Semantic Scholar and Hugging Face Papers (title, authors with institutions, categories, citation counts, references, code and model links). It lives outside every knowledge base so several can share it: `$KB_SOURCES_DIR`, else `${XDG_CACHE_HOME:-~/.cache}/kb-distillery/sources/`. Records are refetchable; a source that fails leaves its `fetched` stamp unset and is retried next run.
+
+```
+python -m kb_distillery.ingest.source_records fetch <id> [<id> ...] [--refresh] [--only arxiv,openalex,s2,hf]
+python -m kb_distillery.ingest.source_records fetch --kb     # every wiki page with source: arxiv:.. or doi:..
+python -m kb_distillery.ingest.source_records show <id>
+```
+
+`cites_within(ids)` answers which of a set of papers cite which, from the stored references.

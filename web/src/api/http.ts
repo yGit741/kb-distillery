@@ -297,6 +297,19 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
     },
     rawThumbUrl: (path, width) => `${baseUrl ?? (globalThis.location?.origin || "")}/api/raw/${encodePath(path)}/thumb?w=${width}`,
     rawFileUrl: (path) => `${baseUrl ?? (globalThis.location?.origin || "")}/api/raw/${encodePath(path)}/file`,
+    getRawTranscript: (path) =>
+      run(() => client.GET("/api/raw/{path}/transcript", { params: { path: { path } } }), `/api/raw/${path}/transcript`),
+    getRawText: async (path) => {
+      const url = `/api/raw/${encodePath(path)}/file`;
+      let res: Response;
+      try {
+        res = await fetchImpl(url, { cache: "no-store" });
+      } catch (e) {
+        throw new ApiError(`Could not reach ${url}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (!res.ok) throw new ApiError(`${url} answered ${res.status}`, res.status);
+      return res.text();
+    },
     getRawPreview: (path) =>
       run(() => client.GET("/api/raw/{path}", { params: { path: { path } } }), `/api/raw/${path}`),
     getVideo: (path) =>
