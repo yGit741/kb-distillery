@@ -241,14 +241,14 @@ def check(claims, pages, kinds, known=None):
     new_ideas = {}
     for i in claims.get("new_ideas") or []:
         if isinstance(i, dict) and isinstance(i.get("definition"), str) and i["definition"].strip():
-            sl = slugify(i.get("slug") or i.get("name") or "")
+            sl = concept_slug(i.get("slug") or i.get("name") or "")
             if sl:
                 new_ideas[sl] = i
     for r in claims.get("relations") or []:
         if not isinstance(r, dict) or not isinstance(r.get("kind"), str) or not isinstance(r.get("to"), str):
             continue
         kind = r["kind"].strip()
-        to = question_slug(r["to"]) if kind == "addresses" else slugify(r["to"])
+        to = question_slug(r["to"]) if kind == "addresses" else concept_slug(r["to"])
         if not to or to == "q-":
             dropped.append(f"{kind} {r['to']!r}: no English name to make a page of")
             continue
@@ -282,16 +282,16 @@ def check(claims, pages, kinds, known=None):
     findings = []
     for f in claims.get("findings") or []:
         if not isinstance(f, dict) or not isinstance(f.get("finding"), str) or not f["finding"].strip() \
-                or not isinstance(f.get("idea"), str) or not slugify(f["idea"]):
+                or not isinstance(f.get("idea"), str) or not concept_slug(f["idea"]):
             continue
-        if known is not None and slugify(f["idea"]) not in targets and slugify(f["idea"]) not in known:
+        if known is not None and concept_slug(f["idea"]) not in targets and concept_slug(f["idea"]) not in known:
             dropped.append(f"finding on {f['idea']}: no such idea")
             continue
         page = find_page(f.get("quote") or "", pages, normed)
         if page is None:
             dropped.append(f"finding on {f['idea']}: quote not found in the paper")
             continue
-        findings.append({"idea": slugify(f["idea"]), "finding": f["finding"].strip(), "page": page,
+        findings.append({"idea": concept_slug(f["idea"]), "finding": f["finding"].strip(), "page": page,
                          "stance": "contradicts" if f.get("stance") == "contradicts" else "supports",
                          "quote": f["quote"].strip()})
     claims["findings"] = findings
@@ -312,6 +312,17 @@ def check(claims, pages, kinds, known=None):
 def question_slug(text):
     """The q- slug map gives a question (kb_distillery.ingest.map._match_questions)."""
     return "q-" + re.sub(r"[^a-z0-9]+", "-", str(text).lower().strip()).strip("-")[:60].rstrip("-")
+
+
+def concept_slug(s):
+    """A bare concept slug: a name that starts with a page-type prefix (`video-`, `paper-`, `q-` …) moves that word to
+    the end (`video-models-x` → `models-x-video`), since the prefix would claim another page type."""
+    from kb_distillery.vault.schema import RESERVED_PREFIXES
+    sl = slugify(s)
+    owner = next((p for p in sorted(RESERVED_PREFIXES, key=len, reverse=True) if sl.startswith(p)), None)
+    if owner and len(sl) > len(owner):
+        sl = f"{sl[len(owner):]}-{owner.rstrip('-')}"
+    return sl
 
 
 def slugify(s):

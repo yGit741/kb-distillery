@@ -149,3 +149,14 @@ def test_render_paper_uses_course_key_under_a_course_hub():
     page = review.render_paper(rconf, claims, {"hub": "course-runi-ml", "hub_row": 2}, {})
     assert "course: course-runi-ml" in page and "series:" not in page
     assert "authors: [Cat Octo]" in page and "co_reviewers: [B C]" in page
+
+
+def test_concept_slug_never_takes_a_page_type_prefix():
+    assert review.concept_slug("Video models symbolic reasoning") == "models-symbolic-reasoning-video"
+    assert review.concept_slug("Paper Bench") == "bench-paper"
+    assert review.concept_slug("LLM as judge") == "llm-as-judge"
+    out, _ = review.check({"results": ["r"], "relations": [
+        {"kind": "uses", "to": "video-models-x", "quote": "a plug-and-play, recursive agent harnessing framework"}],
+        "new_ideas": [{"slug": "video-models-x", "name": "Video models X", "definition": "A thing."}]},
+        PAGES, list(review.KINDS), known=set())
+    assert out["relations"][0]["to"] == "models-x-video" and out["new_ideas"][0]["slug"] == "models-x-video"
