@@ -215,8 +215,8 @@ def test_retry_after_429_then_ok():
 
 
 def test_refs_are_paged():
-    pages = iter([{"data": [{"citedPaper": {"externalIds": {"ArXiv": "1.1"}}}], "next": 1},
-                  {"data": [{"citedPaper": {"externalIds": {"ArXiv": "2.2"}}}]}])
+    pages = iter([{"data": [{"citedPaper": {"externalIds": {"ArXiv": "1111.1111"}}}], "next": 1},
+                  {"data": [{"citedPaper": {"externalIds": {"ArXiv": "2222.2222"}}}]}])
     sr.OPENER = fake_opener([("/references", None)])
     try:
         calls = []
@@ -228,6 +228,12 @@ def test_refs_are_paged():
             f = sr._fetch_s2("arxiv:3333.3333")
         finally:
             sr._get_json = orig
-        assert f["references"]["arxiv"] == ["1.1", "2.2"] and "offset=1" in calls[-1]
+        assert f["references"]["arxiv"] == ["1111.1111", "2222.2222"] and "offset=1" in calls[-1]
     finally:
         sr.OPENER = None
+
+
+def test_s2_references_are_canonical():
+    f = sr.parse_s2({"references": [{"externalIds": {"DOI": "10.48550/arXiv.2001.00002"}},
+                                    {"externalIds": {"ArXiv": "math.gt/0309136"}}]})
+    assert f["references"] == {"arxiv": ["2001.00002", "math.GT/0309136"], "doi": []}

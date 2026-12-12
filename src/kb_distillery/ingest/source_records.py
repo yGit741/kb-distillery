@@ -74,7 +74,7 @@ def canonical_id(text):
     s = (text or "").strip()
     if not s:
         return None
-    s = re.sub(r"^arxiv:\s*", "", s, flags=re.I) if re.match(r"^arxiv:", s, re.I) else s
+    s = re.sub(r"^arxiv:\s*", "", s, flags=re.I)
     m = ARXIV_ID.match(s) or ARXIV_URL.search(s)
     if m:
         return "arxiv:" + _arxiv_case(m.group(1))
@@ -165,7 +165,7 @@ def _get_json(source, url):
                 delay = float(e.headers.get("Retry-After", "")) if e.headers else 0
             except (TypeError, ValueError):
                 delay = 0
-            delay = delay or 5.0 * attempt
+            delay = min(delay or 5.0 * attempt, 60.0)
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             last, delay = str(e), 5.0 * attempt
         except ValueError as e:
@@ -282,10 +282,13 @@ def parse_s2(p):
         arx, dois = [], []
         for r in p["references"] or []:
             ext = (r or {}).get("externalIds") or {}
-            if ext.get("ArXiv"):
-                arx.append(ext["ArXiv"])
-            if ext.get("DOI"):
-                dois.append(ext["DOI"].lower())
+            c = canonical_id("arxiv:" + ext["ArXiv"]) if ext.get("ArXiv") else None
+            d = canonical_id("doi:" + ext["DOI"]) if ext.get("DOI") else None
+            for x in (c, d):    # a DOI 10.48550/arXiv.<id> is the arXiv paper
+                if x and x.startswith("arxiv:"):
+                    arx.append(x[6:])
+                elif x:
+                    dois.append(x[4:])
         f["references"] = {"arxiv": sorted(set(arx)), "doi": sorted(set(dois))}
     return f
 
@@ -359,9 +362,12 @@ def _fetch_s2(cid):
     p = _get_json("s2", f"{base}?fields=citationCount,influentialCitationCount,venue")
     refs, offset = [], 0
     while True:     # the nested `references` field is capped at 100, the references endpoint pages
-        page = _get_json("s2", f"{base}/references?fields=externalIds&limit=1000&offset={offset}")
+        try:
+            page = _get_json("s2", f"{base}/references?fields=externalIds&limit=1000&offset={offset}")
+        except NotFound:
+            break
         refs += [d.get("citedPaper") or {} for d in page.get("data") or []]
-        if page.get("next") is None or not page.get("data"):
+        if page.get("next") is None or not page.get("data") or page["next"] <= offset:
             break
         offset = page["next"]
     p["references"] = refs
