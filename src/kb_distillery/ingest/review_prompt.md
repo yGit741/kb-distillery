@@ -49,7 +49,7 @@ Rules:
    kebab-case slug of the concept's usual name (`propose-probe-compose`, `llm-as-judge`).
 4. For each `to` that is not in the list below, add an item to `new_ideas`: `slug`, `name` (its usual name),
    `definition` (one or two plain sentences: what it is, not what this paper did with it), `broader` (the slug of a
-   broader idea: one from the list below, or another concept of this paper; "" only when none fits) and `area` (the
+   broader idea: one from the list below, or another concept this paper links to; "" only when none fits) and `area` (the
    one area from the list below it belongs to).
 
 ## Related concepts

@@ -6,7 +6,7 @@ import sys
 
 from kb_distillery.config import pages as page_conventions
 from kb_distillery.vault import frontmatter, links
-from kb_distillery.vault.schema import TOPIC_SLUGS
+from kb_distillery.vault.schema import TOPIC_PREFIX, TOPIC_SLUGS
 from kb_distillery.lint.lint import QUESTION_TITLE_MAX
 
 from .fm_merge import merge_frontmatter
@@ -357,12 +357,14 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
     for target in findings:                                 # a finding on an idea the paper has no relation to
         by_target.setdefault(target, [])
     wiki_dir = os.path.join(ROOT, "wiki")
-    titles = dict(known)
-    titles.update({k: (v.get("name") or k) for k, v in new_ideas.items()})
+    titles = {**{k: (v.get("name") or k) for k, v in new_ideas.items()}, **known}    # a page's own title wins
+    has_theme = [a for a in areas if os.path.isfile(os.path.join(staging, f"{TOPIC_PREFIX}{a}.md"))
+                 or os.path.isfile(os.path.join(wiki_dir, f"{TOPIC_PREFIX}{a}.md"))]
     home = {}                                           # a new idea's one area: the model's pick, else the paper's
     for k, v in new_ideas.items():
-        picked = _theme_areas([v.get("area") or ""])
-        home[k] = (picked or areas or [None])[0]
+        picked = [a for a in _theme_areas([v.get("area") or ""])
+                  if os.path.isfile(os.path.join(wiki_dir, f"{TOPIC_PREFIX}{a}.md"))]
+        home[k] = (picked or has_theme or [None])[0]
     touched, created = [], []
     for target, rels in by_target.items():
         staged = os.path.join(staging, f"{target}.md")
@@ -387,14 +389,16 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
         if base is None:                                   # a new idea joins its area (and below, its broader idea)
             created.append(target)
             if home.get(target):
-                review.stage_lines(staging, wiki_dir, f"theme-{home[target]}", "Key concepts",
+                review.stage_lines(staging, wiki_dir, f"{TOPIC_PREFIX}{home[target]}", "Key concepts",
                                    [f"- {links.link(target, titles[target])}"])
     for target in created:                              # after the loop: a broader idea may be new in this paper too
-        broader = review.concept_slug((new_ideas.get(target) or {}).get("broader") or "")
+        broader = (new_ideas.get(target) or {}).get("broader") or ""
         if broader and broader != target and broader in titles:
             review.stage_lines(staging, wiki_dir, broader, "Narrower",
                                [f"- {links.link(target, titles[target])}"], only_type="idea")
     for r in claims.get("related") or []:               # both ends name each other, with the note
+        if not (isinstance(r, dict) and r.get("from") and r.get("to") and r.get("note")):
+            continue
         for a, b in ((r["from"], r["to"]), (r["to"], r["from"])):
             if b in titles:
                 review.stage_lines(staging, wiki_dir, a, "Related",

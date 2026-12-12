@@ -245,12 +245,16 @@ def check(claims, pages, kinds, known=None):
         if isinstance(i, dict) and isinstance(i.get("definition"), str) and i["definition"].strip():
             sl = concept_slug(i.get("slug") or i.get("name") or "")
             if sl:
-                new_ideas[sl] = i
+                new_ideas[sl] = dict(i, broader=ref_slug(i.get("broader") or "", known) if i.get("broader") else "")
+    for sl, i in new_ideas.items():                         # an idea is never its own broader, nor its broader's
+        b = i["broader"]
+        if b == sl or (b in new_ideas and new_ideas[b]["broader"] == sl and b < sl):
+            i["broader"] = ""
     for r in claims.get("relations") or []:
         if not isinstance(r, dict) or not isinstance(r.get("kind"), str) or not isinstance(r.get("to"), str):
             continue
         kind = r["kind"].strip()
-        to = question_slug(r["to"]) if kind == "addresses" else concept_slug(r["to"])
+        to = question_slug(r["to"]) if kind == "addresses" else ref_slug(r["to"], known)
         if not to or to == "q-":
             dropped.append(f"{kind} {r['to']!r}: no English name to make a page of")
             continue
@@ -270,7 +274,7 @@ def check(claims, pages, kinds, known=None):
         if (kind, to) in seen:
             continue
         if kind == "addresses" and any(k["kind"] == "addresses" for k in kept):
-            dropped.append(f"addresses {to}: over {MAX_QUESTIONS} question per paper")
+            dropped.append(f"addresses {to}: over {MAX_QUESTIONS} per paper")
             continue
         if kind == "introduces":
             if introduces >= MAX_INTRODUCES:
@@ -287,16 +291,17 @@ def check(claims, pages, kinds, known=None):
     findings = []
     for f in claims.get("findings") or []:
         if not isinstance(f, dict) or not isinstance(f.get("finding"), str) or not f["finding"].strip() \
-                or not isinstance(f.get("idea"), str) or not concept_slug(f["idea"]):
+                or not isinstance(f.get("idea"), str) or not ref_slug(f["idea"], known):
             continue
-        if known is not None and concept_slug(f["idea"]) not in targets and concept_slug(f["idea"]) not in known:
+        idea = ref_slug(f["idea"], known)
+        if known is not None and idea not in targets and idea not in known:
             dropped.append(f"finding on {f['idea']}: no such idea")
             continue
         page = find_page(f.get("quote") or "", pages, normed)
         if page is None:
             dropped.append(f"finding on {f['idea']}: quote not found in the paper")
             continue
-        findings.append({"idea": concept_slug(f["idea"]), "finding": f["finding"].strip(), "page": page,
+        findings.append({"idea": idea, "finding": f["finding"].strip(), "page": page,
                          "stance": "contradicts" if f.get("stance") == "contradicts" else "supports",
                          "quote": f["quote"].strip()})
     claims["findings"] = findings
@@ -304,13 +309,13 @@ def check(claims, pages, kinds, known=None):
     raised = [q for q in claims.get("open_questions") or [] if isinstance(q, str) and q.strip()][:MAX_QUESTIONS]
     claims["open_questions"] = (asked or raised)[:MAX_QUESTIONS]          # map links or creates their q- pages
     related, pairs = [], set()
+    concepts = {k["to"] for k in kept if k["kind"] != "addresses"}
     for r in claims.get("related") or []:
         if not isinstance(r, dict) or not all(isinstance(r.get(k), str) for k in ("from", "to", "note")):
             continue
-        a, b, note = concept_slug(r["from"]), concept_slug(r["to"]), r["note"].strip()
+        a, b, note = ref_slug(r["from"], known), ref_slug(r["to"], known), " ".join(r["note"].split())
         if not a or not b or a == b or not note or frozenset((a, b)) in pairs:
             continue
-        concepts = {r["to"] for r in kept if r["kind"] != "addresses"}
         if a not in concepts or (b not in concepts and (known is None or b not in known)):
             dropped.append(f"related {a} – {b}: an end is neither this paper's concept nor in the kb")
             continue
@@ -333,6 +338,12 @@ def check(claims, pages, kinds, known=None):
 def question_slug(text):
     """The q- slug map gives a question (kb_distillery.ingest.map._match_questions)."""
     return "q-" + re.sub(r"[^a-z0-9]+", "-", str(text).lower().strip()).strip("-")[:60].rstrip("-")
+
+
+def ref_slug(s, known=None):
+    """A slug the model wrote for a page: an existing page's slug as it is, else a new concept's `concept_slug`."""
+    sl = slugify(s)
+    return sl if known is not None and sl in known else concept_slug(s)
 
 
 def concept_slug(s):
@@ -487,7 +498,8 @@ def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relations, findin
         return text
     name = (idea or {}).get("name") or slug.replace("-", " ").capitalize()
     definition = ((idea or {}).get("definition") or "").strip()
-    broader = concept_slug((idea or {}).get("broader") or "")
+    broader = (idea or {}).get("broader") or ""
+    broader = "" if broader == slug else broader
     areas_fm = [home_area] if home_area else area_slugs[:3]
     fm = ["type: idea", "layer: concept", f"area: [{', '.join(areas_fm)}]", "maturity: seed"]
     if broader and broader in known:
@@ -498,7 +510,8 @@ def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relations, findin
     if broader and broader in known:
         out += f"Part of {links.link(broader, known[broader])}.\n\n"
     if home_area:
-        theme = f"theme-{home_area}"
+        from kb_distillery.vault.schema import TOPIC_PREFIX
+        theme = f"{TOPIC_PREFIX}{home_area}"
         out += f"Area: {links.link(theme, known.get(theme) or home_area.replace('-', ' ').capitalize())}\n\n"
     out += "## Papers\n\n" + "\n".join(plines) + "\n"
     if flines:
