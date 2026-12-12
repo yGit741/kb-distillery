@@ -1,7 +1,7 @@
 import "katex/dist/katex.min.css";
 import { Link } from "@tanstack/react-router";
 import type { Link as MdLink, Root, Text } from "mdast";
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createElement, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
@@ -155,6 +155,28 @@ export function remarkInlineTag() {
   };
 }
 
+/** Remark plugin: a line break inside a paragraph is kept as a `<br>` (what a post written line by line expects). Code is untouched. */
+export function remarkBreaks() {
+  return (tree: Root) => {
+    const walk = (parent: { children: Node[] }) => {
+      const out: Node[] = [];
+      for (const child of parent.children) {
+        if (child.type === "text" && child.value.includes("\n")) {
+          child.value.split("\n").forEach((line, i) => {
+            if (i > 0) out.push({ type: "break" });
+            if (line) out.push({ type: "text", value: line });
+          });
+          continue;
+        }
+        if ("children" in child && child.type !== "link") walk(child as { children: Node[] });
+        out.push(child);
+      }
+      parent.children = out;
+    };
+    walk(tree);
+  };
+}
+
 const safeDecode = (s: string): string => {
   try {
     return decodeURIComponent(s);
@@ -210,7 +232,19 @@ export interface MarkdownProps {
   /** Unsure-formula marks (flag parsed-pdf): how to draw the mark `ref` (`<sha12>/p0188/3`) of `level`. Without it, or with
    * the flag off, a mark is plain small text. */
   doubt?: { render: (ref: string, level: "!" | "!!") => ReactNode };
+  /** Keep the line breaks of the source (a clipped post). */
+  breaks?: boolean;
 }
+
+/** A block element that sets its own direction from its first letter, so a Hebrew paragraph reads right to left and an English one stays left to right. */
+const auto =
+  <K extends "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote">(Tag: K) =>
+  ({ node: _node, ...rest }: Record<string, unknown>) =>
+    createElement(Tag, { dir: "auto", ...rest });
+const AUTO_DIR = {
+  p: auto("p"), li: auto("li"), h1: auto("h1"), h2: auto("h2"), h3: auto("h3"), h4: auto("h4"), h5: auto("h5"), h6: auto("h6"),
+  blockquote: auto("blockquote"),
+} as unknown as NonNullable<ComponentProps<typeof ReactMarkdown>["components"]>;
 
 export interface CiteHooks {
   numberOf: (slug: string) => number | undefined;
@@ -223,7 +257,7 @@ export interface CiteHooks {
  * to /pages/<slug>. Raw HTML in the source is not rendered (react-markdown escapes it), so there is
  * nothing to sanitise and no dangerouslySetInnerHTML.
  */
-export function Markdown({ children, className, resolveSlug, transformUrl, linkSearch, cite: citeProp, marks, doubt }: MarkdownProps) {
+export function Markdown({ children, className, resolveSlug, transformUrl, linkSearch, cite: citeProp, marks, doubt, breaks }: MarkdownProps) {
   const doubtOn = useFlag("parsed-pdf");
   const doubtRef = useRef(doubtOn ? doubt : undefined);
   doubtRef.current = doubtOn ? doubt : undefined;
@@ -234,6 +268,7 @@ export function Markdown({ children, className, resolveSlug, transformUrl, linkS
   citeRef.current = citeProp;
   const components = useMemo<ComponentProps<typeof ReactMarkdown>["components"]>(
     () => ({
+      ...AUTO_DIR,
       a({ href, children: kids, node: _node, ...rest }) {
         if (href?.startsWith(DOUBT)) {
           const level = String(Array.isArray(kids) ? kids.join("") : kids) === "!!" ? "!!" : "!";
@@ -305,7 +340,7 @@ export function Markdown({ children, className, resolveSlug, transformUrl, linkS
     [resolveSlug, transformUrl, linkSearch],
   );
   const plugin = marks?.plugin;
-  const remarkPlugins = useMemo(() => [remarkGfm, remarkMath, remarkInlineTag, remarkWikilinks, remarkDoubtTag, ...(plugin ? [plugin] : [])], [plugin]);
+  const remarkPlugins = useMemo(() => [remarkGfm, remarkMath, remarkInlineTag, remarkWikilinks, remarkDoubtTag, ...(breaks ? [remarkBreaks] : []), ...(plugin ? [plugin] : [])], [plugin, breaks]);
   return (
     <div className={cn("kb-prose", className)}>
       <ReactMarkdown

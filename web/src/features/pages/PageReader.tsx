@@ -19,6 +19,7 @@ import { numberSources, remarkSourceMarks, SourceMarker } from "./sourceMarks";
 import { SourcesCountMark, SourcesFooter, SourcesMarginDots, SourcesSideTab, usePageSources } from "./PageSources";
 import { HistoryClock, HistoryCompare, HistoryPanel, HistoryTimeline, useHistory, useHistoryEntry } from "./PageHistory";
 import { PAGES_TO, FactBadges, Fold, PageLink, TypeDot } from "./parts";
+import { isReviewed, ReviewTabs } from "./ReviewTabs";
 import { VideoView, isVideoRaw } from "./VideoView";
 import { DoubtMark } from "@/components/DoubtMark";
 
@@ -117,6 +118,8 @@ export function PageReader({ g, detail, embed, pinned, onTogglePin, onConnect, v
   const flagsOn = useFlag("ui.page-flags") && proposalsFlag && !viewOnly && !embed;
   const flags = usePageFlags(card.id, flagsOn);
   const askFromSelection = chatOn && chat.entry === "selection";
+  const reviewTabs = useFlag("ui.review-page") && isReviewed(fm) && !viewOnly && !embed;
+  const summaryBody = <Markdown resolveSlug={resolveSlug} linkSearch={linkSearch} marks={marks} doubt={doubt}>{markdown}</Markdown>;
   const sources = useMemo(
     () =>
       layer === "source"
@@ -206,8 +209,10 @@ export function PageReader({ g, detail, embed, pinned, onTogglePin, onConnect, v
           <ReviewBody rv={rv} slug={card.id} />
         ) : historyOn && history.comparing ? (
           <HistoryCompare slug={card.id} h={history} />
+        ) : reviewTabs ? (
+          <ReviewTabs detail={detail} summary={summaryBody} />
         ) : (
-          <Markdown resolveSlug={resolveSlug} linkSearch={linkSearch} marks={marks} doubt={doubt}>{markdown}</Markdown>
+          summaryBody
         )}
 
         {chatOn && <PageChat slug={card.id} chat={chat} articleRef={articleRef} />}

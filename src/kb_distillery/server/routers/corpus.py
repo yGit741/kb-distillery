@@ -4,7 +4,7 @@ import os
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from kb_distillery.server.models.corpus import CorpusTable, DigestResult, ErrorBody, RawCard, RawPreview
+from kb_distillery.server.models.corpus import CorpusTable, DigestResult, ErrorBody, RawCard, RawPreview, RawTranscript
 from kb_distillery.server.security import safe_raw_path
 from kb_distillery.services import corpus
 
@@ -57,6 +57,12 @@ def get_raw_file(full: str = Depends(safe_raw_path)):
     if not ctype:
         return JSONResponse({"error": "unsupported file type"}, status_code=415)
     return FileResponse(full, media_type=ctype)
+
+
+@router.get("/api/raw/{path:path}/transcript", response_model=RawTranscript,
+            summary="The stored transcript of a raw PDF as Markdown (figures as figure: links)")
+def get_raw_transcript(full: str = Depends(safe_raw_path)):
+    return corpus.build_transcript(full, rel_of(full))
 
 
 @router.post("/api/raw/{path:path}/digest", response_model=DigestResult,
