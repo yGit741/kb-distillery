@@ -59,6 +59,15 @@ class NotFound(RuntimeError):
 
 # ---------------------------------------------------------------- ids and store
 
+def _arxiv_case(aid):
+    """Old-style ids keep a lower-case archive and an upper-case subject class (`math.GT/0309136`)."""
+    arch, sep, num = aid.partition("/")
+    if not sep:
+        return aid
+    head, dot, cls = arch.partition(".")
+    return head.lower() + dot + cls.upper() + "/" + num
+
+
 def canonical_id(text):
     """`arxiv:<id>` or `doi:<doi>` from an id, `arXiv:2603.20617v2`, an arXiv abs/pdf URL, a DOI or a
     doi.org URL. The version suffix is dropped; DOIs are lower-cased. None when nothing matches."""
@@ -68,14 +77,18 @@ def canonical_id(text):
     s = re.sub(r"^arxiv:\s*", "", s, flags=re.I) if re.match(r"^arxiv:", s, re.I) else s
     m = ARXIV_ID.match(s) or ARXIV_URL.search(s)
     if m:
-        return "arxiv:" + m.group(1)
+        return "arxiv:" + _arxiv_case(m.group(1))
     body = re.sub(r"^doi:\s*", "", s, flags=re.I)
     body = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", body, flags=re.I)
     m = DOI.match(body)
     if m:
-        doi = urllib.parse.unquote(m.group(1)).rstrip(".,;)").lower()
+        doi = urllib.parse.unquote(m.group(1)).rstrip(".,;")
+        while doi.endswith(")") and doi.count(")") > doi.count("("):
+            doi = doi[:-1]
         a = ARXIV_DOI.match(doi)
-        return f"arxiv:{a.group(1)}" if a else f"doi:{doi}"
+        if a:
+            return "arxiv:" + _arxiv_case(a.group(1))
+        return f"doi:{doi.lower()}"
     return None
 
 
@@ -99,9 +112,10 @@ def record_path(id):
 def load(id):
     try:
         with open(record_path(id), encoding="utf-8") as f:
-            return json.load(f)
+            rec = json.load(f)
     except (OSError, ValueError):
         return None
+    return rec if isinstance(rec, dict) else None
 
 
 def save(rec):
@@ -341,8 +355,17 @@ def _fetch_openalex(cid):
 def _fetch_s2(cid):
     kind, _, val = cid.partition(":")
     ref = f"arXiv:{val}" if kind == "arxiv" else f"DOI:{val}"
-    fields = "citationCount,influentialCitationCount,venue,references.externalIds"
-    return parse_s2(_get_json("s2", f"https://api.semanticscholar.org/graph/v1/paper/{urllib.parse.quote(ref, safe=':/')}?fields={fields}"))
+    base = f"https://api.semanticscholar.org/graph/v1/paper/{urllib.parse.quote(ref, safe=':/')}"
+    p = _get_json("s2", f"{base}?fields=citationCount,influentialCitationCount,venue")
+    refs, offset = [], 0
+    while True:     # the nested `references` field is capped at 100, the references endpoint pages
+        page = _get_json("s2", f"{base}/references?fields=externalIds&limit=1000&offset={offset}")
+        refs += [d.get("citedPaper") or {} for d in page.get("data") or []]
+        if page.get("next") is None or not page.get("data"):
+            break
+        offset = page["next"]
+    p["references"] = refs
+    return parse_s2(p)
 
 
 def _fetch_hf(arxiv_id):
@@ -398,6 +421,7 @@ def fetch(ids, refresh=False, only=None):
             else:
                 recs[c] = merge(recs[c], "arxiv", f)
                 report[c]["ok"].append("arxiv")
+                save(recs[c])
 
     one = {"openalex": _fetch_openalex, "s2": _fetch_s2, "hf": lambda c: _fetch_hf(c.split(":", 1)[1])}
     for c in cids:
@@ -411,6 +435,9 @@ def fetch(ids, refresh=False, only=None):
                 continue
             except SourceDown as e:
                 report[c]["failed"][src] = str(e)
+                continue
+            except (KeyError, TypeError, AttributeError, ValueError) as e:
+                report[c]["failed"][src] = f"unexpected payload: {e}"
                 continue
             recs[c] = merge(recs[c], src, f)
             report[c]["ok"].append(src)

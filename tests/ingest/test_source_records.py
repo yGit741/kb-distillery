@@ -118,7 +118,8 @@ def test_parse_s2_and_hf():
 def test_fetch_all_sources_and_cache(store):
     calls = []
     sr.OPENER = fake_opener([
-        ("export.arxiv.org", ATOM), ("api.openalex.org", OPENALEX), ("semanticscholar", S2),
+        ("export.arxiv.org", ATOM), ("api.openalex.org", OPENALEX), ("/references", {"data": [{"citedPaper": r} for r in S2["references"]]}),
+        ("semanticscholar", {k: v for k, v in S2.items() if k != "references"}),
         ("/api/papers/", {"githubRepo": "https://github.com/octocat/x"}),
         ("/api/models", [{"id": "octocat/m"}]), ("/api/datasets", []),
     ], calls)
@@ -134,7 +135,7 @@ def test_fetch_all_sources_and_cache(store):
         again = sr.fetch(["2603.20617"])
         assert len(calls) == n and again["arxiv:2603.20617"]["cached"] == ["arxiv", "openalex", "s2", "hf"]
         sr.fetch(["2603.20617"], refresh=True, only=["s2"])
-        assert len(calls) == n + 1
+        assert len(calls) == n + 2
     finally:
         sr.OPENER = None
 
@@ -156,7 +157,7 @@ def test_failed_source_keeps_old_fields_and_stamp_unset():
 def test_doi_record_skips_arxiv_and_hf():
     calls = []
     sr.OPENER = fake_opener([("api.openalex.org", {"title": "Journal paper", "doi": "https://doi.org/10.1000/j.1"}),
-                             ("semanticscholar", S2)], calls)
+                             ("/references", {"data": []}), ("semanticscholar", S2)], calls)
     try:
         rep = sr.fetch(["https://doi.org/10.1000/J.1"])["doi:10.1000/j.1"]
         assert rep["ok"] == ["openalex", "s2"]
@@ -183,3 +184,50 @@ def test_kb_source_ids(tmp_path):
     (w / "b.md").write_text("---\nsource: doi:10.1000/J.1\n---\n")
     (w / "c.md").write_text("---\nsource: https://example.com/x\n---\n")
     assert sr.kb_source_ids(str(w)) == ["arxiv:2603.20617", "doi:10.1000/j.1"]
+
+
+def test_canonical_id_edge_cases():
+    assert sr.canonical_id("10.48550/arXiv.math.GT/0309136") == sr.canonical_id("arXiv:math.GT/0309136") == "arxiv:math.GT/0309136"
+    assert sr.canonical_id("doi:10.1002/x(199806)49(8)") == "doi:10.1002/x(199806)49(8)"
+    assert sr.canonical_id("https://doi.org/10.1000/x).") == "doi:10.1000/x"
+
+
+def test_load_ignores_non_object(store):
+    os.makedirs(store)
+    open(sr.record_path("arxiv:1111.1111"), "w").write("[]")
+    assert sr.load("arxiv:1111.1111") is None
+
+
+def test_retry_after_429_then_ok():
+    state = {"n": 0}
+
+    @contextmanager
+    def opener(req, timeout=None):
+        state["n"] += 1
+        if state["n"] < 3:
+            raise sr.urllib.error.HTTPError("u", 429, "x", {"Retry-After": "2"}, None)
+        yield io.BytesIO(b'{"ok": 1}')
+    sr.OPENER = opener
+    try:
+        assert sr._get_json("s2", "https://x/y") == {"ok": 1} and state["n"] == 3
+    finally:
+        sr.OPENER = None
+
+
+def test_refs_are_paged():
+    pages = iter([{"data": [{"citedPaper": {"externalIds": {"ArXiv": "1.1"}}}], "next": 1},
+                  {"data": [{"citedPaper": {"externalIds": {"ArXiv": "2.2"}}}]}])
+    sr.OPENER = fake_opener([("/references", None)])
+    try:
+        calls = []
+        def get(src, url):
+            calls.append(url)
+            return {"citationCount": 1} if "/references" not in url else next(pages)
+        orig, sr._get_json = sr._get_json, get
+        try:
+            f = sr._fetch_s2("arxiv:3333.3333")
+        finally:
+            sr._get_json = orig
+        assert f["references"]["arxiv"] == ["1.1", "2.2"] and "offset=1" in calls[-1]
+    finally:
+        sr.OPENER = None
