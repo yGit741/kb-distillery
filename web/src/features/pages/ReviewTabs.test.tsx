@@ -7,7 +7,7 @@ import type { PageCard, PageDetail, PageIndex } from "@/api/types";
 import { resetEmbed } from "@/app/embed";
 import { withFlag } from "@/flags/testing";
 import { mockDataSource } from "@/test/datasource";
-import { withoutFrontmatter } from "./ReviewTabs";
+import { postText, withoutFrontmatter } from "./ReviewTabs";
 
 const card: PageCard = { id: "layoff-trap", title: "The layoff trap", type: "paper", maturity: "", depth: "full", areas: [], preview: "p", words: 10 };
 const index: PageIndex = { generated_at: "t", pages: [card], links: [], wanted: [], wanted_total: 0 };
@@ -27,7 +27,7 @@ function open(d: PageDetail, over: Partial<DataSource> = {}, calls: string[] = [
     getGraphNodes: async () => [],
     rawFileUrl: (p) => `/api/raw/${p}/file`,
     getRawTranscript: async (p) => (calls.push(`transcript ${p}`), { path: p, available: true, markdown: "Transcript with $x^2$ maths." }),
-    getRawText: async (p) => (calls.push(`text ${p}`), "---\nclip: 1\n---\nשלום\nline two"),
+    getRawText: async (p) => (calls.push(`text ${p}`), "---\nclip: 1\n---\n<!-- Review 9 | source: clip -->\nשלום\nline two"),
     ...over,
   };
   render(<App source={mockDataSource(ds)} router={createAppRouter(createMemoryHistory({ initialEntries: ["/pages/layoff-trap"] }), "")} />);
@@ -74,6 +74,7 @@ describe("Tabs of a reviewed paper (ui.review-page)", () => {
       await waitFor(() => expect(calls).toEqual([`transcript ${PDF}`, `text ${POST}`]));
       expect(await screen.findByText(/line two/)).toBeInTheDocument();
       expect(screen.queryByText(/clip: 1/)).toBeNull();            // the clip's frontmatter is not shown
+      expect(screen.queryByText(/Review 9/)).toBeNull();           // nor its header comment
       fireEvent.click(screen.getByRole("tab", { name: "Summary" }));
       expect(screen.getByText("Summary text.")).toBeVisible();
     }));
@@ -104,5 +105,16 @@ describe("withoutFrontmatter", () => {
   it("drops a leading frontmatter block only", () => {
     expect(withoutFrontmatter("---\na: 1\n---\nbody\n---\nrule")).toBe("body\n---\nrule");
     expect(withoutFrontmatter("no block\n")).toBe("no block\n");
+  });
+});
+
+describe("postText", () => {
+  it("drops the clip's header comment lines and the frontmatter", () => {
+    expect(postText("---\na: 1\n---\n<!-- Review 1 | source: x -->\n\nשלום\n")).toBe("שלום\n");
+    expect(postText("<!-- a\nb -->\n<!-- c -->\ntext")).toBe("text");
+  });
+  it("keeps comments and arrows inside the post", () => {
+    expect(postText("- item <!-- src -->\n- next")).toBe("- item <!-- src -->\n- next");
+    expect(postText("write <!-- for a comment, then a --> b")).toBe("write <!-- for a comment, then a --> b");
   });
 });
