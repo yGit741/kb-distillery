@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from kb_distillery.ingest import arxiv_meta
 
 SOURCES = ("arxiv", "openalex", "s2", "hf")
-USER_AGENT = "kb-distillery (+https://github.com/yGit741/kb-distillery)"
+USER_AGENT = "kb-distillery"
 TIMEOUT_S = 30
 RETRIES = 3
 RETRY_CODES = {429, 500, 502, 503, 504}
