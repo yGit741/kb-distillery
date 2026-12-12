@@ -959,7 +959,9 @@ def check_ingest_strict(pages, only_slugs=None):
         if fm.get("maturity") != "digested":
             err(rel, f"depth {tier} requires maturity: digested")
             continue
-        if fm.get("type") in EQUATION_TYPES:          # an article, mail or video has no equations to extract
+        if fm.get("type") in EQUATION_TYPES and not (fm.get("review") and _review_profile()):
+            # an article, mail or video has no equations to extract; a reviewed paper's page is practitioner-shaped
+            # (kb.toml [digest] profile = "review", kb_distillery.ingest.review) and has no Key equations section
             if "## Key equations" not in text:
                 err(rel, "full/deep digest missing ## Key equations section")
                 continue
@@ -968,6 +970,13 @@ def check_ingest_strict(pages, only_slugs=None):
                 err(rel, "full/deep digest has empty Key equations (use LaTeX, not —)")
         if slug not in theme_papers and str(fm.get("book") or "") not in theme_papers:
             warn(rel, f"[[{slug}]] not listed in any {TOPIC_PREFIX}*.md ## Papers section")
+
+
+def _review_profile():
+    """True when the kb digests its papers with the review profile (kb.toml `[digest] profile = "review"`)."""
+    from kb_distillery.config import kb as kbconfig
+    cfg = kbconfig.current()
+    return bool(cfg) and cfg.section("digest").get("profile") == "review"
 
 
 def _ingest_strict_slugs():
