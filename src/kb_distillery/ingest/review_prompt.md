@@ -24,7 +24,8 @@ gives them. All math in LaTeX (`$…$`), and only where an idea needs it.
 - `recommendations`: references and recommendations: code or project links the paper gives, when it is worth trying,
   the cheapest lesson to apply (1–3).
 - `areas`: one to three areas from the list below.
-- `open_questions`: at most {max_questions} short questions (each under 80 characters) the paper or the post leaves open.
+- `open_questions`: at most {max_questions} short question (under 80 characters) the paper or the post leaves open,
+  only when it is a real open problem worth a page; [] otherwise. If the paper `addresses` a question, leave this empty.
 
 ## Relations: how the paper relates to concepts (strict)
 
@@ -34,7 +35,8 @@ Allowed kinds: {kinds}.
 - `introduces`: the paper itself proposes it as its contribution (at most {max_introduces}).
 - `extends`: the paper says it builds on or generalises it. `uses`: the paper applies it as a tool or component.
 - `evaluated-on`: a benchmark or dataset the paper reports results on.
-- `addresses`: a question the paper tries to answer (write `to` as the question itself, ending in "?").
+- `addresses`: the one question the paper tries to answer (write `to` as the question itself, ending in "?"); at
+  most one per paper.
 - `contradicts`: the paper reports a result against a claim it names; `note` must say why in one sentence.
 - `example-of`: the paper places itself in that broader family.
 
@@ -46,8 +48,16 @@ Rules:
 3. `to` is a slug: reuse the slug of an idea listed below when the paper means that idea; otherwise make a short
    kebab-case slug of the concept's usual name (`propose-probe-compose`, `llm-as-judge`).
 4. For each `to` that is not in the list below, add an item to `new_ideas`: `slug`, `name` (its usual name),
-   `definition` (one or two plain sentences: what it is, not what this paper did with it), and `broader` (the slug of
-   a broader idea from the list, or "").
+   `definition` (one or two plain sentences: what it is, not what this paper did with it), `broader` (the slug of a
+   broader idea: one from the list below, or another concept this paper links to; "" only when none fits) and `area` (the
+   one area from the list below it belongs to).
+
+## Related concepts
+
+`related`: 0 to 3 links between ideas that are neither broader/narrower nor the same thing but that a reader of one
+should know about: `from` is one of this paper's concept slugs, `to` is an idea from the list below (or another of
+this paper's concepts), and `note` says in one sentence how they relate, as this paper shows it. Leave it empty
+rather than link loosely.
 
 ## Findings
 

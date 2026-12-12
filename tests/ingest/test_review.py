@@ -60,7 +60,7 @@ def test_check_keeps_only_quoted_allowed_relations():
     assert len(out["relations"]) == 3 and len(dropped) == 4
     assert [i["slug"] for i in out["new_ideas"]] == ["recursive-agent-harnessing"]
     assert [f["idea"] for f in out["findings"]] == ["workbuddy-bench"]
-    assert out["open_questions"][0].startswith("Can an agent") and len(out["open_questions"]) == 3
+    assert out["open_questions"] == ["Can an agent improve without an answer key?"]   # one question per paper
     assert out["concepts"] == ["agents", "recursive-agent-harnessing", "workbuddy-bench"]
     assert out["results"] == ["Agents edit their harness."]
     assert next(r for r in out["relations"] if r["kind"] == "evaluated-on")["page"] == 2
@@ -149,3 +149,102 @@ def test_render_paper_uses_course_key_under_a_course_hub():
     page = review.render_paper(rconf, claims, {"hub": "course-runi-ml", "hub_row": 2}, {})
     assert "course: course-runi-ml" in page and "series:" not in page
     assert "authors: [Cat Octo]" in page and "co_reviewers: [B C]" in page
+
+
+def test_concept_slug_never_takes_a_page_type_prefix():
+    assert review.concept_slug("Video models symbolic reasoning") == "models-symbolic-reasoning-video"
+    assert review.concept_slug("Paper Bench") == "bench-paper"
+    assert review.concept_slug("LLM as judge") == "llm-as-judge"
+    out, _ = review.check({"results": ["r"], "relations": [
+        {"kind": "uses", "to": "video-models-x", "quote": "a plug-and-play, recursive agent harnessing framework"}],
+        "new_ideas": [{"slug": "video-models-x", "name": "Video models X", "definition": "A thing."}]},
+        PAGES, list(review.KINDS), known=set())
+    assert out["relations"][0]["to"] == "models-x-video" and out["new_ideas"][0]["slug"] == "models-x-video"
+
+
+def test_one_question_and_checked_related_links():
+    q = "executed on the same task under matched model and environment configurations"
+    claims = {"results": ["r"], "relations": [
+        {"kind": "addresses", "to": "Can agents improve alone?", "quote": q},
+        {"kind": "addresses", "to": "Is a second question allowed?", "quote": q},
+        {"kind": "uses", "to": "agent-harness", "quote": "a plug-and-play, recursive agent harnessing framework"}],
+        "open_questions": ["Another open one?"],
+        "related": [{"from": "agent-harness", "to": "self-refine", "note": "Both edit the agent from its own runs."},
+                    {"from": "agent-harness", "to": "nowhere", "note": "x"},
+                    {"from": "self-refine", "to": "agent-harness", "note": "the same pair again"},
+                    {"from": "agent-harness", "to": "self-refine", "note": ""}]}
+    out, dropped = review.check(claims, PAGES, list(review.KINDS), known={"agent-harness", "self-refine"})
+    assert [r["kind"] for r in out["relations"]].count("addresses") == 1
+    assert out["open_questions"] == ["Can agents improve alone?"]
+    assert out["related"] == [{"from": "agent-harness", "to": "self-refine", "note": "Both edit the agent from its own runs."}]
+
+
+def test_new_idea_names_its_area_and_broader():
+    page = review.idea_page("x", {"name": "X", "definition": "An x.", "broader": "y"}, ["agents-and-tool-use"],
+                            "paper-a", "A", [{"kind": "uses", "to": "x", "quote": "q one two three", "page": 1}], [],
+                            known={"y": "Y", "theme-agents-and-tool-use": "Agents and tool use"},
+                            home_area="agents-and-tool-use")
+    assert "area: [agents-and-tool-use]" in page
+    assert "Part of [Y](y.md)." in page and "Area: [Agents and tool use](theme-agents-and-tool-use.md)" in page
+
+
+def test_stage_lines_reads_staged_first_and_skips_other_types(tmp_path):
+    staging, wiki = tmp_path / "staging", tmp_path / "wiki"
+    staging.mkdir(); wiki.mkdir()
+    (wiki / "theme-a.md").write_text("---\ntype: topic\n---\n\n# A\n\n## Key concepts\n\n## Threads\n\nt\n")
+    (wiki / "q-x.md").write_text("---\ntype: question\n---\n\n# X?\n")
+    assert review.stage_lines(str(staging), str(wiki), "theme-a", "Key concepts", ["- [I](i.md)"])
+    assert review.stage_lines(str(staging), str(wiki), "theme-a", "Key concepts", ["- [J](j.md)"])
+    text = (staging / "theme-a.md").read_text()
+    assert "## Key concepts\n\n- [I](i.md)\n- [J](j.md)\n\n## Threads" in text
+    assert not review.stage_lines(str(staging), str(wiki), "q-x", "Related", ["- y"], only_type="idea")
+    assert not review.stage_lines(str(staging), str(wiki), "missing", "Related", ["- y"])
+    assert not (staging / "q-x.md").exists()
+
+
+def test_draft_review_links_ideas_to_area_broader_related_and_question(tmp_path, monkeypatch):
+    from kb_distillery.ingest import draft
+    wiki, sdir = tmp_path / "wiki", tmp_path / "s"
+    wiki.mkdir(); sdir.mkdir()
+    (wiki / "theme-agents.md").write_text("---\ntype: topic\n---\n\n# Agents\n\n## Key concepts\n\n## Threads\n\nt\n")
+    (wiki / "self-refine.md").write_text("---\ntype: idea\n---\n\n# Self-refine\n\nA model edits its own output.\n")
+    known = {"theme-agents": "Agents", "self-refine": "Self-refine", "series-x": "Series X"}
+    monkeypatch.setattr(draft, "ROOT", str(tmp_path))
+    monkeypatch.setattr(draft, "wiki_titles", lambda: dict(known))
+    monkeypatch.setattr(draft, "TOPIC_SLUGS", ["agents"])
+    claims = {"raw": "raw/printed-docs/2026-x.pdf", "title": "Harness2", "review": 621, "problem": "P.", "method": "M.",
+              "results": ["r"], "concepts": ["agent-harness", "harness-search"], "areas": ["agents"],
+              "take": {"verdict": "v", "liked": [], "doubts": [], "own_work": []},
+              "relations": [{"kind": "introduces", "to": "harness-search", "quote": "q q q q", "page": 1},
+                            {"kind": "uses", "to": "agent-harness", "quote": "q q q q", "page": 1}],
+              "new_ideas": [{"slug": "harness-search", "name": "Harness search", "definition": "d", "broader": "agent-harness",
+                             "area": "agents"},
+                            {"slug": "agent-harness", "name": "Agent harness", "definition": "d", "broader": "", "area": ""}],
+              "related": [{"from": "harness-search", "to": "self-refine", "note": "Both edit from their own runs."}],
+              "findings": []}
+    plan = {"wiki_slug": "paper-x", "type": "paper", "raws": [claims["raw"]], "hub": "series-x", "areas": ["agents"],
+            "question_updates": [{"action": "create", "slug": "q-can-it", "question": "Can it?"}],
+            "create_concepts": [], "link_existing": [], "moc_updates": []}
+    draft._draft_review("sha", {}, str(sdir), claims, plan, {"reviewer": "Ada", "title": review.DEFAULT_TITLE})
+    st = sdir / "staging"
+    theme = (st / "theme-agents.md").read_text()
+    assert "[Harness search](harness-search.md)" in theme and "[Agent harness](agent-harness.md)" in theme
+    assert "Part of [Agent harness](agent-harness.md)." in (st / "harness-search.md").read_text()
+    assert "## Narrower\n\n- [Harness search](harness-search.md)" in (st / "agent-harness.md").read_text()
+    assert "[Self-refine](self-refine.md) — Both edit" in (st / "harness-search.md").read_text()
+    assert "[Harness search](harness-search.md) — Both edit" in (st / "self-refine.md").read_text()
+    assert "[Harness search](harness-search.md)" in (st / "q-can-it.md").read_text()
+
+
+def test_existing_page_slugs_are_not_rewritten_and_broader_cycles_break():
+    q = "a plug-and-play, recursive agent harnessing framework"
+    claims = {"results": ["r"], "relations": [{"kind": "uses", "to": "q-learning", "quote": q},
+                                              {"kind": "uses", "to": "a-idea", "quote": q},
+                                              {"kind": "uses", "to": "b-idea", "quote": q}],
+              "new_ideas": [{"slug": "a-idea", "definition": "d", "broader": "b-idea"},
+                            {"slug": "b-idea", "definition": "d", "broader": "a-idea"}],
+              "related": [{"from": "a-idea", "to": "q-learning", "note": "line one\n## two"}]}
+    out, _ = review.check(claims, PAGES, list(review.KINDS), known={"q-learning"})
+    assert "q-learning" in [r["to"] for r in out["relations"]]
+    assert sorted(i["broader"] for i in out["new_ideas"]) == ["", "b-idea"]
+    assert out["related"][0]["note"] == "line one ## two"

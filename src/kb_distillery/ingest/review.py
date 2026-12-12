@@ -25,7 +25,8 @@ KINDS = ("introduces", "extends", "uses", "evaluated-on", "addresses", "contradi
 KIND_LABELS = {"introduces": "Introduces", "extends": "Extends", "uses": "Uses", "evaluated-on": "Evaluated on",
                "addresses": "Addresses", "contradicts": "Contradicts", "example-of": "Example of"}
 MAX_INTRODUCES = 2
-MAX_QUESTIONS = 2
+MAX_QUESTIONS = 1            # question pages one paper may open (an `addresses` question counts)
+MAX_RELATED = 3
 MAX_CONTEXT_IDEAS = 150
 MIN_QUOTE_WORDS = 4
 PROMPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_prompt.md")
@@ -178,7 +179,8 @@ def template(raw_rel, raws):
         "drivers": [], "limitations": [], "recommendations": [],
         "areas": [],
         "relations": [{"kind": "", "to": "", "quote": "", "note": ""}],
-        "new_ideas": [{"slug": "", "name": "", "definition": "", "broader": ""}],
+        "new_ideas": [{"slug": "", "name": "", "definition": "", "broader": "", "area": ""}],
+        "related": [{"from": "", "to": "", "note": ""}],
         "findings": [{"idea": "", "finding": "", "stance": "supports", "quote": ""}],
         "open_questions": [],
         "concepts": [],
@@ -241,14 +243,18 @@ def check(claims, pages, kinds, known=None):
     new_ideas = {}
     for i in claims.get("new_ideas") or []:
         if isinstance(i, dict) and isinstance(i.get("definition"), str) and i["definition"].strip():
-            sl = slugify(i.get("slug") or i.get("name") or "")
+            sl = concept_slug(i.get("slug") or i.get("name") or "")
             if sl:
-                new_ideas[sl] = i
+                new_ideas[sl] = dict(i, broader=ref_slug(i.get("broader") or "", known) if i.get("broader") else "")
+    for sl, i in new_ideas.items():                         # an idea is never its own broader, nor its broader's
+        b = i["broader"]
+        if b == sl or (b in new_ideas and new_ideas[b]["broader"] == sl and b < sl):
+            i["broader"] = ""
     for r in claims.get("relations") or []:
         if not isinstance(r, dict) or not isinstance(r.get("kind"), str) or not isinstance(r.get("to"), str):
             continue
         kind = r["kind"].strip()
-        to = question_slug(r["to"]) if kind == "addresses" else slugify(r["to"])
+        to = question_slug(r["to"]) if kind == "addresses" else ref_slug(r["to"], known)
         if not to or to == "q-":
             dropped.append(f"{kind} {r['to']!r}: no English name to make a page of")
             continue
@@ -267,6 +273,9 @@ def check(claims, pages, kinds, known=None):
             continue
         if (kind, to) in seen:
             continue
+        if kind == "addresses" and any(k["kind"] == "addresses" for k in kept):
+            dropped.append(f"addresses {to}: over {MAX_QUESTIONS} per paper")
+            continue
         if kind == "introduces":
             if introduces >= MAX_INTRODUCES:
                 dropped.append(f"introduces {to}: over {MAX_INTRODUCES}")
@@ -282,22 +291,39 @@ def check(claims, pages, kinds, known=None):
     findings = []
     for f in claims.get("findings") or []:
         if not isinstance(f, dict) or not isinstance(f.get("finding"), str) or not f["finding"].strip() \
-                or not isinstance(f.get("idea"), str) or not slugify(f["idea"]):
+                or not isinstance(f.get("idea"), str) or not ref_slug(f["idea"], known):
             continue
-        if known is not None and slugify(f["idea"]) not in targets and slugify(f["idea"]) not in known:
+        idea = ref_slug(f["idea"], known)
+        if known is not None and idea not in targets and idea not in known:
             dropped.append(f"finding on {f['idea']}: no such idea")
             continue
         page = find_page(f.get("quote") or "", pages, normed)
         if page is None:
             dropped.append(f"finding on {f['idea']}: quote not found in the paper")
             continue
-        findings.append({"idea": slugify(f["idea"]), "finding": f["finding"].strip(), "page": page,
+        findings.append({"idea": idea, "finding": f["finding"].strip(), "page": page,
                          "stance": "contradicts" if f.get("stance") == "contradicts" else "supports",
                          "quote": f["quote"].strip()})
     claims["findings"] = findings
     asked = [r["question"] for r in kept if r["kind"] == "addresses"]
     raised = [q for q in claims.get("open_questions") or [] if isinstance(q, str) and q.strip()][:MAX_QUESTIONS]
-    claims["open_questions"] = list(dict.fromkeys([*asked, *raised]))      # map links or creates their q- pages
+    claims["open_questions"] = (asked or raised)[:MAX_QUESTIONS]          # map links or creates their q- pages
+    related, pairs = [], set()
+    concepts = {k["to"] for k in kept if k["kind"] != "addresses"}
+    for r in claims.get("related") or []:
+        if not isinstance(r, dict) or not all(isinstance(r.get(k), str) for k in ("from", "to", "note")):
+            continue
+        a, b, note = ref_slug(r["from"], known), ref_slug(r["to"], known), " ".join(r["note"].split())
+        if not a or not b or a == b or not note or frozenset((a, b)) in pairs:
+            continue
+        if a not in concepts or (b not in concepts and (known is None or b not in known)):
+            dropped.append(f"related {a} – {b}: an end is neither this paper's concept nor in the kb")
+            continue
+        if len(related) >= MAX_RELATED:
+            break
+        pairs.add(frozenset((a, b)))
+        related.append({"from": a, "to": b, "note": note})
+    claims["related"] = related
     claims["results_table"] = [row for row in claims.get("results_table") or []
                                if isinstance(row, dict) and (row.get("benchmark") or "").strip()]
     # map turns `concepts` into links / new pages: the relation targets, then the areas
@@ -312,6 +338,23 @@ def check(claims, pages, kinds, known=None):
 def question_slug(text):
     """The q- slug map gives a question (kb_distillery.ingest.map._match_questions)."""
     return "q-" + re.sub(r"[^a-z0-9]+", "-", str(text).lower().strip()).strip("-")[:60].rstrip("-")
+
+
+def ref_slug(s, known=None):
+    """A slug the model wrote for a page: an existing page's slug as it is, else a new concept's `concept_slug`."""
+    sl = slugify(s)
+    return sl if known is not None and sl in known else concept_slug(s)
+
+
+def concept_slug(s):
+    """A bare concept slug: a name that starts with a page-type prefix (`video-`, `paper-`, `q-` …) moves that word to
+    the end (`video-models-x` → `models-x-video`), since the prefix would claim another page type."""
+    from kb_distillery.vault.schema import RESERVED_PREFIXES
+    sl = slugify(s)
+    owner = next((p for p in sorted(RESERVED_PREFIXES, key=len, reverse=True) if sl.startswith(p)), None)
+    if owner and len(sl) > len(owner):
+        sl = f"{sl[len(owner):]}-{owner.rstrip('-')}"
+    return sl
 
 
 def slugify(s):
@@ -437,7 +480,8 @@ def questions_links(plan, known):
     return out
 
 
-def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relations, findings, existing_text=None, known=None):
+def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relations, findings, existing_text=None, known=None,
+              home_area=None):
     """A new idea page, or the existing one with this paper's lines added under ## Papers (and its findings).
     `relations`: this paper's relations to the idea (one or several kinds)."""
     known = known or {}
@@ -454,8 +498,10 @@ def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relations, findin
         return text
     name = (idea or {}).get("name") or slug.replace("-", " ").capitalize()
     definition = ((idea or {}).get("definition") or "").strip()
-    broader = slugify((idea or {}).get("broader") or "")
-    fm = ["type: idea", "layer: concept", f"area: [{', '.join(area_slugs[:3])}]", "maturity: seed"]
+    broader = (idea or {}).get("broader") or ""
+    broader = "" if broader == slug else broader
+    areas_fm = [home_area] if home_area else area_slugs[:3]
+    fm = ["type: idea", "layer: concept", f"area: [{', '.join(areas_fm)}]", "maturity: seed"]
     if broader and broader in known:
         fm.append(f"broader: [{broader}]")
     out = "---\n" + "\n".join(fm) + "\n---\n\n" + f"# {name}\n\n"
@@ -463,21 +509,47 @@ def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relations, findin
         out += f"**One-liner:** {definition}\n\n"
     if broader and broader in known:
         out += f"Part of {links.link(broader, known[broader])}.\n\n"
+    if home_area:
+        from kb_distillery.vault.schema import TOPIC_PREFIX
+        theme = f"{TOPIC_PREFIX}{home_area}"
+        out += f"Area: {links.link(theme, known.get(theme) or home_area.replace('-', ' ').capitalize())}\n\n"
     out += "## Papers\n\n" + "\n".join(plines) + "\n"
     if flines:
         out += "\n## What papers found\n\n" + "\n".join(flines) + "\n"
     return out
 
 
+def stage_lines(staging, wiki_dir, slug, heading, lines, only_type=None):
+    """Add lines under `## heading` of a page, staged copy first, else the wiki's; written to staging. False when the
+    page does not exist (or is not of `only_type`)."""
+    from kb_distillery.vault import frontmatter
+    staged, wiki = os.path.join(staging, f"{slug}.md"), os.path.join(wiki_dir, f"{slug}.md")
+    src = staged if os.path.isfile(staged) else wiki if os.path.isfile(wiki) else None
+    if src is None:
+        return False
+    with open(src, encoding="utf-8") as f:
+        text = f.read()
+    if only_type and (frontmatter.parse(text)[0] or {}).get("type") != only_type:
+        return False
+    new = _add_lines(text, heading, lines)
+    if new != text:
+        with open(staged, "w", encoding="utf-8") as f:
+            f.write(new)
+    return True
+
+
 def _add_lines(text, heading, new_lines):
     """Append lines under `## heading` (created before ## My notes or at the end); a line already there is not repeated."""
-    m = re.search(rf"^## {re.escape(heading)}\s*$", text, re.M)
+    m = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, re.M)
     if m:
         nxt = re.search(r"^## ", text[m.end():], re.M)
         end = m.end() + (nxt.start() if nxt else len(text) - m.end())
         block = text[m.end():end]
         add = "".join(f"{x}\n" for x in new_lines if x not in block)
-        block = block.rstrip("\n") + "\n" + add + ("\n" if nxt else "")
+        if not add:
+            return text
+        kept = block.strip("\n")
+        block = "\n\n" + (kept + "\n" if kept else "") + add + ("\n" if nxt else "")
         return text[:m.end()] + block + text[end:]
     section = f"## {heading}\n\n" + "\n".join(new_lines) + "\n\n"
     notes = re.search(r"^## My notes\s*$", text, re.M)
