@@ -457,3 +457,13 @@ expires = 2027-02-17
 kind = "runtime"
 default = false
 envs = { local = false, private = false, public = false }
+
+[[flag]]
+name = "ui.review-page"
+description = "Pages: a reviewed paper (frontmatter review:) opens on four tabs: Summary, Raw Source (the PDF), Ingested Source (its checked transcript) and the reviewer's post. Local only; a page without review: is unchanged."
+owner = "maintainer"
+created = 2026-12-12
+expires = 2027-03-12
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }

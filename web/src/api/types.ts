@@ -90,6 +90,7 @@ export type CorpusTable = S["CorpusTable"];
 export type CorpusRow = S["CorpusRow"];
 export type RawPreview = S["RawPreview"];
 export type RawCard = S["RawCard"];
+export type RawTranscript = S["RawTranscript"];
 export type DigestResult = S["DigestResult"];
 export type DigestPreview = S["DigestPreview"];
 export type DigestJob = S["DigestJob"];
