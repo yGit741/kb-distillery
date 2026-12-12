@@ -112,3 +112,40 @@ def test_source_id():
     assert review.source_id({"url": "https://arxiv.org/abs/2603.20617v2"}) == "arxiv:2603.20617"
     assert review.source_id({"url": "https://doi.org/10.1038/s41586-021-03819-2."}) == "doi:10.1038/s41586-021-03819-2"
     assert review.source_id({"url": ""}) == ""
+
+
+def test_check_drops_unnamed_and_unknown_targets():
+    claims = {"results": ["r"], "relations": [
+        {"kind": "uses", "to": "רשת נוירונים", "quote": "a plug-and-play, recursive agent harnessing framework"},
+        {"kind": "uses", "to": "agent-harness", "quote": "a plug-and-play, recursive agent harnessing framework"},
+        {"kind": "uses", "to": "made-up-thing", "quote": "a plug-and-play, recursive agent harnessing framework"},
+        {"kind": "extends", "to": "agent-harness", "quote": "Each candidate harness is executed on the same task"},
+    ], "findings": [{"idea": "nowhere", "finding": "x", "quote": "Each candidate harness is executed on the same task"},
+                    {"idea": "agent-harness", "finding": "y", "quote": "Each candidate harness is executed on the same task"}]}
+    out, dropped = review.check(claims, PAGES, list(review.KINDS), known={"agent-harness"})
+    assert [(r["kind"], r["to"]) for r in out["relations"]] == [("uses", "agent-harness"), ("extends", "agent-harness")]
+    assert any("no English name" in d for d in dropped) and any("neither in the kb" in d for d in dropped)
+    assert [f["idea"] for f in out["findings"]] == ["agent-harness"]
+
+
+def test_idea_page_keeps_every_kind_of_one_paper():
+    rels = [{"kind": "uses", "to": "x", "quote": "q one two three", "page": 1},
+            {"kind": "extends", "to": "x", "quote": "q four five six", "page": 2}]
+    page = review.idea_page("x", {"name": "X", "definition": "An x."}, [], "paper-a", "A", rels, [])
+    assert "- Uses: [A](paper-a.md)" in page and "- Extends: [A](paper-a.md)" in page
+    assert review.idea_page("x", None, [], "paper-a", "A", rels, [], existing_text=page) == page
+
+
+def test_applies_only_to_a_pdf_with_its_post():
+    row = {"raw": "raw/printed-docs/a.pdf", "scope": {"raws": ["raw/printed-docs/a.pdf", "raw/web-clips/a-post.md"]}}
+    assert review.applies(row, "/kb/raw/printed-docs/a.pdf")
+    assert not review.applies({"raw": "raw/printed-docs/a.pdf"}, "/kb/raw/printed-docs/a.pdf")
+    assert not review.applies(dict(row, raw="raw/web-clips/a.md"), "/kb/raw/web-clips/a.md")
+
+
+def test_render_paper_uses_course_key_under_a_course_hub():
+    rconf = {"reviewer": "Ada", "title": review.DEFAULT_TITLE}
+    claims = {"raw": "raw/x.pdf", "title": "T", "take": {}, "authors": ["Cat, Octo"], "co_reviewers": ["B: C"]}
+    page = review.render_paper(rconf, claims, {"hub": "course-runi-ml", "hub_row": 2}, {})
+    assert "course: course-runi-ml" in page and "series:" not in page
+    assert "authors: [Cat Octo]" in page and "co_reviewers: [B C]" in page

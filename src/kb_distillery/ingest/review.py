@@ -70,7 +70,11 @@ def page_title(rconf, claims):
     title = claims.get("title") or ""
     if not review:
         return title
-    return rconf["title"].format(reviewer=rconf.get("reviewer") or "Review", review=review, title=title).strip()
+    try:
+        return rconf["title"].format(reviewer=rconf.get("reviewer") or "Review", review=review, title=title).strip()
+    except (KeyError, IndexError, ValueError) as e:
+        raise ValueError(f"kb.toml [digest.review] title {rconf['title']!r}: only {{reviewer}}, {{review}} and "
+                         f"{{title}} are known ({e})") from None
 
 
 def source_id(claims):
@@ -208,12 +212,13 @@ def norm(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
-def find_page(quote, pages):
-    """1-based page holding the quote (it may run over into the next page), None when the paper does not hold it."""
-    q = norm(quote).strip(" .,;:\"'")
+def find_page(quote, pages, normed=None):
+    """1-based page holding the quote (it may run over into the next page), None when the paper does not hold it.
+    `normed`: the pages already passed through norm()."""
+    q = norm(re.sub(r"\s+", " ", quote or "")).strip(" .,;:\"'")
     if len(q.split()) < MIN_QUOTE_WORDS:
         return None
-    normed = [norm(p) for p in pages]
+    normed = normed if normed is not None else [norm(p) for p in pages]
     for i, p in enumerate(normed):
         if q in p:
             return i + 1
@@ -223,50 +228,66 @@ def find_page(quote, pages):
     return None
 
 
-def check(claims, pages, kinds):
+def check(claims, pages, kinds, known=None):
     """Keep the relations and findings whose quote the paper holds (page set from where it was found); cap introduces
-    and questions; a contradicts without a note is dropped. Returns (claims, dropped) — dropped: [reason]."""
+    and questions; a contradicts without a note is dropped. `known`: the kb's page slugs — when given, a relation
+    target must be one of them or a new idea with a definition, and a finding's idea must be a kept target or known.
+    Returns (claims, dropped) — dropped: [reason]."""
     dropped = []
     kept = []
     seen = set()
     introduces = 0
+    normed = [norm(p) for p in pages]
+    new_ideas = {}
+    for i in claims.get("new_ideas") or []:
+        if isinstance(i, dict) and isinstance(i.get("definition"), str) and i["definition"].strip():
+            sl = slugify(i.get("slug") or i.get("name") or "")
+            if sl:
+                new_ideas[sl] = i
     for r in claims.get("relations") or []:
-        if not isinstance(r, dict) or not r.get("kind") or not r.get("to"):
+        if not isinstance(r, dict) or not isinstance(r.get("kind"), str) or not isinstance(r.get("to"), str):
             continue
         kind = r["kind"].strip()
         to = question_slug(r["to"]) if kind == "addresses" else slugify(r["to"])
+        if not to or to == "q-":
+            dropped.append(f"{kind} {r['to']!r}: no English name to make a page of")
+            continue
         if kind not in kinds:
             dropped.append(f"{kind} {to}: kind not allowed")
             continue
         if kind == "contradicts" and not (r.get("note") or "").strip():
             dropped.append(f"contradicts {to}: no reason given")
             continue
-        page = find_page(r.get("quote") or "", pages)
+        if known is not None and kind != "addresses" and to not in known and to not in new_ideas:
+            dropped.append(f"{kind} {to}: neither in the kb nor defined as a new idea")
+            continue
+        page = find_page(r.get("quote") or "", pages, normed)
         if page is None:
             dropped.append(f"{kind} {to}: quote not found in the paper")
+            continue
+        if (kind, to) in seen:
             continue
         if kind == "introduces":
             if introduces >= MAX_INTRODUCES:
                 dropped.append(f"introduces {to}: over {MAX_INTRODUCES}")
                 continue
             introduces += 1
-        if (kind, to) in seen:
-            continue
         seen.add((kind, to))
         kept.append({"kind": kind, "to": to, "quote": r["quote"].strip(), "page": page,
                      **({"note": r["note"].strip()} if (r.get("note") or "").strip() else {}),
                      **({"question": r["to"].strip()} if kind == "addresses" else {})})
     claims["relations"] = kept
     targets = {r["to"] for r in kept}
-    claims["new_ideas"] = [dict(i, slug=slugify(i.get("slug") or i.get("name") or ""))
-                           for i in claims.get("new_ideas") or []
-                           if isinstance(i, dict) and slugify(i.get("slug") or i.get("name") or "") in targets
-                           and (i.get("definition") or "").strip()]
+    claims["new_ideas"] = [dict(i, slug=sl) for sl, i in new_ideas.items() if sl in targets]
     findings = []
     for f in claims.get("findings") or []:
-        if not isinstance(f, dict) or not (f.get("finding") or "").strip() or not f.get("idea"):
+        if not isinstance(f, dict) or not isinstance(f.get("finding"), str) or not f["finding"].strip() \
+                or not isinstance(f.get("idea"), str) or not slugify(f["idea"]):
             continue
-        page = find_page(f.get("quote") or "", pages)
+        if known is not None and slugify(f["idea"]) not in targets and slugify(f["idea"]) not in known:
+            dropped.append(f"finding on {f['idea']}: no such idea")
+            continue
+        page = find_page(f.get("quote") or "", pages, normed)
         if page is None:
             dropped.append(f"finding on {f['idea']}: quote not found in the paper")
             continue
@@ -305,6 +326,11 @@ def _yaml_str(s):
     return f'"{s}"'
 
 
+def _flow_item(s):
+    """A name safe inside a flow list `[a, b]`: no comma, colon or brackets."""
+    return re.sub(r"\s+", " ", re.sub(r"[,:\[\]{}#]", " ", str(s))).strip()
+
+
 def _ul(items):
     return "\n".join(f"- {x}" for x in items if str(x).strip())
 
@@ -329,8 +355,8 @@ def render_paper(rconf, claims, plan, known, figures_md=""):
     src = source_id(claims)
     fm = ["type: paper", "layer: source"]
     if hub:
-        fm.append(f"series: {hub}")
-    fm += [f"authors: [{', '.join(a.replace(',', ' ') for a in authors)}]",
+        fm.append(f"{'series' if hub.startswith('series-') else 'course'}: {hub}")
+    fm += [f"authors: [{', '.join(_flow_item(a) for a in authors)}]",
            f"year: {claims.get('year') or ''}",
            f"area: [{', '.join(plan.get('areas_resolved') or [])}]",
            "maturity: digested", f"depth: {plan.get('depth') or 'full'}",
@@ -340,7 +366,7 @@ def render_paper(rconf, claims, plan, known, figures_md=""):
     if claims.get("review_date"):
         fm.append(f"review_date: {claims['review_date']}")
     if claims.get("co_reviewers"):
-        fm.append(f"co_reviewers: [{', '.join(claims['co_reviewers'])}]")
+        fm.append(f"co_reviewers: [{', '.join(_flow_item(a) for a in claims['co_reviewers'])}]")
     if src:
         fm.append(f"source: {src}")
     fm += [f"citekey: {claims.get('citekey') or ''}", f"url: {claims.get('url') or ''}"]
@@ -411,17 +437,20 @@ def questions_links(plan, known):
     return out
 
 
-def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relation, findings, existing_text=None, known=None):
-    """A new idea page, or the existing one with this paper's line added under ## Papers (and its findings)."""
+def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relations, findings, existing_text=None, known=None):
+    """A new idea page, or the existing one with this paper's lines added under ## Papers (and its findings).
+    `relations`: this paper's relations to the idea (one or several kinds)."""
     known = known or {}
-    line = (f"- {KIND_LABELS[relation['kind']]}: {links.link(paper_slug, paper_title)} — "
-            f"“{relation['quote']}” (p. {relation['page']})")
+    if isinstance(relations, dict):
+        relations = [relations]
+    plines = [f"- {KIND_LABELS[r['kind']]}: {links.link(paper_slug, paper_title)} — “{r['quote']}” (p. {r['page']})"
+              for r in relations]
     flines = [f"- {f['finding']} — {links.link(paper_slug, paper_title)} {f['stance']}: “{f['quote']}” (p. {f['page']})"
               for f in findings]
     if existing_text is not None:
-        text = _add_lines(existing_text, "Papers", [line], paper_slug)
+        text = _add_lines(existing_text, "Papers", plines) if plines else existing_text
         if flines:
-            text = _add_lines(text, "What papers found", flines, paper_slug)
+            text = _add_lines(text, "What papers found", flines)
         return text
     name = (idea or {}).get("name") or slug.replace("-", " ").capitalize()
     definition = ((idea or {}).get("definition") or "").strip()
@@ -434,22 +463,19 @@ def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relation, finding
         out += f"**One-liner:** {definition}\n\n"
     if broader and broader in known:
         out += f"Part of {links.link(broader, known[broader])}.\n\n"
-    out += "## Papers\n\n" + line + "\n"
+    out += "## Papers\n\n" + "\n".join(plines) + "\n"
     if flines:
         out += "\n## What papers found\n\n" + "\n".join(flines) + "\n"
     return out
 
 
-def _add_lines(text, heading, new_lines, paper_slug):
-    """Append lines under `## heading` (created before ## My notes or at the end); a paper already listed is kept."""
-    marker = f"({paper_slug}.md)"
+def _add_lines(text, heading, new_lines):
+    """Append lines under `## heading` (created before ## My notes or at the end); a line already there is not repeated."""
     m = re.search(rf"^## {re.escape(heading)}\s*$", text, re.M)
     if m:
         nxt = re.search(r"^## ", text[m.end():], re.M)
         end = m.end() + (nxt.start() if nxt else len(text) - m.end())
         block = text[m.end():end]
-        if marker in block and heading == "Papers":
-            return text
         add = "".join(f"{x}\n" for x in new_lines if x not in block)
         block = block.rstrip("\n") + "\n" + add + ("\n" if nxt else "")
         return text[:m.end()] + block + text[end:]
@@ -461,6 +487,12 @@ def _add_lines(text, heading, new_lines, paper_slug):
 
 
 # ---------- extract --fill for the review profile ----------
+
+def applies(session, raw_path):
+    """The review path is for a row of a paper (a PDF) followed by the reviewer's post; anything else digests as usual."""
+    raws = (session.get("scope") or {}).get("raws") or [session.get("raw")]
+    return str(raw_path).lower().endswith(".pdf") and len(raws) >= 2
+
 
 def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max_tokens):
     """extract for a review row: writes extracted.text (paper pages + the post) and, with `fill`, a checked
@@ -516,7 +548,8 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
         print(f"fill failed ({where}): {r.error or 'the reply holds no JSON object'} — draft at {draft}", file=sys.stderr)
         return 1
     claims = {**got, "raw": session["raw"], "raws": raws}
-    claims, dropped = check(claims, pages, kinds)
+    from kb_distillery.ingest.paths import wiki_slugs
+    claims, dropped = check(claims, pages, kinds, known=wiki_slugs())
     try:
         validate_claims(claims)
     except ValueError as e:

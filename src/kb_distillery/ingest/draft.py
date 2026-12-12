@@ -348,11 +348,14 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
     findings = {}
     for fd in claims.get("findings") or []:
         findings.setdefault(fd["idea"], []).append(fd)
-    touched = []
+    by_target = {}
     for r in claims.get("relations") or []:
-        if r["kind"] == "addresses":
-            continue
-        target = r["to"]
+        if r["kind"] != "addresses":
+            by_target.setdefault(r["to"], []).append(r)
+    for target in findings:                                 # a finding on an idea the paper has no relation to
+        by_target.setdefault(target, [])
+    touched = []
+    for target, rels in by_target.items():
         staged = os.path.join(staging, f"{target}.md")
         wiki_path = os.path.join(ROOT, "wiki", f"{target}.md")
         base = None
@@ -364,8 +367,10 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
                 base = f.read()
             if (frontmatter.parse(base)[0] or {}).get("type") != "idea":
                 continue                                   # a theme, question or person page is linked, not edited
-        text = review.idea_page(target, new_ideas.get(target), areas, slug, paper_title, r,
-                                findings.pop(target, []), existing_text=base, known=known)
+        if base is None and not rels:
+            continue                                       # a finding alone never creates a page
+        text = review.idea_page(target, new_ideas.get(target), areas, slug, paper_title, rels,
+                                findings.get(target, []), existing_text=base, known=known)
         with open(staged, "w", encoding="utf-8") as f:
             f.write(text)
         touched.append(target)

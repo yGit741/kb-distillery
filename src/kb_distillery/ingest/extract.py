@@ -324,7 +324,7 @@ def run_extract(sha, fill=False, backend=None, model=FILL_MODEL):
     pages = tuple(scope["pages"]) if scope.get("pages") else None
     sdir = session_dir(sha)
     from kb_distillery.ingest import review
-    if review.conf() is not None and not pages:                     # a paper digested with its reviewer's post
+    if review.conf() is not None and not pages and review.applies(session, raw_path):                     # a paper digested with its reviewer's post
         return review.run_extract(session, sdir, raw_path, root, fill, backend, model, FILL_EFFORT, FILL_MAX_TOKENS)
     filled = _filled_claims(os.path.join(sdir, "claims.json"))
     gap = None if filled else transcript_gap(raw_path, pages)       # validating filled claims needs no text
