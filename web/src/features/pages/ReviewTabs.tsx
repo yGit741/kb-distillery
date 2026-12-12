@@ -23,6 +23,10 @@ export const isReviewed = (fm: Record<string, unknown>): boolean => fm["review"]
 /** A clipped post starts with a frontmatter block; the reader sees the text only. */
 export const withoutFrontmatter = (text: string): string => text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/, "");
 
+/** The clip's own notes (`<!-- … -->` comments, such as its source line) are for tools, not the reader. */
+export const postText = (text: string): string =>
+  withoutFrontmatter(text).replace(/<!--[\s\S]*?-->[ \t]*\r?\n?/g, "").replace(/^\s+/, "");
+
 const Note = ({ children }: { children: ReactNode }) => <p className="py-4 text-sm text-muted-foreground">{children}</p>;
 
 function RawSource({ pdf }: { pdf: string | null }) {
@@ -46,7 +50,7 @@ function Post({ post }: { post: string | null }) {
   if (!post) return <Note>This paper has no review post.</Note>;
   if (q.isPending) return <Loading label="Loading post" rows={4} />;
   if (q.isError) return <ErrorState title="Could not load the post" error={q.error} onRetry={() => void q.refetch()} />;
-  return <Markdown breaks>{withoutFrontmatter(q.data)}</Markdown>;
+  return <Markdown breaks>{postText(q.data)}</Markdown>;
 }
 
 /** Tabs above the body of a reviewed paper: Summary (the page body), the PDF, its transcript and the reviewer's post.

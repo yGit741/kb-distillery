@@ -7,7 +7,7 @@ import type { PageCard, PageDetail, PageIndex } from "@/api/types";
 import { resetEmbed } from "@/app/embed";
 import { withFlag } from "@/flags/testing";
 import { mockDataSource } from "@/test/datasource";
-import { withoutFrontmatter } from "./ReviewTabs";
+import { postText, withoutFrontmatter } from "./ReviewTabs";
 
 const card: PageCard = { id: "layoff-trap", title: "The layoff trap", type: "paper", maturity: "", depth: "full", areas: [], preview: "p", words: 10 };
 const index: PageIndex = { generated_at: "t", pages: [card], links: [], wanted: [], wanted_total: 0 };
@@ -104,5 +104,12 @@ describe("withoutFrontmatter", () => {
   it("drops a leading frontmatter block only", () => {
     expect(withoutFrontmatter("---\na: 1\n---\nbody\n---\nrule")).toBe("body\n---\nrule");
     expect(withoutFrontmatter("no block\n")).toBe("no block\n");
+  });
+});
+
+describe("postText", () => {
+  it("drops the clip's comment lines and the frontmatter", () => {
+    expect(postText("---\na: 1\n---\n<!-- Review 1 | source: x -->\n\nשלום\n")).toBe("שלום\n");
+    expect(postText("text <!-- inline --> more")).toBe("text more");
   });
 });
