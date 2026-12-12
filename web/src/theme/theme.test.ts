@@ -1,4 +1,18 @@
-import { THEME_KEY, useTheme } from "./theme";
+import { THEME_KEY, readTheme, useTheme } from "./theme";
+
+describe("first visit", () => {
+  it("opens light whatever the OS prefers, and keeps a saved choice", () => {
+    localStorage.clear();
+    const mm = vi.spyOn(window, "matchMedia").mockImplementation(
+      (q: string) => ({ matches: q.includes("dark"), media: q }) as unknown as MediaQueryList,
+    );
+    expect(readTheme()).toBe("light");
+    localStorage.setItem(THEME_KEY, "dark");
+    expect(readTheme()).toBe("dark");
+    mm.mockRestore();
+    localStorage.clear();
+  });
+});
 
 describe("theme toggle", () => {
   beforeEach(() => {

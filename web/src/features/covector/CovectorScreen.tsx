@@ -146,7 +146,7 @@ export function CovectorScreen() {
           width={SIZE}
           height={SIZE}
           aria-label="Covector picture: level lines of v and the test vector u"
-          className="h-auto max-w-full rounded-xl border bg-card shadow-[var(--shadow)]"
+          className="h-auto max-w-full rounded-xl border bg-card"
         />
       </div>
     </div>

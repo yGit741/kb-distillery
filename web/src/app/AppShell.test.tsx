@@ -163,6 +163,18 @@ describe("AppShell, flag ui.data-system-split", () => {
     expect([...tabs.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Graph", "Pages", "Think"]);
   })));
 
+  it("on: the places are an icon rail on the left, each icon named by a tooltip; the bar keeps no nav (design contract N1 N9)", () => withFlag("ui.data-system-split", true, () => withFlag("ui.ingest", true, async () => {
+    const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/system"] }));
+    render(<App source={ds} router={router} />);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const rail = nav.closest("aside");
+    expect(rail).not.toBeNull();
+    expect(document.querySelector("header nav")).toBeNull();
+    expect(nav.querySelectorAll("a svg")).toHaveLength(4); // icons, no words on screen
+    expect([...rail!.querySelectorAll("[role=tooltip]")].map((t) => t.textContent)).toEqual(["Home", "Knowledge", "Ingest", "System"]);
+    await waitFor(() => expect(screen.getByRole("link", { name: "System" })).toHaveClass("active"));
+  })));
+
   it("off: no Knowledge item and no Knowledge tab row", () => withFlag("ui.data-system-split", false, async () => {
     const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/think"] }));
     render(<App source={ds} router={router} />);

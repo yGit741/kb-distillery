@@ -166,7 +166,7 @@ export function QueryPanel({ ctx }: { ctx: GraphToolContext }) {
                 <thead>
                   <tr className="border-b">
                     {result.columns.map((c) => (
-                      <th key={c} className="px-2 py-1 text-left font-medium">
+                      <th key={c} className="kb-data px-2 py-1 text-left font-medium">
                         {c}
                       </th>
                     ))}

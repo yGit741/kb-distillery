@@ -485,7 +485,7 @@ export function ReviewScreen() {
       {item ? (
         <div
           ref={cardEl}
-          className={cn("relative touch-pan-y select-text rounded-xl border bg-card p-6 shadow-[var(--shadow)] transition-colors", accentBorder)}
+          className={cn("relative touch-pan-y select-text rounded-xl border bg-card p-6 transition-colors", accentBorder)}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
