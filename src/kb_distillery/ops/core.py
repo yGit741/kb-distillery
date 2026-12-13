@@ -187,10 +187,33 @@ def run_lint(root=ROOT, okf_pages=None):
     proc = subprocess.run([sys.executable, "-m", "kb_distillery.lint.lint"], cwd=root, env=dict(os.environ, KB_ROOT=str(root)),
                           capture_output=True, text=True)
     if proc.returncode != 0:
-        tail = "\n".join((proc.stdout or "").splitlines()[-8:])
+        lines = (proc.stdout or "").splitlines()
+        known = lint_baseline(root)
+        if known is not None:
+            # a knowledge base imported with findings: a step is refused only for an error it adds
+            fresh = [ln for ln in lines if ln.startswith("ERROR ") and ln not in known]
+            if not fresh:
+                if okf_pages is not None:
+                    okf_gate(root, okf_pages)
+                return
+            lines = fresh + lines[-1:]
+        tail = "\n".join(lines[-8:])
         raise OpsError(f"lint failed — nothing committed\n{tail}")
     if okf_pages is not None:
         okf_gate(root, okf_pages)
+
+
+LINT_BASELINE = "lint-baseline.txt"
+
+
+def lint_baseline(root=ROOT):
+    """The lint errors this knowledge base came in with (`meta/.ops/lint-baseline.txt`, one `ERROR ...` line each,
+    written by `import_kb` when it accepted them), or None when it has no such file: then any lint error refuses a step."""
+    try:
+        with open(os.path.join(root, "meta", ".ops", LINT_BASELINE), encoding="utf-8") as f:
+            return {ln.rstrip("\n") for ln in f if ln.startswith("ERROR ")}
+    except OSError:
+        return None
 
 
 def okf_gate(root, okf_pages):
@@ -204,6 +227,12 @@ def okf_gate(root, okf_pages):
                          env=dict(os.environ, KB_ROOT=str(root)), capture_output=True, text=True)
     if okf.returncode != 0:
         lines = (okf.stdout or okf.stderr or "").splitlines()
+        known = lint_baseline(root)
+        if known is not None:                           # as in run_lint: only a finding this step adds refuses it
+            fresh = [ln for ln in lines if ln.startswith("ERROR ") and ln not in known]
+            if not fresh:
+                return
+            lines = fresh + lines[-1:]
         shown = "\n".join(lines[:25] + ([f"… and {len(lines) - 26} more"] if len(lines) > 26 else []) + lines[-1:])
         raise OpsError(f"okf-check failed — nothing committed (fix the pages named below; there is no bypass)\n{shown}")
 
