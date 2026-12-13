@@ -46,7 +46,7 @@ export function askAbout(pages: readonly { id: string }[], max = 12): string {
 export const SHOWN_MAX = 60;
 
 /**
- * A chat draft with its context (flag graph-intent): the question (or, with none, the `About <pages>:` opening), the
+ * A chat draft with its context: the question (or, with none, the `About <pages>:` opening), the
  * focused pages and the pages the view shows, as page links the agent reads first. Handed to `useChatDock.ask`.
  */
 export function chatDraft(question: string, focus: readonly string[], shown: readonly string[], words: { focus: string; shown: (n: number) => string; more: (n: number) => string }): string {

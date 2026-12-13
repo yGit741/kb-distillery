@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PREFS, useGraphUi } from "../../store";
 import { ago } from "./api";
-import { withFlag } from "@/flags/testing";
 import { EMPTY_STACK, makeLayer, type ViewStack } from "../../layers/model";
 import { useLayers } from "../../layers/store";
 import { applySpec, captureSpec, suggestName, type ViewSpecV2 } from "./viewSpec";
@@ -86,18 +85,18 @@ describe("a pinned view as a layer stack (graph-intent)", () => {
   });
 
   it("applySpec puts a v2 spec on the stack as a replace, with fresh ids", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const spec = JSON.parse(JSON.stringify(captureSpec(useGraphUi.getState(), stackOf("Hubs"))));
       expect(applySpec(spec, deps())).toBe(true);
       const layers = useLayers.getState().stack.layers;
       expect(layers.map((l) => l.text)).toEqual(["Hubs"]);
       expect(layers[0]!.id).not.toBe(spec.layers[0].id);
       expect(useLayers.getState().history).toHaveLength(1);
-    });
+    })();
   });
 
   it("a V1 pin applies as one legacy layer named like the pin, drawn through the V1 path", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const applyLegacy = vi.fn();
       useLayers.getState().setGraph({ nodes: [], links: [], show: vi.fn(), applyLegacy });
       const d = deps();
@@ -107,25 +106,15 @@ describe("a pinned view as a layer stack (graph-intent)", () => {
       expect(layers[0]!.text).toBe("My old view");
       expect(layers[0]!.legacy).toMatchObject({ types: "all" });
       expect(applyLegacy).toHaveBeenCalledWith(expect.objectContaining({ types: "all" }));
-    });
+    })();
   });
 
   it("a V1 spec with nothing recognisable is reported as not applied", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       useLayers.getState().setGraph({ nodes: [], links: [], show: vi.fn(), applyLegacy: vi.fn() });
       expect(applySpec({ v: 1 }, deps(), { name: "x" })).toBe(false);
       expect(useLayers.getState().stack.layers).toHaveLength(0);
-    });
-  });
-
-  it("flag off: a v2 spec is not understood and V1 applies to the knobs exactly as before", async () => {
-    await withFlag("graph-intent", false, async () => {
-      expect(applySpec({ v: 2, layers: [makeLayer("show", "nodes", {}, "x")], text: "x" }, deps())).toBe(false);
-      expect(useLayers.getState().stack.layers).toHaveLength(0);
-      expect(applySpec({ v: 1, colorBy: "depth" }, deps(), { name: "old" })).toBe(true);
-      expect(useGraphUi.getState().colorBy).toBe("depth");
-      expect(useLayers.getState().stack.layers).toHaveLength(0);
-    });
+    })();
   });
 });
 
@@ -138,12 +127,11 @@ describe("the Citations view as a pinned view", () => {
     expect(captureSpec(useGraphUi.getState())).toMatchObject({ v: 1, story: "concepts", colorBy: expect.any(String) });
   });
 
-  it("restores through the view path, with graph-intent on too", () =>
-    withFlag("graph-intent", true, () => {
+  it("restores through the view path, with graph-intent on too", () => {
       const deps = { applyView: vi.fn(), showPicked: vi.fn() };
       expect(applySpec({ v: 1, story: "citations" }, deps, { name: "Citations" })).toBe(true);
       expect(deps.applyView).toHaveBeenCalledWith("citations");
-    }));
+    });
 
   it("suggests the name Citations", () => {
     expect(suggestName({ story: "citations", view: null })).toBe("Citations");

@@ -21,9 +21,9 @@ function ToFullChat() {
 }
 
 export default function Screen() {
-  // the full chat is the spark panel grown, so it needs spark-chat and the calm shell too
-  const [chatFull, sparkChat, shell] = [useFlag("chat-full"), useFlag("spark-chat"), useFlag("graph-shell")];
-  const full = chatFull && sparkChat && shell;
+  // the full chat is the spark panel grown, so it needs spark-chat too
+  const [chatFull, sparkChat] = [useFlag("chat-full"), useFlag("spark-chat")];
+  const full = chatFull && sparkChat;
   const { id } = useParams({ strict: false }) as { id?: string };
   if (full) return <ToFullChat />;
   // /chat/<id> exists only for the full chat; without it the address is as unknown as any other

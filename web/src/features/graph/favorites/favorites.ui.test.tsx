@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { mockDataSource } from "@/test/datasource";
 import { node } from "../fixtures";
@@ -30,7 +29,7 @@ function shell(favs: string[]) {
   render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={nodes} byId={byId} colorBy="type" shownTypes={new Set(nodes.map((n) => n.type))} onFocus={onFocus} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={nodes} byId={byId} colorBy="type" shownTypes={new Set(nodes.map((n) => n.type))} onFocus={onFocus} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -68,22 +67,17 @@ describe("the inspector control", () => {
 
   it("toggles beside the title with the flag on, and is absent with it off", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
-    withFlag("graph-intent", true, () => inspect());
+    (inspect());
     const btn = screen.getByRole("button", { name: "Add to favorites" });
     expect(btn).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(btn);
     expect(screen.getByRole("button", { name: "Remove from favorites" })).toHaveAttribute("aria-pressed", "true");
   });
-
-  it("flag off: unchanged", () => {
-    withFlag("graph-intent", false, () => inspect());
-    expect(screen.queryByRole("button", { name: /favorites/i })).toBeNull();
-  });
 });
 
 describe("/favorites", () => {
   it("lists the favorites as rows and Enter focuses one", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const { onFocus } = shell(["kernel", "margin-theory"]);
       await waitFor(() => expect(useFavorites.getState().slugs.size).toBe(2));
       await userEvent.type(box(), "/favorites");
@@ -92,40 +86,32 @@ describe("/favorites", () => {
       expect(rows[0]!.querySelector("[aria-label=Favorite]")).not.toBeNull();
       await userEvent.keyboard("{Enter}");
       expect(onFocus).toHaveBeenCalledWith("kernel");
-    });
+    })();
   });
 
   it("says so when there are none", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       shell([]);
       await userEvent.type(box(), "/favorites");
       expect(await screen.findByText("No favorites yet. Mark one from a page's menu.")).toBeInTheDocument();
-    });
+    })();
   });
 
   it("a search row of a favorite page carries the mark; others do not", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       shell(["kernel"]);
       await waitFor(() => expect(useFavorites.getState().slugs.size).toBe(1));
       await userEvent.type(box(), "e");
       const k = await screen.findByRole("option", { name: /Kernel methods/ });
       expect(k.querySelector("[aria-label=Favorite]")).not.toBeNull();
       expect(screen.getByRole("option", { name: /Other page/ }).querySelector("[aria-label=Favorite]")).toBeNull();
-    });
-  });
-
-  it("flag off: /favorites is not special", async () => {
-    await withFlag("graph-intent", false, async () => {
-      shell(["kernel"]);
-      await userEvent.type(box(), "/favorites");
-      expect(screen.queryByRole("option", { name: /Kernel methods/ })).toBeNull();
-    });
+    })();
   });
 });
 
 describe("> favorites", () => {
   it("evaluates against the loaded set, and a hops-of-favorites sentence resolves", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       shell(["kernel"]);
       await waitFor(() => expect(useLayers.getState().graph?.favorites?.has("kernel")).toBe(true));
       const g = useLayers.getState().graph!;
@@ -135,7 +121,7 @@ describe("> favorites", () => {
       const near = planSentence("contradictions within 2 hops of favorites", nodes, {});
       expect(near.kind).toBe("ready");
       if (near.kind === "ready") expect(evaluate({ ...EMPTY_STACK, layers: near.layers }, g).skipped.join("|")).not.toMatch(/not loaded/);
-    });
+    })();
   });
 });
 

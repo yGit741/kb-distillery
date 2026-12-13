@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { mockDataSource } from "@/test/datasource";
 import { sampleLinks, sampleNodes } from "../fixtures";
@@ -42,7 +41,7 @@ function setup() {
   return render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -63,17 +62,17 @@ beforeEach(() => {
 
 describe("/views (graph-intent)", () => {
   it("lists recent first (newest first, views only), then pinned, then ready; the gallery is last; duplicates drop", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/views ");
       await screen.findByRole("option", { name: /Hubs/ });
       const got = labels();
       expect(got.map((l) => l.replace(/Pages with eight or more links\.|A line this app cannot read\.|Cannot run on this kb|all views/g, ""))).toEqual(["Linked pages", "Colour by type", "My orphans", "Old pin", "Hubs", "Broken", "Open gallery…"]);
-    });
+    })();
   });
 
   it("a bare /views then Enter keeps the list; an arrow then Enter applies the row", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const ds = setup();
       void ds;
       await userEvent.type(box(), "/views");
@@ -83,31 +82,31 @@ describe("/views (graph-intent)", () => {
       expect(screen.getAllByRole("option").length).toBeGreaterThan(3);
       await userEvent.keyboard("{ArrowDown}{Enter}");
       await waitFor(() => expect(useLayers.getState().stack.layers.length).toBeGreaterThan(0));
-    });
+    })();
   });
 
   it("/gallery lists the Gallery command alone", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/gallery");
       await screen.findByRole("option", { name: /View gallery/ });
       expect(labels()).toHaveLength(1);
       await userEvent.keyboard("{Enter}");
       expect(await screen.findByRole("dialog", { name: "Views" })).toBeInTheDocument();
-    });
+    })();
   });
 
   it("narrows by the typed words", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/views orph");
       await screen.findByRole("option", { name: /My orphans/ });
       expect(labels().map((l) => l.replace(/all views/, ""))).toEqual(["My orphans", "Open gallery…"]);
-    });
+    })();
   });
 
   it("Enter replaces the view, Shift+Enter adds to it", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/views hubs");
       await screen.findByRole("option", { name: /Hubs/ });
@@ -126,47 +125,37 @@ describe("/views (graph-intent)", () => {
       await userEvent.keyboard("{Enter}");
       // Enter replaced the show layers: one left
       await waitFor(() => expect(useLayers.getState().stack.layers).toHaveLength(1));
-    });
+    })();
   });
 
   it("a ready view with a line the app cannot read says so and applies nothing", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/views broken");
       const row = await screen.findByRole("option", { name: /Broken/ });
       expect(row).toHaveTextContent("Cannot run on this kb");
       await userEvent.keyboard("{Enter}");
       expect(useLayers.getState().stack.layers).toHaveLength(0);
-    });
+    })();
   });
 
   it("the last row opens the gallery window", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/views ");
       await userEvent.click(await screen.findByRole("option", { name: /Open gallery/ }));
       expect(await screen.findByRole("dialog", { name: "Views" })).toBeInTheDocument();
-    });
+    })();
   });
 
   it("/ lists Views and Favorites, and choosing Views fills the line", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/");
       expect(await screen.findByRole("option", { name: /^Views/ })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: /^Favorites/ })).toBeInTheDocument();
       await userEvent.click(screen.getByRole("option", { name: /^Views/ }));
       expect(box()).toHaveValue("/views ");
-    });
-  });
-
-  it("flag off: neither command is listed", async () => {
-    await withFlag("graph-intent", false, async () => {
-      setup();
-      await userEvent.type(box(), "/");
-      await screen.findByRole("option", { name: /Fit to view/ });
-      expect(screen.queryByRole("option", { name: /^Views/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("option", { name: /^Favorites/ })).not.toBeInTheDocument();
-    });
+    })();
   });
 });

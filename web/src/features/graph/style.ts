@@ -161,7 +161,7 @@ let TOPICS: { of: ReadonlyMap<string, number>; names: ReadonlyMap<number, string
 export function setTopics(of: ReadonlyMap<string, number>, names: ReadonlyMap<number, string>): void {
   TOPICS = { of, names };
 }
-/** Communities and components of the drawn pages (flag graph-algos), set when a `>` line colours by them. */
+/** Communities and components of the drawn pages, set when a `>` line colours by them. */
 const GROUPS: Record<"community" | "component", ReadonlyMap<string, number>> = { community: new Map(), component: new Map() };
 export function setGroups(by: "community" | "component", of: ReadonlyMap<string, number>): void {
   GROUPS[by] = of;

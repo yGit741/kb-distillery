@@ -85,7 +85,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const on = (fn: () => Promise<void>) => withFlag("graph-shell", true, () => withFlag("spark-chat", true, () => withFlag("chat-full", true, fn)));
+const on = (fn: () => Promise<void>) => (withFlag("spark-chat", true, () => withFlag("chat-full", true, fn)));
 
 const opened = async (search: Record<string, string> = {}) => {
   screenWith(search);
@@ -200,7 +200,6 @@ describe("flag chat-full: one chat surface in three sizes", () => {
 
   it("off: the panel is the plain spark panel (no size control, attach is not yet available)", async () => {
     await withFlag("chat-full", false, () =>
-      withFlag("graph-shell", true, () =>
         withFlag("spark-chat", true, async () => {
           sessionsFetch([]);
           const panel = await opened();
@@ -209,20 +208,17 @@ describe("flag chat-full: one chat surface in three sizes", () => {
           await waitFor(() => expect(screen.getByRole("button", { name: "Attach" })).toBeDisabled());
           expect(screen.queryByTestId("chat-list")).not.toBeInTheDocument();
         }),
-      ),
     );
   });
 
   it("off: ?chat= on the graph does nothing", async () => {
     await withFlag("chat-full", false, () =>
-      withFlag("graph-shell", true, () =>
         withFlag("spark-chat", true, async () => {
           screenWith({ chat: "open" });
           await screen.findByTestId("graph-shell");
           expect(screen.queryByTestId("spark-panel")).not.toBeInTheDocument();
           expect(host.clearParams).not.toHaveBeenCalled();
         }),
-      ),
     );
   });
 });

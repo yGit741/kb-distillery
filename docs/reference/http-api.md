@@ -38,7 +38,7 @@ This table is generated from the schema on `main`.
 | `GET /api/assets/vault` | An image a page embeds, resolved under `raw/`. |
 | `GET /api/assets/chat` | An extracted chat visualization. |
 | `GET /api/graph` | The wiki link graph. |
-| `GET /api/artifacts` | The artifact layer of a KB (`?kb=<id>`, default the active one): `artifacts/graph.json` (nodes, links, views, fact cards) as a builder wrote it, plus `cites`, the fact ids each page cites. 404 when the KB has none. |
+| `GET /api/artifacts` | The artifact layer of a KB (`?kb=<id>`, default the active one): `artifacts/graph.json` (nodes, links, views, fact cards) as a builder wrote it, plus `cites`, the fact ids each page cites. `null` when the KB has none, 404 for an unknown KB. |
 | `POST /api/graph/cypher` | Run a read-only Cypher query (supported subset). |
 | `POST /api/graph/shape` | Turn free text into a graph view: Cypher selection plus a style clause. |
 | `POST /api/graph/layers` | Turn a `>` sentence the rules parser could not read into layer objects (show, hide, style) through the shared LLM tool. |
@@ -141,7 +141,7 @@ The model is `haiku`. The backend is `subscription` unless `backend` or `$KB_LLM
 
 ### Layers from a sentence
 
-`POST /api/graph/layers` is what the graph line's `>` falls back to (flag `graph-intent`) when its rules cannot read a sentence. It answers layer objects (never Cypher): the same objects the app holds as its view stack, plus each one printed as a line of the query language.
+`POST /api/graph/layers` is what the graph line's `>` falls back to when its rules cannot read a sentence. It answers layer objects (never Cypher): the same objects the app holds as its view stack, plus each one printed as a line of the query language.
 
 Request: `text` (up to 4000 characters), `op` (`replace`, `stack` or `remove`; default `replace`), `backend` (`subscription`, `api` or `batch`; optional), `fallback` (`subscription`, `api`, `batch` or `none`; optional).
 

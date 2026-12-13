@@ -135,9 +135,9 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
     getGraphNodes: async () => (await run(() => client.GET("/api/graph"), "/api/graph")).nodes,
     getCitations: () => run(() => client.GET("/api/citations"), "/api/citations"),
     getArtifacts: async (opts) => {
-      // 404: the knowledge base has no artifact layer (or is unknown), which is no error for the graph
+      // null: the knowledge base has no artifact layer; 404: it is unknown. Neither is an error for the graph
       try {
-        return await run(() => client.GET("/api/artifacts", { params: { query: opts?.kb ? { kb: opts.kb } : {} } }), "/api/artifacts");
+        return (await run(() => client.GET("/api/artifacts", { params: { query: opts?.kb ? { kb: opts.kb } : {} } }), "/api/artifacts")) ?? null;
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null;
         throw e;

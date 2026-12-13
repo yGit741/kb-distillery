@@ -1,4 +1,3 @@
-import { flag } from "@/flags";
 import { applyEmbed, captureEmbed, embedOf, leaveEmbed, type EmbedSpec } from "../../embedding/store";
 import { storyById, storyKnown, storyOffered } from "../../lab/views";
 import { describe, fromViewSpecV1, type Layer, type ViewStack } from "../../layers/model";
@@ -26,7 +25,7 @@ export interface ViewSpecV1 {
   pages?: string[];
 }
 
-/** What a pinned view stores with flag graph-intent: the layer stack as it is, and its plain words. */
+/** What a pinned view stores: the layer stack as it is, and its plain words. */
 export interface ViewSpecV2 {
   v: 2;
   layers: Layer[];
@@ -55,7 +54,7 @@ export const isToolStorySpec = (spec: Record<string, unknown>): boolean => {
 };
 
 /**
- * The spec to pin. With a layer stack that has layers (flag graph-intent) it is the stack, `{ v: 2, layers, text }`;
+ * The spec to pin. With a layer stack that has layers it is the stack, `{ v: 2, layers, text }`;
  * otherwise the knobs as before (V1), so a view set by hand still pins.
  */
 export function captureSpec(ui: CaptureUi): ViewSpecV1 | EmbedSpec;
@@ -97,7 +96,7 @@ const isArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => 
  * Returns false when nothing in it was recognised (the row then says so instead of doing nothing silently).
  */
 export function applySpec(spec: Record<string, unknown>, deps: ApplyDeps, pin?: { name: string }): boolean {
-  // flag graph-intent: a pinned view is a layer stack. A v2 spec applies as layers (replacing the view); a V1 spec as one
+  // a pinned view is a layer stack. A v2 spec applies as layers (replacing the view); a V1 spec as one
   // "legacy" layer named like the pin, drawn by `applySpecV1` through the layer store.
   const embed = embedOf(spec);
   if (embed) return applyEmbed(embed);
@@ -105,11 +104,9 @@ export function applySpec(spec: Record<string, unknown>, deps: ApplyDeps, pin?: 
   if (recognisedV1(spec) || spec.v === 2) leaveEmbed();
   // a view that is its name (a tool, or Citations) has no layer form: it goes through the screen's own view path
   if (isToolStorySpec(spec)) return applySpecV1(spec, deps);
-  if (flag("graph-intent")) {
-    const layers = specLayers(spec);
-    if (layers) return applyLayers("replace", layers);
-    if (pin && spec.v !== 2 && recognisedV1(spec) && useLayers.getState().graph) return applyLayers("replace", fromViewSpecV1(spec as unknown as ViewSpecV1, pin.name).layers);
-  }
+  const layers = specLayers(spec);
+  if (layers) return applyLayers("replace", layers);
+  if (pin && spec.v !== 2 && recognisedV1(spec) && useLayers.getState().graph) return applyLayers("replace", fromViewSpecV1(spec as unknown as ViewSpecV1, pin.name).layers);
   return applySpecV1(spec, deps);
 }
 

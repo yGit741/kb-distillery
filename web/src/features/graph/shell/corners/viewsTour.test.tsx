@@ -53,19 +53,12 @@ afterEach(() => {
 });
 
 describe("graph-views tour", () => {
-  it("is in the Tours menu while the graph corners are drawn, and leaves with them", () =>
-    withFlag("graph-corners", true, () => {
+  it("is in the Tours menu while the graph corners are drawn, and leaves with them", () => {
       const r = mount();
       expect(listed()?.summary).toMatch(/pin/);
       r.unmount();
       expect(listed()).toBeUndefined();
-    }));
-
-  it("flag graph-corners off: no such tour", () =>
-    withFlag("graph-corners", false, () => {
-      mount();
-      expect(listed()).toBeUndefined();
-    }));
+    });
 
   it("follows the build: the Health step only when Sources opens Health, the chevron only when the bar folds", () => {
     expect(viewsTourSteps({ health: true, fold: true }).map((s) => s.title)).toEqual([
@@ -102,8 +95,7 @@ describe("graph-views tour", () => {
     }
   });
 
-  it("each step opens what it lights: the legend, the loop with a live Sources card, the types card and its dot", () =>
-    withFlag("graph-corners", true, async () => {
+  it("each step opens what it lights: the legend, the loop with a live Sources card, the types card and its dot", async () => {
       mount();
       // the chevron step's own setup folds the bar: the full run below covers it
       for (const s of viewsTourSteps({ health: true, fold: false })) {
@@ -116,10 +108,9 @@ describe("graph-views tour", () => {
       }
       const sources = document.querySelector('[data-view="view:sources"]')!;
       expect(sources.closest("[data-pos]")).not.toHaveAttribute("inert");
-    }));
+    });
 
-  it("the Sources step picks Sources with the loop open, then folds the loop so the dial shows", () =>
-    withFlag("graph-corners", true, async () => {
+  it("the Sources step picks Sources with the loop open, then folds the loop so the dial shows", async () => {
       mount();
       const step = viewsTourSteps({ health: true, fold: true }).find((s) => s.title === "Sources opens Health")!;
       await act(async () => void (await step.before?.()));
@@ -128,7 +119,7 @@ describe("graph-views tour", () => {
       expect(clicks).toEqual(['[data-view="view:sources"]', 'button[aria-label="Pinned views"]']);
       for (const sel of clicks) act(() => document.querySelector<HTMLElement>(sel)!.click());
       expect(useCorners.getState().has("pins")).toBe(false);
-    }));
+    });
 
   const next = async (title: string) => {
     await act(async () => document.querySelector<HTMLButtonElement>(".gt-dock .gt-next")!.click());
@@ -139,16 +130,13 @@ describe("graph-views tour", () => {
     ["open", false],
     ["folded", true],
   ])("played through with the bar %s: the chevron step shows the bar opening, and the end puts it back as it was", (_, before) =>
-    withFlag("knowledge-health", false, () =>
-      withFlag("header-fold", true, () =>
-        withFlag("graph-shell", true, () =>
-          withFlag("graph-corners", true, async () => {
+    withFlag("knowledge-health", false, async () => {
             useHeaderFold.getState().set(before);
             mount({ bar: true });
             act(() => void runTour(VIEWS_TOUR));
             await vi.waitFor(() => expect(document.querySelector(".gt-card h4")?.textContent).toBe("The graph opens on Concepts"), { timeout: 5000 });
             await next("Your views hang from the pin");
-            await next("Both ends fade");
+            await next("The wheel turns the loop"); // graph.artifacts is on in the local app
             await next("One fold, everywhere");
             await next("The bar folds from one spot");
             // the press it acted out brought the bar back, whatever it was before
@@ -157,5 +145,5 @@ describe("graph-views tour", () => {
             await vi.waitFor(() => expect(document.querySelector(".gt-dock")).toBeNull());
             expect(useHeaderFold.getState().folded).toBe(before);
             expect(localStorage.getItem("kb-header-folded")).toBe(before ? "1" : "0");
-          })))), 20_000);
+          }), 20_000);
 });

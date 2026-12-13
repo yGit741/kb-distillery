@@ -32,7 +32,7 @@ function setup(over: Partial<DataSource> = {}) {
   render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={sampleNodes} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={onFocus} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={onZoom} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={sampleNodes} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={onFocus} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={onZoom} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -40,7 +40,7 @@ function setup(over: Partial<DataSource> = {}) {
 }
 
 const box = () => screen.getByRole("combobox", { name: /search the graph/i });
-const on = (fn: () => Promise<void>) => withFlag("graph-intent", true, () => withFlag("line-routing", true, fn));
+const on = (fn: () => Promise<void>) => (withFlag("line-routing", true, fn));
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -228,8 +228,7 @@ describe("flag line-routing: Enter on a plain line reads it by itself", () => {
   });
 
   it("off: Enter runs the highlighted row and a / sentence still lists the closest options", async () => {
-    await withFlag("graph-intent", true, () =>
-      withFlag("line-routing", false, async () => {
+    await (withFlag("line-routing", false, async () => {
         const routeLine = vi.fn();
         setup({ routeLine });
         await userEvent.type(box(), "/filter out all jane doe blogs that are with degree 1");
@@ -238,8 +237,7 @@ describe("flag line-routing: Enter on a plain line reads it by itself", () => {
         await userEvent.type(box(), `${SENTENCE}{Enter}`);
         expect(routeLine).not.toHaveBeenCalled();
         expect(screen.queryByText(LINE_COPY.route.reading)).not.toBeInTheDocument();
-      }),
-    );
+      }));
   });
 
   it("on: an empty line lists lines to try; a row fills the line for Enter", async () => {
@@ -250,14 +248,6 @@ describe("flag line-routing: Enter on a plain line reads it by itself", () => {
       expect(screen.getByRole("option", { name: /> only pages within 2 hops of / })).toBeInTheDocument();
       await userEvent.click(row);
       expect(box()).toHaveValue("> only orphans");
-    });
-  });
-
-  it("off: graph-intent off lists no lines to try", async () => {
-    await withFlag("graph-intent", false, async () => {
-      setup();
-      await userEvent.click(box());
-      expect(screen.queryByRole("option", { name: /> only orphans/ })).not.toBeInTheDocument();
     });
   });
 });

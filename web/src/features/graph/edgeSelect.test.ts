@@ -1,4 +1,3 @@
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { clickEdge, directed, edgeKey, edgeWord, endsOf, lightable, selectable, useEdgeSelect } from "./edgeSelect";
 import type { SimLink, SimNode } from "./types";
@@ -54,26 +53,13 @@ describe("the words on a lit edge", () => {
 
 describe("which edges light up", () => {
   const hidden = new Set(["related"]);
-  it("flag edge-select on: every drawn edge of a kind that is shown", () =>
-    withFlag("edge-select", true, () => {
-      expect(lightable(link("a", "b", "wikilink"), hidden)).toBe(true);
-      expect(lightable(link("a", "b", "shared"), hidden)).toBe(true);
-      expect(lightable(link("a", "b", "cites"), hidden)).toBe(true);
-      expect(lightable(link("a", "b", "related"), hidden)).toBe(false);
-      expect(lightable(link("a", "b", "pile-page"), hidden)).toBe(false);
-    }));
-
-  it("the canvas may pass the flag it already read, once per pointer move", () => {
-    expect(lightable(link("a", "b", "wikilink"), hidden, true)).toBe(true);
-    expect(lightable(link("a", "b", "wikilink"), hidden, false)).toBe(false);
+  it("every drawn edge of a kind that is shown", () => {
+    expect(lightable(link("a", "b", "wikilink"), hidden)).toBe(true);
+    expect(lightable(link("a", "b", "shared"), hidden)).toBe(true);
+    expect(lightable(link("a", "b", "cites"), hidden)).toBe(true);
+    expect(lightable(link("a", "b", "related"), hidden)).toBe(false);
+    expect(lightable(link("a", "b", "pile-page"), hidden)).toBe(false);
   });
-
-  it("flag edge-select off: the citations only, as Citations by meaning had it", () =>
-    withFlag("edge-select", false, () => {
-      expect(lightable(link("a", "b", "cites"), hidden)).toBe(true);
-      expect(lightable(link("a", "b", "wikilink"), hidden)).toBe(false);
-      expect(lightable(link("a", "b", "shared"), hidden)).toBe(false);
-    }));
 });
 
 describe("keeping edges", () => {

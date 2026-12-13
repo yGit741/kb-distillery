@@ -5,7 +5,7 @@ import { legendRows } from "./model";
 import { stackCurrent, useLayers } from "./store";
 
 /**
- * What the view stack says about colours, sizes and links, as rows under the legend (flag graph-intent). It speaks only
+ * What the view stack says about colours, sizes and links, as rows under the legend. It speaks only
  * while the stack is what is drawn: a change by hand retires it, and a removed layer takes its row along.
  */
 export function StackKey({ className }: { className?: string }) {

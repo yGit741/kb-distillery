@@ -1,9 +1,7 @@
-import { flag } from "@/flags";
-import { useFlag } from "@/flags/useFlag";
 import { IS_SHARE } from "@/share/env";
 
 /**
- * What the graph line may do (flag graph-intent), decided in ONE place from the build (share or app) and the flag.
+ * What the graph line may do, decided in ONE place from the build (share or app).
  * The line, the action menu, the corners, the gallery and the stores read this table instead of asking IS_SHARE
  * themselves. A shared site is read-only: it keeps the reading half of the line (search, saved and ready views,
  * focus, the favorite mark) and has nothing that writes, asks a model or opens a chat.
@@ -37,11 +35,11 @@ export interface Capabilities {
   exportNotes: boolean;
 }
 
-/** The table. `share` is the build; `intent` is the graph-intent flag. */
-export function capabilitiesFor(share: boolean, intent: boolean): Capabilities {
+/** The table. `share` is the build. */
+export function capabilitiesFor(share: boolean): Capabilities {
   return {
-    readViews: intent,
-    sentences: intent && !share,
+    readViews: true,
+    sentences: !share,
     llm: !share,
     saveViews: !share,
     favoriteToggle: !share,
@@ -56,12 +54,12 @@ export function capabilitiesFor(share: boolean, intent: boolean): Capabilities {
   };
 }
 
-/** For render code: re-renders when the flag changes. */
+/** For render code. */
 export function useCapabilities(): Capabilities {
-  return capabilitiesFor(IS_SHARE, useFlag("graph-intent"));
+  return capabilitiesFor(IS_SHARE);
 }
 
 /** For code that is not a component (menu items, stores). */
 export function capabilities(): Capabilities {
-  return capabilitiesFor(IS_SHARE, flag("graph-intent"));
+  return capabilitiesFor(IS_SHARE);
 }

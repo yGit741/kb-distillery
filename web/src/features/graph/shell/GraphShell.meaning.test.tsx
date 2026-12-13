@@ -36,7 +36,7 @@ function setup(searchSimilar: Similar) {
   render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={nodes} links={[]} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={nodes} links={[]} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -44,7 +44,7 @@ function setup(searchSimilar: Similar) {
 
 const box = () => screen.getByRole("combobox", { name: /search the graph/i });
 const optionNames = () => screen.queryAllByRole("option").map((o) => o.textContent ?? "");
-const both = (fn: () => Promise<void>) => withFlag("graph-intent", true, () => withFlag("semantic-search", true, fn));
+const both = (fn: () => Promise<void>) => (withFlag("semantic-search", true, fn));
 const answer = (hits: { slug: string; score: number }[]): Similar => vi.fn(async () => ({ hits: hits.map((h) => ({ ...h, title: h.slug })) }));
 
 beforeEach(() => {
@@ -116,30 +116,6 @@ describe("Related by meaning", () => {
       expect(screen.queryByRole("group", { name: "Related by meaning" })).not.toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
-  });
-
-  it("is never asked with semantic-search off or graph-intent off", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const ui = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const similar = answer([{ slug: "kernel", score: 70 }]);
-    await withFlag("graph-intent", true, () =>
-      withFlag("semantic-search", false, async () => {
-        setup(similar);
-        await ui.type(box(), "margin");
-        await act(() => vi.advanceTimersByTime(500));
-        expect(similar).not.toHaveBeenCalled();
-      }),
-    );
-    document.body.innerHTML = "";
-    await withFlag("graph-intent", false, () =>
-      withFlag("semantic-search", true, async () => {
-        setup(similar);
-        await ui.type(box(), "margin");
-        await act(() => vi.advanceTimersByTime(500));
-        expect(similar).not.toHaveBeenCalled();
-        expect(await screen.findByRole("option", { name: /ask the agent: margin/i })).toBeInTheDocument();
-      }),
-    );
   });
 });
 
@@ -233,14 +209,12 @@ describe("about in a > sentence", () => {
 
   it("stays skipped, with its reason, when meaning search is off", async () => {
     const similar = answer([{ slug: "kernel", score: 80 }]);
-    await withFlag("graph-intent", true, () =>
-      withFlag("semantic-search", false, async () => {
+    await (withFlag("semantic-search", false, async () => {
         setup(similar);
         await userEvent.type(box(), '> about "overfitting"{Enter}{Enter}');
         await waitFor(() => expect(useLayers.getState().stack.layers).toHaveLength(1));
         expect(similar).not.toHaveBeenCalled();
         expect(useLayers.getState().skipped.join("|")).toMatch(/about "overfitting" \(meaning search is off\)/);
-      }),
-    );
+      }));
   });
 });

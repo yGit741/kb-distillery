@@ -34,13 +34,13 @@ def test_get_lists_registry_with_effective_values(client):
     assert body["env"] == "local" and body["overrides"] == {}
     f = by_name(body)
     assert f["screen.lifecycle"]["value"] is True and f["screen.lifecycle"]["source"] == "registry"
-    assert f["ui.system-flags-tab"]["kind"] == "runtime" and f["ui.system-flags-tab"]["value"] is False
+    assert f["parsed-pdf"]["kind"] == "runtime" and f["parsed-pdf"]["value"] is False
 
 
 def test_put_without_or_with_wrong_token_is_403(client):
     c, path = client
-    assert c.put("/api/flags/ui.system-flags-tab", json={"value": True}, headers=ORIGIN).status_code == 403
-    r = c.put("/api/flags/ui.system-flags-tab", json={"value": True}, headers={**ORIGIN, "X-KB-Owner-Token": "agent"})
+    assert c.put("/api/flags/parsed-pdf", json={"value": True}, headers=ORIGIN).status_code == 403
+    r = c.put("/api/flags/parsed-pdf", json={"value": True}, headers={**ORIGIN, "X-KB-Owner-Token": "agent"})
     assert r.status_code == 403 and not path.exists()
 
 
@@ -54,17 +54,17 @@ def test_put_refuses_build_flags_and_unknown(client):
 def test_put_persists_and_clears(client):
     c, path = client
     h = {**ORIGIN, "X-KB-Owner-Token": TOKEN}
-    r = c.put("/api/flags/ui.system-flags-tab", json={"value": True}, headers=h)
-    assert r.status_code == 200 and r.json()["overrides"] == {"ui.system-flags-tab": True}
-    assert json.loads(path.read_text())["ui.system-flags-tab"]["value"] is True
-    f = by_name(c.get("/api/flags").json())["ui.system-flags-tab"]
+    r = c.put("/api/flags/parsed-pdf", json={"value": True}, headers=h)
+    assert r.status_code == 200 and r.json()["overrides"] == {"parsed-pdf": True}
+    assert json.loads(path.read_text())["parsed-pdf"]["value"] is True
+    f = by_name(c.get("/api/flags").json())["parsed-pdf"]
     assert f["value"] is True and f["source"] == "override" and f["registry_value"] is False
-    assert c.put("/api/flags/ui.system-flags-tab", json={"value": None}, headers=h).json()["overrides"] == {}
+    assert c.put("/api/flags/parsed-pdf", json={"value": None}, headers=h).json()["overrides"] == {}
 
 
 def test_put_needs_loopback_origin(client):
     c, _ = client
-    r = c.put("/api/flags/ui.system-flags-tab", json={"value": True}, headers={"X-KB-Owner-Token": TOKEN})
+    r = c.put("/api/flags/parsed-pdf", json={"value": True}, headers={"X-KB-Owner-Token": TOKEN})
     assert r.status_code == 403
 
 

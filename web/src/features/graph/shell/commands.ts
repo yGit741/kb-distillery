@@ -57,9 +57,7 @@ export interface CommandCtx {
   kbs: readonly KbChoice[];
   /** The share build has no chat, no think capture and no system screens. */
   share: boolean;
-  /** Flag graph-intent: lists `/views` and `/favorites`, the two commands that open a list in the line. */
-  intent?: boolean;
-  /** Flag calm-graph: the switcher's views (the same cards as the pinned panel), each a `/view` command. */
+  /** The switcher's views (the same cards as the pinned panel), each a `/view` command. */
   views?: readonly { id: string; name: string; run: () => void }[];
 }
 
@@ -115,26 +113,22 @@ export function buildCommands(c: CommandCtx): Command[] {
       keywords: "rail importance stories",
       run: () => useGraphUi.setState((s) => ({ railOpen: !s.railOpen, flyout: null })),
     },
-    ...(c.intent
-      ? [
-          { id: "views", label: LINE_COPY.views.command.label, group: "View", icon: "labels", hint: LINE_COPY.views.command.hint, keywords: "saved pinned recent ready", fill: "/views ", run: () => {} } satisfies Command,
-          // flag graph-corners: the pinned corner holds only pinned views, so pinning the view on screen is a command
-          ...(flag("graph-corners") && !c.share
-            ? [{ id: "pin-view", label: LINE_COPY.pinCommand.label, group: "View", icon: "labels", hint: LINE_COPY.pinCommand.hint, keywords: "pin save keep remember view", run: pinThisView } satisfies Command]
-            : []),
-          { id: "gallery", label: LINE_COPY.gallery.command.label, group: "View", icon: "labels", hint: LINE_COPY.gallery.command.hint, keywords: "views ready pinned recent browse", run: () => useGallery.getState().show() } satisfies Command,
-          { id: "favorites", label: LINE_COPY.favoritesCommand.label, group: "View", icon: "favorite", hint: LINE_COPY.favoritesCommand.hint, keywords: "starred marked pages", fill: "/favorites ", run: () => {} } satisfies Command,
-          {
-            id: "favorite-focus",
-            label: LINE_COPY.favoriteFocus.label,
-            group: "View",
-            icon: "favorite",
-            hint: LINE_COPY.favoriteFocus.hint,
-            keywords: "starred marked connect join path tree steiner between",
-            run: () => void useLayers.getState().apply("replace", [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] })]),
-          } satisfies Command,
-        ]
+    { id: "views", label: LINE_COPY.views.command.label, group: "View", icon: "labels", hint: LINE_COPY.views.command.hint, keywords: "saved pinned recent ready", fill: "/views ", run: () => {} } satisfies Command,
+    // the pinned corner holds only pinned views, so pinning the view on screen is a command
+    ...(!c.share
+      ? [{ id: "pin-view", label: LINE_COPY.pinCommand.label, group: "View", icon: "labels", hint: LINE_COPY.pinCommand.hint, keywords: "pin save keep remember view", run: pinThisView } satisfies Command]
       : []),
+    { id: "gallery", label: LINE_COPY.gallery.command.label, group: "View", icon: "labels", hint: LINE_COPY.gallery.command.hint, keywords: "views ready pinned recent browse", run: () => useGallery.getState().show() } satisfies Command,
+    { id: "favorites", label: LINE_COPY.favoritesCommand.label, group: "View", icon: "favorite", hint: LINE_COPY.favoritesCommand.hint, keywords: "starred marked pages", fill: "/favorites ", run: () => {} } satisfies Command,
+    {
+      id: "favorite-focus",
+      label: LINE_COPY.favoriteFocus.label,
+      group: "View",
+      icon: "favorite",
+      hint: LINE_COPY.favoriteFocus.hint,
+      keywords: "starred marked connect join path tree steiner between",
+      run: () => void useLayers.getState().apply("replace", [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] })]),
+    } satisfies Command,
     { id: "filters", label: "Filters", group: "Panels", icon: "filters", keywords: "types depth rules", run: () => openPanel("filter") },
     { id: "layout", label: "Layout and sync", group: "Panels", icon: "layout", keywords: "force live sync", run: () => openPanel("layout") },
     ...c.tools.map<Command>((t) => ({

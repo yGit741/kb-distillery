@@ -8198,10 +8198,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArtifactGraph"];
+                    "application/json": components["schemas"]["ArtifactGraph"] | null;
                 };
             };
-            /** @description unknown kb, or the kb has no artifact layer */
+            /** @description unknown kb */
             404: {
                 headers: {
                     [name: string]: unknown;

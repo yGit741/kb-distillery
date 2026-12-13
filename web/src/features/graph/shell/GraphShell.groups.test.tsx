@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { mockDataSource } from "@/test/datasource";
 import { node } from "../fixtures";
@@ -34,7 +33,7 @@ function setup(over: { search?: () => Promise<unknown>; onFocus?: (id: string) =
   render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={nodes} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={onFocus} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={nodes} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={onFocus} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -55,7 +54,7 @@ beforeEach(() => {
 
 describe("grouped search, graph-intent on", () => {
   it("shows the groups in a fixed order and only the non-empty ones", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "margin");
       expect(await screen.findByRole("option", { name: /Margin theory/ })).toBeInTheDocument();
@@ -66,11 +65,11 @@ describe("grouped search, graph-intent on", () => {
       await userEvent.type(box(), "fit");
       expect(await screen.findByRole("option", { name: /Fit to view/ })).toBeInTheDocument();
       expect(headings()).toEqual(["Commands", "Actions"]);
-    });
+    })();
   });
 
   it("puts a page found by title and by text once in Pages, with one mark", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup({ search: async () => ({ hits: [{ id: "margin-theory", title: "Margin theory", snippet: "about margin", score: 1 }], total: 1, related: [{ id: "margin-theory", title: "Margin theory", snippet: "", score: 1 }] }) });
       await userEvent.type(box(), "margin");
       await screen.findByRole("option", { name: /Margin theory/ });
@@ -79,11 +78,11 @@ describe("grouped search, graph-intent on", () => {
       const row = screen.getByRole("option", { name: /Margin theory/ });
       expect(within(row).getByText("text · meaning")).toBeInTheDocument();
       expect(headings()).not.toContain("Related by meaning");
-    });
+    })();
   });
 
   it("Enter focuses the highlighted page; Shift+Enter adds a page to the focus", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const { onFocus } = setup();
       await userEvent.type(box(), "margin");
       await screen.findByRole("option", { name: /Margin theory/ });
@@ -94,11 +93,11 @@ describe("grouped search, graph-intent on", () => {
       await screen.findByRole("option", { name: /Large margins/ });
       await userEvent.keyboard("{ArrowDown}{Shift>}{Enter}{/Shift}");
       expect([...useKb.getState().selection].sort()).toEqual(["large-margins", "margin-theory"]);
-    });
+    })();
   });
 
   it("Enter on a set row highlights the set; its menu turns it into a view layer", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       useLayers.getState().setGraph({ nodes, links: [], show: vi.fn() });
       await userEvent.type(box(), "margin");
@@ -116,11 +115,11 @@ describe("grouped search, graph-intent on", () => {
       expect(layers).toHaveLength(1);
       expect(layers[0]).toMatchObject({ kind: "show", target: "nodes" });
       expect(layers[0]!.subgraph.nodes).toEqual([{ t: "name", slugs: expect.arrayContaining(["margin-theory", "tagged"]) }]);
-    });
+    })();
   });
 
   it("opens the same eight-action menu on a page row, by the control and by the right arrow", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "kernel");
       const row = await screen.findByRole("option", { name: /Kernel methods/ });
@@ -142,11 +141,11 @@ describe("grouped search, graph-intent on", () => {
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
       await userEvent.keyboard("{ArrowRight}");
       expect(await screen.findByRole("menu")).toBeInTheDocument();
-    });
+    })();
   });
 
   it("the menu's Show only puts the page alone in the view as a layer", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       useLayers.getState().setGraph({ nodes, links: [], show: vi.fn() });
       await userEvent.type(box(), "kernel");
@@ -154,19 +153,6 @@ describe("grouped search, graph-intent on", () => {
       await userEvent.keyboard("{ArrowRight}");
       await userEvent.click(await screen.findByRole("menuitem", { name: /Show only/ }));
       expect(useLayers.getState().stack.layers[0]?.subgraph.nodes).toEqual([{ t: "name", slugs: ["kernel"] }]);
-    });
-  });
-});
-
-describe("grouped search, graph-intent off", () => {
-  it("keeps today's panel: no groups, no row menu", async () => {
-    await withFlag("graph-intent", false, async () => {
-      setup();
-      await userEvent.type(box(), "margin");
-      await screen.findByRole("option", { name: /Margin theory/ });
-      expect(headings()).not.toContain("Sets");
-      expect(screen.queryByRole("button", { name: "Actions" })).not.toBeInTheDocument();
-      expect(screen.getByRole("option", { name: /show pages mentioning/i })).toBeInTheDocument();
-    });
+    })();
   });
 });

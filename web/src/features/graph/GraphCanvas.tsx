@@ -3,7 +3,6 @@ import { Search } from "lucide-react";
 import { trackTypesStrip } from "./typesStrip";
 import { useKb } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { flag } from "@/flags";
 import { useFlag } from "@/flags/useFlag";
 import { useFavorites } from "./favorites/store";
 import { useTheme } from "@/theme/theme";
@@ -74,7 +73,7 @@ interface Props {
   byId: ReadonlyMap<string, GNode>;
   neighbors: NeighborMap;
   visible: ReadonlySet<string>;
-  /** flag graph-intent: the graph is in its Sources view (the drawn types say so, the same reading as the switch) */
+  /** The graph is in its Sources view (the drawn types say so, the same reading as the switch) */
   sourcesView?: boolean;
   /** the importance score of the visible pages (lab/importance), shared with the rail */
   imp: Importance;
@@ -260,7 +259,7 @@ const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 /** Air between the search line and the cited pages a cite fit frames (a page mark and its label above it). */
 const CITE_FIT_AIR = 56;
-/** Flag graph-algos: room a shortest path keeps below it (its last page's title, the type strip) and around it. */
+/** Room a shortest path keeps below it (its last page's title, the type strip) and around it. */
 const PATH_FIT_BOTTOM = 110;
 const PATH_AIR = 48;
 
@@ -311,10 +310,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   }, []);
   const lastClick = useRef<{ id: string | null; at: number }>({ id: null, at: 0 });
   const pressed = useRef(false);
-  // flag calm-graph: reacts to the flag arriving late; hover always settles first and edges rest fainter
-  const calmOn = useFlag("calm-graph");
-  const calmRef = useRef(calmOn);
-  calmRef.current = calmOn;
+  // the calm graph: hover always settles first and edges rest fainter
   // pages the answer in the left chat panel cites (./shell/citeStore): lit while it is on screen, never selected
   const citeSlugs = useCites((s) => s.slugs);
   const citeFitTick = useCites((s) => s.fitTick);
@@ -351,12 +347,11 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     [thinkView, byId, baseVisible, neighbors],
   );
   const popSet = useMemo(() => new Set(popped.pop), [popped]);
-  // flag graph-algos: a shortest path, previewed or applied, is drawn bold (./pathDraw); while it is previewed, a page on
-  // it the view hides (a source in the Concepts view) comes in as a faded ghost, so the path reads whole
-  const algosOn = useFlag("graph-algos");
+  // a shortest path, previewed or applied, is drawn bold (./pathDraw); while it is previewed, a page on it the view
+  // hides (a source in the Concepts view) comes in as a faded ghost, so the path reads whole
   const previewing = useLayers((st) => st.preview !== null);
-  const previewPath = useLayers((st) => (algosOn ? (st.preview?.pathLinks ?? null) : null));
-  const appliedPath = useLayers((st) => (algosOn ? st.pathLinks : null));
+  const previewPath = useLayers((st) => st.preview?.pathLinks ?? null);
+  const appliedPath = useLayers((st) => st.pathLinks);
   // a preview with a path shows its own; any other preview leaves the applied path drawn
   const path = previewing && previewPath ? previewPath : appliedPath;
   const ghosts = useMemo(() => (previewPath ? pathGhosts(previewPath, baseVisible) : []), [previewPath, baseVisible]);
@@ -405,7 +400,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     return new Set(citeSlugs.filter((id) => visible.has(id)));
   }, [sparkChat, citeSlugs, visible, replay, think]);
   const fitSeen = useRef(citeFitTick); // the tick a remounted canvas starts at is not a request
-  // a `>` sentence waiting for its second Enter (flag graph-intent): the pages it would keep light up, the rest dims
+  // a `>` sentence waiting for its second Enter: the pages it would keep light up, the rest dims
   const previewIds = useLayers((st) => st.preview?.ids ?? null);
   const live = useRef({ ui, theme, selection, byId, neighbors, visible, cited, previewIds, replay, think, ghosts: ghostSet, onOpenReader, onOpenMenu, onBackgroundContext, onOpenPile, onClickNode });
   live.current = { ui, theme, selection, byId, neighbors, visible, cited, previewIds, replay, think, ghosts: ghostSet, onOpenReader, onOpenMenu, onBackgroundContext, onOpenPile, onClickNode };
@@ -524,7 +519,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
             dim: base?.dim ?? (live.current.think ? THINK_DIM : LIT_DIM)[live.current.theme],
           }
         : base;
-    startFade(rs.current.focus, next, u.calmHover || calmRef.current);
+    startFade(rs.current.focus, next, true);
     rs.current.focus = next;
     // forced labels: hovered page, the selection, their best neighbours (capped), every page of an "Aa" type
     const forced = new Map<string, number>();
@@ -563,7 +558,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     },
     committed: () => rs.current.hover,
     speed: () => speed.current.speed(performance.now()),
-    enabled: () => live.current.ui.calmHover || calmRef.current,
+    enabled: () => true,
   });
   const pointed = useCallback(() => intent.current?.pointed() ?? null, []);
   const setHover = useCallback((id: string | null) => {
@@ -572,9 +567,6 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     intent.current?.request(id);
     fg.current?.refresh(); // the ring follows the pointer at once
   }, []);
-  useEffect(() => {
-    if (!ui.calmHover && !calmOn) intent.current?.flush();
-  }, [ui.calmHover, calmOn]);
   useEffect(
     () => () => {
       intent.current?.cancel();
@@ -585,7 +577,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   );
 
   // ---- data: positions of nodes that stay are carried over
-  // a path ghost (flag graph-algos) is pinned between its neighbours on the path while previewed, and let go once the
+  // a path ghost is pinned between its neighbours on the path while previewed, and let go once the
   // view draws it as its own page
   const pinnedGhosts = useRef<string[]>([]);
   // read when the drawn set changes, never a reason to rebuild it
@@ -668,18 +660,17 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   // the anchored layout pins topics on a ring and pulls every page toward its theme; free unpins them
   // the ring is sized once per vault and link distance (from the first drawn set), then stays where it is
   const ringRef = useRef<{ model: GraphModel; linkDistance: number; ring: Map<string, readonly [number, number]> } | null>(null);
-  // flag graph-intent, the Sources view (a source page is drawn): sources sit on the left, concepts on the right
-  const intentOn = useFlag("graph-intent");
+  // the Sources view (a source page is drawn): sources sit on the left, concepts on the right
   // a view may set its own layout forces (Citations packs its small components close); the prefs apply otherwise
   const viewForces = storyById(liveEdgeStory(ui.edgeStory, ui.shownTypes, storyById))?.forces;
   // (several knowledge bases keep their own regions: no sides there, and no neutral concepts either)
   // (both sides drawn: a view of sources alone, such as Citations, lays out freely instead of as one squeezed column)
   const sides = useMemo(
-    () => intentOn && sourcesView && (model.kbs?.length ?? 0) <= 1 && data.nodes.some((n) => n.layer === "source") && data.nodes.some((n) => n.layer === "concept"),
-    [intentOn, sourcesView, model, data],
+    () => sourcesView && (model.kbs?.length ?? 0) <= 1 && data.nodes.some((n) => n.layer === "source") && data.nodes.some((n) => n.layer === "concept"),
+    [sourcesView, model, data],
   );
   // ... and in the Concepts view each concept carries a quiet count of its sources, over the whole kb
-  const srcCount = useMemo(() => (intentOn ? sourceCounts(model.nodes, neighbors) : null), [intentOn, model, neighbors]);
+  const srcCount = useMemo(() => sourceCounts(model.nodes, neighbors), [model, neighbors]);
   const viewRef = useRef({ sides, srcCount });
   viewRef.current = { sides, srcCount };
   // flag ui.embedding-views, the meaning map: every page pinned at its two components (pages without a vector in a
@@ -773,18 +764,9 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setCite]);
-  // flag edge-select: every edge lights up as a citation does, in every view; the kept ones (./edgeSelect) stay lit
-  const edgeOn = useFlag("edge-select");
-  const edgeOnRef = useRef(edgeOn);
-  edgeOnRef.current = edgeOn;
+  // every edge lights up as a citation does, in every view; the kept ones (./edgeSelect) stay lit
   const kept = useRef<SimLink[]>([]);
   useEffect(() => {
-    if (!edgeOn) {
-      // the flag went off: nothing stays kept that nobody can see or take out
-      kept.current = [];
-      useEdgeSelect.getState().clear();
-      return;
-    }
     // only the kept edges this view draws: a view without that link, or with its kind hidden, shows none of them
     const resolve = (edges: ReadonlyMap<string, unknown>) => {
       kept.current = edges.size ? (data.links as SimLink[]).filter((l) => edges.has(edgeKey(l)) && !ui.hiddenLinkKinds.has(l.kind)) : [];
@@ -793,14 +775,11 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     };
     resolve(useEdgeSelect.getState().edges);
     return useEdgeSelect.subscribe((s, prev) => s.edges !== prev.edges && resolve(s.edges));
-  }, [edgeOn, data, ui.hiddenLinkKinds]);
+  }, [data, ui.hiddenLinkKinds]);
   // a sparse graph with edges of two types or more writes every edge's word, not only the lit one's (./edgeWords)
-  const worded = useMemo(() => (edgeOn ? wordedEdges(data.links as SimLink[], ui.hiddenLinkKinds) : []), [edgeOn, data, ui.hiddenLinkKinds]);
+  const worded = useMemo(() => wordedEdges(data.links as SimLink[], ui.hiddenLinkKinds), [data, ui.hiddenLinkKinds]);
   const wordedRef = useRef(worded);
   wordedRef.current = worded;
-  useEffect(() => {
-    if (!rim && !edgeOn) setCite(null);
-  }, [rim, edgeOn, setCite]);
   // new data: the shown citation's papers are new objects, so it is dropped (a pinned one too)
   useEffect(() => setCite(null), [data, setCite]);
   useEffect(() => () => window.clearTimeout(cite.current.timer), []);
@@ -820,22 +799,21 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const l = lit();
     return !l.links.length || l.ends.has(id) ? 1 : 0.4;
   }, [lit]);
-  /** The links that can light up: the citations of Citations by meaning, or (flag edge-select) every drawn edge. */
-  const lightable = useCallback((l: SimLink) => canLight(l, live.current.ui.hiddenLinkKinds, edgeOnRef.current), []);
+  /** The links that can light up: every drawn edge of a kind that is shown. */
+  const lightable = useCallback((l: SimLink) => canLight(l, live.current.ui.hiddenLinkKinds), []);
   // the magnifier over a hovered clump, placed at the clump's centre in the canvas box
   const [lens, setLens] = useState<{ name: string; ids: readonly string[]; left: number; top: number } | null>(null);
   const rimHover = useCallback((ev: React.MouseEvent) => {
     const rl = rimRef.current?.labels;
     const g = fg.current;
     const box = wrap.current?.getBoundingClientRect();
-    if ((!rimRef.current && !edgeOnRef.current) || !g || !box) return setLens(null);
+    if (!g || !box) return setLens(null);
     const p = g.graphAt(ev.clientX, ev.clientY);
     // the edge under the pointer, with hysteresis and a short dwell; a dot under the pointer wins; a pinned one stays
     const ct = cite.current;
     if (p && !ct.pinned) {
-      const on = edgeOnRef.current;
       const hidden = live.current.ui.hiddenLinkKinds;
-      const next = rs.current.hover ? null : pickCite(dataRef.current.links as SimLink[], ct.link, p.x, p.y, g.zoom(), (l) => canLight(l, hidden, on));
+      const next = rs.current.hover ? null : pickCite(dataRef.current.links as SimLink[], ct.link, p.x, p.y, g.zoom(), (l) => canLight(l, hidden));
       if (next === ct.link) {
         window.clearTimeout(ct.timer);
         ct.pending = undefined;
@@ -954,7 +932,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   useEffect(() => {
     fg.current?.refresh();
   }, [thinkHot]);
-  // a favorite page wears a quiet ring (flag graph-intent)
+  // a favorite page wears a quiet ring
   useEffect(() => useFavorites.subscribe(() => fg.current?.refresh()), []);
 
   // the area hues (variant area-colours): GraphScreen ranks the areas onto them first, then this redraws
@@ -963,7 +941,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   useEffect(() => {
     rs.current.colors = readCanvasColors();
     recompute();
-  }, [recompute, theme, areaHues, visible, selection, byId, neighbors, ui.highlight, ui.lab, ui.typeLabels, ui.spotlight, ui.spotIds, ui.colorBy, ui.linkOpacity, radiusOpts, layered, imp, cited, previewIds, calmOn]);
+  }, [recompute, theme, areaHues, visible, selection, byId, neighbors, ui.highlight, ui.lab, ui.typeLabels, ui.spotlight, ui.spotIds, ui.colorBy, ui.linkOpacity, radiusOpts, layered, imp, cited, previewIds]);
 
   // another knowledge base picked in the header menu is a changed set of pages too
   const kbSig = model.kbs?.map((k) => k.id).join(",") ?? "";
@@ -1023,7 +1001,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const reach = rowReachOf(useCorners.getState());
     const under = (top: number) => (reach ? Math.max(top, reach + ROW_FIT_AIR) : top);
     const mapped = useEmbedView.getState().view === "map" && !!fg.current?.fitIn(pick ?? (() => true), left, ms, 72, under(96), MAP_FIT_BOTTOM, right);
-    // a shortest path (flag graph-algos) carries each page's full title over its dot: the top one keeps clear of the
+    // a shortest path carries each page's full title over its dot: the top one keeps clear of the
     // search line and the chip row under it
     const routed = !mapped && pathRef.current.links.length > 0 && !!fg.current?.fitIn(pick ?? (() => true), left, ms, 72, under(shellTopRef.current + SEARCH_LINE_H + CITE_FIT_AIR + 40), PATH_FIT_BOTTOM, right);
     // a view a "show" layer picked (a pressed source kind, "show only") has its chip row under the search line:
@@ -1147,13 +1125,13 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     if (!el) return;
     let queued = false;
     let last: { x: number; y: number } | null = null;
-    // flag edge-select: an edge right under the pointer wins over the pull of a nearby page, unless the pointer is on a dot
+    // an edge right under the pointer wins over the pull of a nearby page, unless the pointer is on a dot
     const target = (x: number, y: number, list: ScreenNode[] = screenNodes()) => {
       const g = fg.current;
-      if (edgeOnRef.current && g && !onDot(list, x, y, DOT_SLACK_PX)) {
+      if (g && !onDot(list, x, y, DOT_SLACK_PX)) {
         const p = g.graphAt(x, y);
         const hidden = live.current.ui.hiddenLinkKinds;
-        if (p && pickCite(dataRef.current.links as SimLink[], cite.current.link, p.x, p.y, g.zoom(), (l) => canLight(l, hidden, true))) return null;
+        if (p && pickCite(dataRef.current.links as SimLink[], cite.current.link, p.x, p.y, g.zoom(), (l) => canLight(l, hidden))) return null;
       }
       return pickMagnetic(list, x, y, pointed());
     };
@@ -1358,11 +1336,11 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   );
 
   const onNodeClick = useCallback((n: SimNode, ev: MouseEvent) => clickNode(n.id, ev), [clickNode]);
-  // flag edge-select: a click on an edge keeps it, Cmd- or Shift-click adds or removes it (./edgeSelect). True when
+  // a click on an edge keeps it, Cmd- or Shift-click adds or removes it (./edgeSelect). True when
   // the click was the edge's; with the magnet on, the pulled page takes it instead
   const clickEdge = useCallback(
     (l: SimLink, ev: MouseEvent): boolean => {
-      if (!edgeOnRef.current || !lightable(l) || (live.current.ui.magnet && pointed())) return false;
+      if (!lightable(l) || (live.current.ui.magnet && pointed())) return false;
       if (cite.current.pinned) setCite(null);
       applyEdgeClick(l, ev);
       return true;
@@ -1443,10 +1421,10 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         font: colors.font,
         ring: colors.ring,
         initials: initials.get(n.id),
-        state: isSel ? "selected" : hover === n.id ? "hover" : !live.current.replay && !tk && live.current.cited.has(n.id) ? "focus" : flag("graph-intent") && useFavorites.getState().slugs.has(n.id) ? "favorite" : null,
+        state: isSel ? "selected" : hover === n.id ? "hover" : !live.current.replay && !tk && live.current.cited.has(n.id) ? "focus" : useFavorites.getState().slugs.has(n.id) ? "favorite" : null,
         alpha,
-        // flag graph-corners: a dimmed node still hides the links under it
-        ground: flag("graph-corners") ? colors.background : undefined,
+        // a dimmed node still hides the links under it
+        ground: colors.background,
         glyph: r * scale >= SOURCE_GLYPH_PX || hover === n.id,
         scale,
       });
@@ -1573,8 +1551,8 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         ctx,
         // a quiet clump's papers carry no standing label (the clump is named); hover still names one. While a citation
         // is shown its two full titles are the only words on the canvas besides the clump names
-        // (flag edge-select: only the lit pages' labels give way to their full titles; the rest dim)
-        nodes: g.nodes().filter((n) => !isPile(n) && (!quietRef.current.has(n.id) || n.id === rs.current.hover || rs.current.selected.has(n.id)) && !(lit().links.length && (!edgeOnRef.current || lit().ends.has(n.id))) && !pathRef.current.ends.has(n.id)),
+        // (only the lit pages' labels give way to their full titles; the rest dim)
+        nodes: g.nodes().filter((n) => !isPile(n) && (!quietRef.current.has(n.id) || n.id === rs.current.hover || rs.current.selected.has(n.id)) && !(lit().links.length && lit().ends.has(n.id)) && !pathRef.current.ends.has(n.id)),
         fitIds: coreRef.current,
         width: el.clientWidth,
         height: el.clientHeight,
@@ -1605,12 +1583,12 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       const ringed = (n: SimNode) => rs.current.selected.has(n.id);
       const route = pathRef.current.links;
       if (!route.length && wordedRef.current.length) {
-        const lit = new Set(edgeOnRef.current ? shown : []);
+        const lit = new Set(shown);
         drawEdgeWords(ctx, lit.size ? wordedRef.current.filter((l) => !lit.has(l)) : wordedRef.current, zs, rs.current.colors, edgeWord);
       }
       // (no words on a path's links: the arrows say which way each reads, and the titles stay clear)
       if (route.length) drawEdges(ctx, route, zs, rs.current.colors, drawnR, () => "", directed, PATH_WIDTH, ringed);
-      if (shown.length && edgeOnRef.current) drawEdges(ctx, shown, zs, rs.current.colors, drawnR, edgeWord, directed, 1.5, ringed);
+      if (shown.length) drawEdges(ctx, shown, zs, rs.current.colors, drawnR, edgeWord, directed, 1.5, ringed);
       else if (cite.current.link) drawCite(ctx, cite.current.link, zs, rs.current.colors, drawnR);
       f.churn = f.churn * 0.9 + res.changes * (1000 / Math.max(16, dt)) * 0.1;
       rs.current.zr = res.zr;
@@ -1671,9 +1649,9 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const tk = live.current.think;
     if (tk && (tk.pop.has(a) || tk.pop.has(b)) && !tk.links.has(linkKey(a, b))) return withAlpha(colors.link, 0);
     const hot = lit().links;
-    const base = (rimRef.current && l.kind === "cites" ? RIM_EDGE : live.current.ui.linkOpacity * (calmOn ? calmEdge(k.current) : 1) * mapEdge) * (hot.length && !hot.includes(l) ? 0.25 : 1);
+    const base = (rimRef.current && l.kind === "cites" ? RIM_EDGE : live.current.ui.linkOpacity * calmEdge(k.current) * mapEdge) * (hot.length && !hot.includes(l) ? 0.25 : 1);
     return withAlpha(colors.link, fade * fadedLinkOpacity(a, b, focus, prevFocus, fadeT, base, l.kind));
-  }, [calmOn, lit]);
+  }, [lit]);
   // read per frame, so a link's weight follows the zoom (./edgeWeight)
   const linkWidth = useCallback((l: SimLink) => edgeWidth(l.kind, l.shared, k.current), []);
   const linkLabel = useCallback(
@@ -1735,12 +1713,12 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         onNodeClick={onNodeClick}
         onLinkClick={(ev, l) => {
           // a click on a dot is the dot's, even where a lit edge runs into it
-          const dot = edgeOnRef.current ? screenNodes().find((n) => onDot([n], ev.clientX, ev.clientY, DOT_SLACK_PX)) : undefined;
+          const dot = screenNodes().find((n) => onDot([n], ev.clientX, ev.clientY, DOT_SLACK_PX));
           if (dot) return clickNode(dot.id, ev);
           // the lit edge is the one the click means (force-graph's own pick can lag a frame behind the pointer), unless the
           // lit edge is about to change: then the edge under the pointer is
           const settled = cite.current.pending === undefined;
-          const e = (edgeOnRef.current && settled && cite.current.link) || l;
+          const e = (settled && cite.current.link) || l;
           if (e && clickEdge(e, ev)) return;
           if (rim && l?.kind === "cites") setCite(l, true);
           else onNearMiss(ev);

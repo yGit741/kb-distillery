@@ -7,7 +7,7 @@ import { centrality, cliques, communities, cutsAndBridges, kCore, top, within, t
 import type { GLink, GNode } from "../types";
 
 /**
- * The layer model (flag graph-intent): a view is an ordered stack of layers, each one a show, hide or style applied to
+ * The layer model: a view is an ordered stack of layers, each one a show, hide or style applied to
  * a subgraph. Pure types and helpers, no React. `evaluate` folds a stack onto the graph's existing knobs.
  */
 
@@ -30,13 +30,13 @@ export type NodeCond =
   | { t: "linkedFromType"; type: string }
   /** Pages on a path of at most `n` hops between two pages. */
   | { t: "paths"; a: string; b: string; n: number }
-  /** Pages on a shortest path between two pages, over every link (flag graph-algos); `all`: every shortest path. */
+  /** Pages on a shortest path between two pages, over every link; `all`: every shortest path. */
   | { t: "shortest"; a: string; b: string; all?: boolean }
-  /** Pages linked to both pages (flag graph-algos). */
+  /** Pages linked to both pages. */
   | { t: "common"; a: string; b: string }
   /** A connected component of the drawn pages: the one holding `of`, else the `rank`-th largest (1 = largest). */
   | { t: "component"; of?: string; rank?: number }
-  /** Pages in a maximal clique of at least `min` drawn pages (flag graph-algos). */
+  /** Pages in a maximal clique of at least `min` drawn pages. */
   | { t: "clique"; min: number }
   /** The k-core of the drawn pages: what stays when every page with fewer than `k` links is taken away, repeatedly. */
   | { t: "core"; k: number }
@@ -85,7 +85,7 @@ export interface Layer {
   target: "nodes" | "edges";
   subgraph: Subgraph;
   style?: LayerStyle;
-  /** Nodes layers (flag graph-algos): also the pages this many drawn links away from the ones kept ("and their
+  /** Nodes layers: also the pages this many drawn links away from the ones kept ("and their
    * neighbours"). */
   expand?: number;
   /** Plain words for the chip; `describe` fills it in when empty. */
@@ -269,10 +269,10 @@ export interface Evaluation {
   /** Conditions and clauses the graph cannot evaluate or draw yet, with the reason: never dropped silently. */
   skipped: string[];
   legend: LegendRow[];
-  /** Colour by community or component (flag graph-algos): each drawn page's group, for the canvas (the store sets it
+  /** Colour by community or component: each drawn page's group, for the canvas (the store sets it
    * when the stack is drawn or previewed, never while a chat or a count evaluates the stack). */
   groups?: { by: "community" | "component"; of: Map<string, number> };
-  /** The links of a shortest path the stack shows (flag graph-algos), in order from its first page; only links whose
+  /** The links of a shortest path the stack shows, in order from its first page; only links whose
    * two pages are kept. The canvas draws them bold and brings in a page on them the view hides. */
   pathLinks?: [string, string][];
 }
@@ -708,7 +708,7 @@ export function evaluate(vs: ViewStack, graph: EvalGraph): Evaluation {
       const s = layer.style ?? {};
       const scoped = (layer.subgraph.nodes ?? []).some((c) => c.t !== "all") || (layer.subgraph.edges ?? []).some((c) => c.t !== "all");
       if (layer.target === "nodes") {
-        // colour by community or component (flag graph-algos): the groups of the pages the screen draws before the
+        // colour by community or component: the groups of the pages the screen draws before the
         // stack's own filters (the same pages every structure measure reads), handed to the store with the answer
         if (s.color === "community") groups = { by: "community", of: remember(graph, "communities", () => communities(seenAdj())) };
         if (s.color === "component") {

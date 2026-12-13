@@ -6,7 +6,7 @@ import type { LineMode } from "./copy";
 export type ViewOp = "replace" | "stack" | "remove";
 
 /**
- * State of the graph shell (flag graph-shell) that other parts of the screen reach for. The search panel
+ * State of the graph shell that other parts of the screen reach for. The search panel
  * records what the user asked for; free-text shaping acts on it (./useShape) and keeps the shape on screen
  * with its one level of undo here. A pinned view picked in the search panel waits in `pendingView` until the corner controls open it.
  */
@@ -25,7 +25,7 @@ export interface AppliedShape {
 interface ShellState {
   /** The last free-text shaping request ("colour by area, size by links"); null once handled. */
   pendingShape: string | null;
-  /** How the last `>` sentence should combine with the current view (flag graph-intent); the layer engine reads it later. */
+  /** How the last `>` sentence should combine with the current view; the layer engine reads it later. */
   pendingOp: ViewOp | null;
   /** The last pinned view picked in the search panel; null once handled. */
   pendingView: PinnedView | null;

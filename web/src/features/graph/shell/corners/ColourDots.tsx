@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { useFlag } from "@/flags/useFlag";
 import { cn } from "@/lib/utils";
 import type { Dimension } from "../../colourDimensions";
 import type { KeyRow } from "../../legendModel";
@@ -53,7 +52,6 @@ export function ColourDots({ rows, title, by, dimensions, onPick, bar, hidden, t
   useEffect(() => {
     if (!open && box.current?.contains(document.activeElement) && document.activeElement !== opener.current) opener.current?.focus();
   }, [open]);
-  const counts = useFlag("legend-counts");
   // hover spotlight, like the page types: settle in, linger out, and let go when the card folds or unmounts
   const spotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wanted = useRef<string | null>(null);
@@ -222,7 +220,7 @@ export function ColourDots({ rows, title, by, dimensions, onPick, bar, hidden, t
               className={cn("max-w-0 overflow-hidden whitespace-nowrap text-[11.5px] text-muted-foreground opacity-0 transition-[max-width,opacity,margin]", open && "mr-2.5 min-w-[18px] max-w-[30px] text-right opacity-100")}
               style={{ transitionDuration: `${MS}ms`, transitionDelay: `${i * 14}ms` }}
             >
-              <span className={counts ? "tabular-nums" : undefined}>{r.count}</span>
+              <span className="tabular-nums">{r.count}</span>
             </small>
             <i
               aria-hidden

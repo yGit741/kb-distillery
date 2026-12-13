@@ -1,10 +1,9 @@
 import { create } from "zustand";
-import { flag } from "@/flags";
 import { useKb } from "@/lib/store";
 import type { SimLink } from "./types";
 
 /**
- * Flag edge-select: edges you can light up and keep, in every view. Hovering an edge lights it (./citeHover draws it),
+ * Edges you can light up and keep, in every view. Hovering an edge lights it (./citeHover draws it),
  * a click keeps it, Cmd- or Shift-click adds or removes it. A kept edge brings its two pages into the page selection
  * (`useKb().selection`), so every selection tool acts on them; taking it out takes back only the pages it brought.
  */
@@ -24,12 +23,9 @@ export const edgeKey = (l: Pick<SimLink, "source" | "target" | "kind">): string 
 /** Real links between pages; the data layer's pile connectors are not edges you select. */
 export const selectable = (l: Pick<SimLink, "kind">): boolean => l.kind !== "pile-page" && l.kind !== "pile-pile";
 
-/**
- * The edges that light up under the pointer: every drawn edge of a kind that is not hidden (flag edge-select), else
- * the citations only (Citations by meaning, where this began).
- */
-export function lightable(l: Pick<SimLink, "kind">, hidden: ReadonlySet<string>, on: boolean = flag("edge-select")): boolean {
-  return on ? selectable(l) && !hidden.has(l.kind) : l.kind === "cites";
+/** The edges that light up under the pointer: every drawn edge of a kind that is not hidden. */
+export function lightable(l: Pick<SimLink, "kind">, hidden: ReadonlySet<string>): boolean {
+  return selectable(l) && !hidden.has(l.kind);
 }
 
 const human = (s: string) => s.replace(/[_-]+/g, " ").trim();

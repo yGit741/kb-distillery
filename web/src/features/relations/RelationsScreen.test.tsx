@@ -1,4 +1,3 @@
-import { setTestFlagOverrides } from "@/flags";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -67,7 +66,6 @@ describe("range helpers", () => {
 describe("RelationsScreen", () => {
   // these screens are not about the calm default; the folded graph behind them opens on the old Map
   beforeEach(() => {
-    setTestFlagOverrides({ "calm-graph": false });
     useGraphUi.setState({ story: "map" });
   });
 

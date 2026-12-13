@@ -17,7 +17,6 @@ import re
 from pydantic import TypeAdapter, ValidationError
 
 from kb_distillery import llm
-from kb_distillery.config.flags import runtime
 from kb_distillery.graph import query as cypher
 from kb_distillery.graph.layers import Layer
 
@@ -59,7 +58,7 @@ that join them) only when it asks how the favourites connect. When the request a
 expresses (a reading status, a year, an author), answer the nearest condition that is still true to it, such as the page
 type, and say in the explanation what was left out."""
 
-# Flag graph-algos: the graph-theory conditions the browser computes on the drawn graph, and the words that call them.
+# The graph-theory conditions the browser computes on the drawn graph, and the words that call them.
 ALGO_GRAMMAR = """Graph-theory page conditions (computed on the pages drawn):
   shortest path between "<page>" and "<page>" | all shortest paths between "<page>" and "<page>"
   | common neighbours of "<page>" and "<page>" | largest component | component <n> | component of "<page>"
@@ -168,14 +167,13 @@ def _counts(m):
     return ", ".join(f"{k} ({n})" for k, n in m.items()) or "none"
 
 
-def build_prompt(text, vocab, op="replace", algos=None):
-    """The prompt for `text`. `algos` (default: flag graph-algos) adds the graph-theory conditions and words."""
-    algos = runtime.effective("graph-algos") if algos is None else algos
-    examples = EXAMPLES + ALGO_EXAMPLES if algos else EXAMPLES
+def build_prompt(text, vocab, op="replace"):
+    """The prompt for `text`, with the graph-theory conditions and words."""
+    examples = EXAMPLES + ALGO_EXAMPLES
     # an example may carry its explanation (what was left out); the rest explain nothing
     shots = "\n\n".join(f"Request: {q}\n" + json.dumps({"layers": ls, "explanation": ex[0] if ex else ""}) for q, ls, *ex in examples)
-    grammar = f"{GRAMMAR}\n{ALGO_GRAMMAR}" if algos else GRAMMAR
-    shapes = f"{SHAPES}\n{ALGO_SHAPES}" if algos else SHAPES
+    grammar = f"{GRAMMAR}\n{ALGO_GRAMMAR}"
+    shapes = f"{SHAPES}\n{ALGO_SHAPES}"
     titles = "; ".join(vocab.get("titles") or ()) or "none"
     intent = {"replace": "The layers replace the current view's show/hide layers.",
               "stack": "The layers are added on top of the current view.",

@@ -110,7 +110,7 @@ function buildCards(
 }
 
 /**
- * The view gallery (flag graph-intent): a window over the graph with every ready, pinned and recent view as a card of
+ * The view gallery: a window over the graph with every ready, pinned and recent view as a card of
  * a fixed size. Each card applies (replace), adds (stack) or pins. A view that needs one page ("Neighborhood of...")
  * takes the page in focus when exactly one is, and otherwise asks for a name on its own card.
  */

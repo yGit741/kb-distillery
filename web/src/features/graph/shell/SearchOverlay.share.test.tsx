@@ -2,7 +2,6 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createEmbeddedDataSource, type DataSource } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { App } from "@/app/providers";
 import { resetEmbed } from "@/app/embed";
 import { createAppRouter } from "@/app/router";
@@ -30,8 +29,7 @@ describe("Cmd+K on the shared site (graph-intent on)", () => {
     useShellStore.setState({ pendingLine: null, pendingView: null });
   });
 
-  it("searches pages and lists saved views; > searches instead with the copy; no Ask row, no model, no write", () =>
-    withFlag("graph-intent", true, async () => {
+  it("searches pages and lists saved views; > searches instead with the copy; no Ask row, no model, no write", async () => {
       const fetchSpy = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response("{}", { status: 404 }));
       vi.stubGlobal("fetch", fetchSpy);
       const layersFromText = vi.fn();
@@ -55,5 +53,5 @@ describe("Cmd+K on the shared site (graph-intent on)", () => {
       expect(layersFromText).not.toHaveBeenCalled();
       expect(fetchSpy.mock.calls.filter(([, i]) => i?.method)).toEqual([]);
       vi.unstubAllGlobals();
-    }));
+    });
 });

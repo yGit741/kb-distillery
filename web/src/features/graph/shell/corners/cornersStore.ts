@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { flag } from "@/flags";
 
 /** Everything the corner controls can have open. `menu` and `edit` belong to a list or a fan. */
 export type Layer = "pins" | "think" | "agent" | "legend" | "types" | "menu" | "edit";
@@ -23,9 +22,7 @@ interface CornersState {
 
   has: (l: Layer) => boolean;
   /** Pins close both fans; a fan closes the pins; the two fans may be open together. */
-  /** `remember: false` for a toggle the app makes itself (a view opening or folding the legend): only the user's own
-   *  minus or opener is saved */
-  toggle: (l: "pins" | "think" | "agent" | "legend" | "types", opts?: { remember?: boolean }) => void;
+  toggle: (l: "pins" | "think" | "agent" | "legend" | "types") => void;
   openMenu: (owner: MenuOwner, id?: string) => void;
   closeMenu: () => void;
   startEdit: (e: Edit) => void;
@@ -34,7 +31,7 @@ interface CornersState {
   setPile: (key: string | null) => void;
   setPileReach: (px: number) => void;
   setAbout: (key: string | null) => void;
-  /** flag graph-corners: open both legends, once per page load */
+  /** Open both legends, once per page load */
   openLegendsOnce: () => void;
   /** Close the topmost layer (Esc). Returns what it closed, or null when nothing was open. An unfolded pile folds first. */
   closeTop: () => Layer | "pile" | null;
@@ -55,36 +52,14 @@ function settle(order: Layer[], menu: Snap["menu"], edit: Snap["edit"]): Snap {
   return { order: o, menu: m, edit: e };
 }
 
-/**
- * The two legends start open; one the user folds with its minus stays folded until they open it again. Under flag
- * graph-corners a fold lasts until the page reloads: every visit opens on the legend.
- */
+/** The two legends start open, and every page load opens on them: a fold lasts until the page reloads. */
 const LEGENDS: Layer[] = ["legend", "types"];
-const FOLDED_KEY = "kb-graph-legends-folded";
-function foldedLegends(): Set<Layer> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]") as Layer[]);
-  } catch {
-    return new Set();
-  }
-}
-function rememberFolded(l: Layer, folded: boolean) {
-  try {
-    const s = foldedLegends();
-    if (folded) s.add(l);
-    else s.delete(l);
-    localStorage.setItem(FOLDED_KEY, JSON.stringify([...s]));
-  } catch {
-    /* no storage: the legends simply start open */
-  }
-}
-const openLegends = (): Layer[] => LEGENDS.filter((l) => !foldedLegends().has(l));
-/** once per page load (flag graph-corners): the legends open whatever an earlier visit folded */
+/** once per page load: the legends open whatever was folded before the graph screen mounted */
 let legendsReopened = false;
 const keepLegends = (order: Layer[]) => order.filter((l) => LEGENDS.includes(l));
 
 export const useCorners = create<CornersState>((set, get) => ({
-  order: openLegends(),
+  order: [...LEGENDS],
   menu: null,
   edit: null,
   activeView: null,
@@ -93,10 +68,9 @@ export const useCorners = create<CornersState>((set, get) => ({
   about: null,
 
   has: (l) => get().order.includes(l),
-  toggle: (l, opts) =>
+  toggle: (l) =>
     set((s) => {
       let base = s.order;
-      if (LEGENDS.includes(l) && opts?.remember !== false && !flag("graph-corners")) rememberFolded(l, base.includes(l));
       if (base.includes(l)) base = without(base, l);
       else {
         // pins close both fans, a fan closes the pins, the two fans may be open together
@@ -122,7 +96,6 @@ export const useCorners = create<CornersState>((set, get) => ({
   openLegendsOnce: () => {
     if (legendsReopened) return;
     legendsReopened = true;
-    // a fold remembered before graph-corners (or by another tab) does not carry into this page load
     set((s) => settle([...LEGENDS.filter((l) => !(l === "legend" && s.order.includes("think"))), ...without(s.order, ...LEGENDS)], s.menu, s.edit));
   },
   closeTop: () => {

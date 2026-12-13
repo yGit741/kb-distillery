@@ -22,7 +22,7 @@ export interface ShareBlob {
   meta?: ShareMeta;
   /** Home pipeline cards per source slug (kb_distillery.services.raw_card.bake_cards); public: the privacy column applied. */
   rawCards?: Record<string, RawCard>;
-  /** Flag graph-intent, read-only: the kit's ready views; the pinned views and favorite pages (private profile only). */
+  /** Read-only: the kit's ready views; the pinned views and favorite pages (private profile only). */
   views?: PinnedView[];
   readyViews?: ReadyView[];
   favorites?: string[];

@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider, createEmbeddedDataSource, type DataSource } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import type { ShareBlob } from "@/share/blob";
 import { sampleLinks, sampleNodes } from "../fixtures";
@@ -11,9 +10,7 @@ import { useLayers } from "../layers/store";
 import { resetGallery, useGallery } from "../views/galleryStore";
 import { useFavorites } from "../favorites/store";
 import { ACTION_ITEMS, setActionItems, visibleItems } from "../menu";
-import { exportPages } from "../export/runExport";
 import { GraphShell } from "./GraphShell";
-import { capabilities } from "./capabilities";
 import { resetCorners } from "./corners/cornersStore";
 import { useShellStore } from "./shellStore";
 import { DEFAULT_PREFS, useGraphUi } from "../store";
@@ -51,7 +48,7 @@ function setup() {
   return render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -78,27 +75,27 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the shared site, graph-intent on: what visitors can do", () => {
   it("drops the > segment from the placeholder", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       expect(box()).toHaveAttribute("placeholder", "Explore Your Knowledge");
       // the key caps offer only the commands: the view cannot be changed by writing here
       expect(screen.getByTestId("line-keys")).toHaveTextContent("/commands");
       expect(screen.getByTestId("line-keys")).not.toHaveTextContent("change the view");
-    });
+    })();
   });
 
   it("searches pages, in the browser, with no call to any server or model", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       const title = sampleNodes[0]!.title;
       await userEvent.type(box(), title.slice(0, 4));
       expect(await screen.findAllByRole("option")).not.toHaveLength(0);
       noDoorOpened();
-    });
+    })();
   });
 
   it("lists the saved and the ready views under /views and applies a saved one", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/views ");
       expect(await screen.findByRole("option", { name: /My orphans/ })).toBeInTheDocument();
@@ -106,11 +103,11 @@ describe("the shared site, graph-intent on: what visitors can do", () => {
       await userEvent.click(screen.getByRole("option", { name: /Hubs/ }));
       await waitFor(() => expect(useLayers.getState().stack.layers.length).toBeGreaterThan(0));
       noDoorOpened();
-    });
+    })();
   });
 
   it("opens the gallery with Apply and Add on every card, and no Pin", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       act(() => useGallery.getState().show());
       const hubs = await screen.findByRole("article", { name: "Hubs" });
@@ -121,32 +118,32 @@ describe("the shared site, graph-intent on: what visitors can do", () => {
       expect(within(dlg).getByRole("article", { name: "My orphans" })).toBeInTheDocument();
       await userEvent.click(within(hubs).getByRole("button", { name: /^Apply/ }));
       noDoorOpened();
-    });
+    })();
   });
 
   it("reads the favorite marks from the page, without a request", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await waitFor(() => expect(useFavorites.getState().slugs.has(sampleNodes[0]!.id)).toBe(true));
       expect(fetchSpy).not.toHaveBeenCalled();
-    });
+    })();
   });
 });
 
 describe("the shared site, graph-intent on: what visitors never get", () => {
   it("shows the copy and searches instead when the line starts with >", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "> colour by area");
       expect(await screen.findByText("Changing the view is not available here")).toBeInTheDocument();
       expect(screen.queryByText(/Change the view:/)).toBeNull();
       await userEvent.keyboard("{Enter}");
       noDoorOpened();
-    });
+    })();
   });
 
   it("has no Ask row and no Related-by-meaning group for typed text, and Enter calls no model", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "how does attention relate to memory");
       await waitFor(() => expect(screen.queryByText("Nothing matches.") ?? screen.queryAllByRole("option")[0]).toBeTruthy());
@@ -155,7 +152,7 @@ describe("the shared site, graph-intent on: what visitors never get", () => {
       expect(screen.queryByRole("option", { name: /Shape the graph/ })).toBeNull();
       await userEvent.keyboard("{Enter}");
       noDoorOpened();
-    });
+    })();
   });
 
   it("has no pin, no favorite toggle, no think and no chat in the action menus", () => {
@@ -172,32 +169,5 @@ describe("the shared site, graph-intent on: what visitors never get", () => {
     await useFavorites.getState().toggle("some-page");
     expect(useFavorites.getState().slugs.has("some-page")).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
-});
-
-describe("the shared site: exports and the flag off", () => {
-  it("copies an OKF bundle without any `## My notes`, using the capability the shell reads", async () => {
-    const write = vi.fn(async () => {});
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
-    const source = (slug: string) => `---\ntype: idea\n---\n\n# ${slug}\n\ntext\n\n## My notes\n\nprivate-of-${slug}\n`;
-    const ds = { ...createEmbeddedDataSource(blob), getPageSource: async (slug: string) => source(slug) } as DataSource;
-    await withFlag("graph-intent", true, async () => {
-      await exportPages(ds, ["a", "b"], { kbName: "Demo", isShare: !capabilities().exportNotes, say: vi.fn() });
-    });
-    const text = (write.mock.calls[0] as unknown as [string])[0];
-    expect(text).toContain("OKF bundle");
-    expect(text).not.toContain("My notes");
-    expect(text).not.toContain("private-of-");
-  });
-
-  it("with graph-intent off the line is the plain search it always was: no views read, no marks", async () => {
-    await withFlag("graph-intent", false, async () => {
-      setup();
-      expect(box().getAttribute("placeholder")).toMatch(/^Search /);
-      expect(box().getAttribute("placeholder")).not.toMatch(/everything/);
-      await userEvent.click(box());
-      expect(useFavorites.getState().loaded).toBe(false);
-      noDoorOpened();
-    });
   });
 });

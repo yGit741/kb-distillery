@@ -9,7 +9,6 @@ import { ShareFooter } from "@/share/ShareFooter";
 import { useTheme } from "@/theme/theme";
 import { CommandPalette } from "./CommandPalette";
 import { SearchOverlay } from "@/features/graph/shell/SearchOverlay";
-import { ShareChip } from "./ShareChip";
 import { ToursMenu } from "./ToursMenu";
 import { KbBadge } from "./KbBadge";
 import { inKnowledge, KNOWLEDGE_TABS, SPLIT_TOP, useDataSystemSplit } from "./knowledgeNav";
@@ -17,10 +16,8 @@ import { ReadOnlyBanner } from "./ReadOnlyBanner";
 import { useEmbed } from "./embed";
 import { useHeaderFolded } from "./headerFold";
 import { HEADER_SLOT_ID } from "./headerSlot";
-import { useDataSource } from "@/api";
 import { flag } from "@/flags";
 import { useFlag } from "@/flags/useFlag";
-import { IS_SHARE } from "@/share/env";
 
 // Quick capture ships with the think feature; the lazy import keeps it out of builds where the flag is off.
 const QuickCapture = lazy(() => import("@/features/think/QuickCapture"));
@@ -77,26 +74,15 @@ function KnowledgeTabs() {
 
 /** One top nav, ONE theme toggle, ONE command palette, one share chip. Screens render in <Outlet/>. */
 export function AppShell() {
-  const { theme, toggle, elsewhere } = useTheme();
+  const { theme, toggle } = useTheme();
   const embed = useEmbed();
   const agentMode = useFlag("agent-mode");
   useFlag("ui.ingest"); // re-render the nav when a runtime flag that adds a tab arrives
-  // flag views-panel: on the graph the dark mode switch lives in the pinned panel (Settings); other screens keep it here
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const onGraph = pathname === "/graph";
   // flag ui.data-system-split: the bar is Home, Knowledge (Graph, Pages, Think), Ingest, System
   const split = useDataSystemSplit();
-  // the panel only renders its switch with a server behind it (as Corners does): share and static builds keep the header one
-  const panelHasSwitch = useDataSource().kind === "http" && !IS_SHARE;
-  // flag graph-corners: on the graph the switch is the bottom-right corner disc instead, still one switch on screen
-  // every hook runs on every render (flags can arrive later from the server), then the switch's place is worked out
-  const viewsPanelOn = useFlag("views-panel");
-  const shellOn = useFlag("graph-shell");
-  // flag graph-corners: the bar drops the share chip (deploy status stays on the System screen)
-  const cornersOn = useFlag("graph-corners");
-  // flag graph-corners: the bar keeps its own switch, right of Tours (the graph has no theme corner)
-  const themeInPanel = !cornersOn && ((viewsPanelOn && shellOn && onGraph && panelHasSwitch) || (elsewhere && onGraph));
-  // flag header-fold: on the graph the bar folds away above the screen (the graph's chevron brings it back)
+  // the bar keeps the one theme switch, right of Tours, on every screen; it has no share chip (deploy status is on System)
+  // on the graph the bar folds away above the screen (the graph's chevron brings it back)
   const folded = useHeaderFolded();
   return (
     <div className="flex min-h-screen flex-col">
@@ -121,18 +107,15 @@ export function AppShell() {
           ))}
         </nav>
         <div id={HEADER_SLOT_ID} className="min-w-0 flex-1 px-2" />
-        {!cornersOn && <ShareChip />}
         <ToursMenu />
-        {!themeInPanel && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={toggle}
-            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          >
-            {theme === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}
-          </Button>
-        )}
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={toggle}
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        >
+          {theme === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}
+        </Button>
       </header>
       )}
       {!embed && <ReadOnlyBanner />}
