@@ -18,6 +18,9 @@ from kb_distillery.vault import links as page_links
 from kb_distillery.vault.schema import LAYER_OF
 
 ROOT = vault_root()
+# How many distinct `tags:` values still stand for a grouping a reader can see at a glance: the area palette's size
+# (web/src/features/graph/style.ts AREA_PALETTE), past which every further theme is drawn as "Other areas".
+MAX_TAG_THEMES = 12
 TITLE = re.compile(r"^#\s+(.+)$", re.MULTILINE)
 YEAR_PREFIX = re.compile(r"^(1[89]|20)\d{2}-")
 FM_SKIP = frozenset({"type", "layer", "maturity", "status", "title", "generated", "area", "year", "role", "affiliation", "lab", "email",
@@ -105,8 +108,8 @@ def _year(slug, fm):
     return None
 
 
-def _areas(fm):
-    area = fm.get("area")
+def _areas(fm, key="area"):
+    area = fm.get(key)
     if not area:
         return []
     if isinstance(area, str):
@@ -255,6 +258,17 @@ def build_graph_snapshot(layer=None, view=None, relations=None):
                 ),
             }
         )
+
+    if not areas:
+        # A bundle whose pages group themselves with `tags:` and never with `area:` (an imported OKF wiki): the tags
+        # are its themes, so the graph opens on them (it colours by theme) instead of on one undivided colour. Only
+        # a grouping the palette can tell apart counts; free-form keyword tags, of which such a wiki often has
+        # hundreds, would leave most pages in the grey "Other areas" and say less than the types they replace.
+        tagged = {node["slug"]: _areas(pages[node["slug"]][1], "tags") for node in nodes}
+        if 0 < len({a for t in tagged.values() for a in t}) <= MAX_TAG_THEMES:
+            for node in nodes:
+                node["areas"] = tagged[node["slug"]]
+                areas.update(node["areas"])
 
     for slug, (rel, fm, text) in pages.items():
         outbound = outbound_links(text, fm)
