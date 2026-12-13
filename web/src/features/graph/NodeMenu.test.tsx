@@ -2,6 +2,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { node } from "./fixtures";
 import { MENU_ITEMS, registerMenuItem, visibleItems } from "./menu";
+import { NEAR_TYPE } from "./near/model";
+import { useNear } from "./near/store";
 import { NodeMenu } from "./NodeMenu";
 import { TOOLS, registerTool } from "./tools";
 
@@ -45,11 +47,40 @@ describe("node menu", () => {
   });
 });
 
+describe("neighbour knowledge bases in the menu", () => {
+  const home = { kb: "me", k: 10, floor: 0.65, kbs: {}, pages: { radar: [{ kb: "you", slug: "radar-basics", title: "Radar basics", type: "concept", sim: 0.9 }] } };
+  const ids = (n: ReturnType<typeof node>) => visibleItems(n).map((i) => i.id);
+  afterEach(() => useNear.setState({ home: null, panel: false, listFor: null, seeds: [], expanded: [] }));
+
+  it("is not offered while this knowledge base has no near file", () => {
+    expect(ids(node("radar"))).not.toContain("near");
+  });
+
+  it("a page of mine lists its closest pages elsewhere; one with none says so", () => {
+    useNear.setState({ home });
+    expect(ids(node("radar"))).toContain("near");
+    const near = MENU_ITEMS.find((i) => i.id === "near")!;
+    expect(near.enabled!(node("radar"))).toBe(true);
+    expect(near.enabled!(node("alone"))).toBe(false);
+    near.run(node("radar"), {} as never);
+    expect(useNear.getState()).toMatchObject({ listFor: "radar", panel: true });
+  });
+
+  it("a neighbour page brings its own neighbours", () => {
+    useNear.setState({ home });
+    const foreign = node("you:radar-basics", { slug: "radar-basics", kb: "you", type: NEAR_TYPE, title: "Radar basics", properties: { "page type": "concept" } });
+    expect(ids(foreign)).toContain("near-expand");
+    expect(ids(foreign)).not.toContain("near");
+    MENU_ITEMS.find((i) => i.id === "near-expand")!.run(foreign, {} as never);
+    expect(useNear.getState().expanded).toEqual([{ kb: "you", slug: "radar-basics", title: "Radar basics", type: "concept" }]);
+  });
+});
+
 describe("extension points", () => {
   it("registerMenuItem adds or replaces an entry, optionally before another", () => {
     const before = MENU_ITEMS.length;
     registerMenuItem({ id: "genealogy", label: "Citation genealogy", when: (n) => n.type === "paper", run: () => {} }, "page");
-    expect(MENU_ITEMS.map((i) => i.id)).toEqual(["reader", "details", "add-concepts", "add-sources", "genealogy", "page"]);
+    expect(MENU_ITEMS.map((i) => i.id)).toEqual(["reader", "details", "add-concepts", "add-sources", "genealogy", "page", "near", "near-expand"]);
     expect(visibleItems(node("x", { type: "idea" })).map((i) => i.id)).not.toContain("genealogy");
     registerMenuItem({ id: "genealogy", label: "Again", run: () => {} });
     expect(MENU_ITEMS).toHaveLength(before + 1);

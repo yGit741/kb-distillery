@@ -126,6 +126,24 @@ export const STORIES: readonly Story[] = [
     types: ["paper"],
   },
   {
+    id: "across-kbs",
+    name: "Across knowledge bases: what is near what",
+    story: "As the owner of several knowledge bases, I want the pages of one joined to the closest pages of another, so that I see where two separate subjects touch without mixing them.",
+    // the links are `near-kb` relations: computed from each knowledge base's card vectors for this view, never stored in
+    // a page (they ride on the typed relations, so graph-relations must be on too). Pages with no such link stay out
+    // through the Connected filter, which the reader switches off to see them
+    edges: ["near-kb"],
+    featureFlag: "graph.all-kbs",
+    localOnly: true,
+    quick: { connected: 1 },
+    forces: { charge: -60, linkDistance: 60, pack: 0.05 },
+    lab: { degBasis: "nohub", strategy: "count", count: 16, scope: "screen", zoomGrowth: 1.5, hulls: false, questionLabels: "none", wrapT2: 100 },
+    colorBy: "area",
+    sizeBy: "in",
+    layoutMode: "free",
+    layers: ["concept", "source"],
+  },
+  {
     id: "map",
     name: "Map: what is in the vault",
     story: "As a reader who opens this vault for the first time, I want the territory at a glance: every theme on a ring, the ideas and questions inside each, and only the sources actually read, so that breadth shows without the noise of imports and stubs.",

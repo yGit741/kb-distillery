@@ -41,6 +41,7 @@ export function createEmbeddedDataSource(blob: ShareBlob | undefined = globalThi
     linkInboxFolder: absent,
     getOps: absent,
     getGraph: absent,
+    getNeighbours: absent,
     getGraphNodes: absent,
     getCitations: absent,
     getArtifacts: async () => null,

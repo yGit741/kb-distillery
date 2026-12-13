@@ -1,4 +1,4 @@
-import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQueryClient } from "@tanstack/react-query";
 import { EmbeddingLayer } from "./embedding/EmbeddingLayer";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -39,6 +39,9 @@ import { Legend } from "./Legend";
 import { predicateFn } from "./publicPredicate";
 import { ViewsBar } from "./views/ViewsBar";
 import { NodeMenu } from "./NodeMenu";
+import { NearPanel } from "./near/NearPanel";
+import { NEAR_TYPE, foreignId, nearScene, nearTarget, type NearFile, type NearRef } from "./near/model";
+import { nearActive, useNear } from "./near/store";
 import { OutsideGroup } from "./OutsideGroup";
 import { RimList } from "./RimList";
 import { applyQuick } from "./quickFilters";
@@ -184,11 +187,53 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
     registerTypeMarks(s.types.filter((t) => present.has(t.id)));
     return s;
   }, [etag]); // eslint-disable-line react-hooks/exhaustive-deps
+  // flag graph.all-kbs, neighbour knowledge bases (./near): pages elsewhere that are close in meaning join the canvas of
+  // the knowledge base on it: the server's own, or the one other knowledge base being viewed (`?kbs=<id>`). Off while
+  // several knowledge bases already share the canvas (their near-kb relations and the Across view cover that).
+  const nearFlag = useFlag("graph.all-kbs") && ds.kind !== "embedded";
+  const nearKb = nearFlag ? nearTarget(kbs, noneShown) : null;
+  const nearQ = useApiQuery(["near", nearKb || "home"], (d) => d.getNeighbours(nearKb ? { kb: nearKb } : undefined), { enabled: nearKb !== null, staleTime: 300_000, retry: false });
+  const nearHome = nearKb !== null && nearQ.data && (!nearKb || nearQ.data.kb === nearKb) && Object.keys(nearQ.data.pages).length ? (nearQ.data as NearFile) : null;
+  // while another knowledge base is viewed, the server's own is one of its neighbours: its pages open as this app's
+  const kbListQ = useApiQuery(["kb-list"], (d) => d.listKbs(), { enabled: !!nearKb && !!nearHome, staleTime: 30_000, retry: false });
+  const appKb = nearKb ? (kbListQ.data?.kbs.find((k) => k.active)?.id ?? "") : "";
+  useEffect(() => {
+    useNear.getState().setHome(nearHome);
+  }, [nearHome]);
+  useEffect(() => () => useNear.getState().setHome(null), []);
+  const nearGlobal = useNear((st) => st.global);
+  const nearThreshold = useNear((st) => st.threshold);
+  const nearSeeds = useNear((st) => st.seeds);
+  const nearExpanded = useNear((st) => st.expanded);
+  const nearOn = nearActive({ home: nearHome, global: nearGlobal, seeds: nearSeeds, expanded: nearExpanded });
+  const nearKbIds = useMemo(() => [...new Set(nearExpanded.map((e) => e.kb))].sort(), [nearExpanded]);
+  const nearFiles = useQueries({
+    queries: nearKbIds.map((kb) => ({ queryKey: ["near", kb], queryFn: () => ds.getNeighbours({ kb }), staleTime: 300_000, retry: false, enabled: nearOn })),
+  });
+  const nearLoading = nearFiles.some((f) => f.isLoading);
+  const nearStamp = nearFiles.map((f) => f.dataUpdatedAt).join(",");
+  const homeName = snap?.kbs?.find((k) => (nearKb ? k.id === nearKb : k.active))?.name ?? "This knowledge base";
+  const near = useMemo(() => {
+    const base = drawn ?? model;
+    if (!nearOn || !nearHome || !base) return null;
+    const files = new Map<string, NearFile>();
+    nearKbIds.forEach((kb, i) => {
+      const f = nearFiles[i]?.data;
+      if (f) files.set(kb, f as NearFile);
+    });
+    return nearScene(base, nearHome, files, { threshold: nearThreshold, global: nearGlobal, seeds: nearSeeds, expanded: nearExpanded }, homeName);
+  }, [nearOn, nearHome, drawn, model, nearThreshold, nearGlobal, nearSeeds, nearExpanded, nearStamp, homeName]); // eslint-disable-line react-hooks/exhaustive-deps
+  const nearSchema = useMemo(() => ({ ...schema, types: [...schema.types.filter((t) => t.id !== NEAR_TYPE), { id: NEAR_TYPE, label: "Other knowledge bases", layer: "concept" as const }] }), [schema]);
+  const nearExpandedIds = useMemo(() => new Set(nearExpanded.map((e) => foreignId(e.kb, e.slug))), [nearExpanded]);
+  const nearProp = useMemo(() => (near ? { foreign: near.foreign, expanded: nearExpandedIds } : undefined), [near, nearExpandedIds]);
   // a node of another knowledge base opens its page read-only (`?kb=`); ids may be `<kb>:<slug>`
   const kbHost = useMemo<GraphHost>(() => {
     if (!model) return host;
     const own = new Set((snap?.kbs ?? []).filter((k) => k.active).map((k) => k.id));
-    const nodes = new Map(model.nodes.map((n) => [n.id, n]));
+    // a viewed knowledge base stays read-only (`?kb=`) with its neighbours on; the server's own never is
+    if (nearKb && appKb) own.add(appKb);
+    else if (!nearKb && near && nearHome) own.add(nearHome.kb);
+    const nodes = new Map((near?.model ?? model).nodes.map((n) => [n.id, n]));
     const ref = (id: string): [string, string | undefined] => {
       const n = nodes.get(id);
       return n ? [n.slug ?? n.id, n.kb && !own.has(n.kb) ? n.kb : undefined] : [id, undefined];
@@ -206,7 +251,7 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
       },
       foreignKb: (id) => ref(id)[1],
     };
-  }, [host, model, snap?.kbs]);
+  }, [host, model, snap?.kbs, near, nearHome, nearKb, appKb]);
   // picking knowledge bases shows each one's default types, even over a type filter saved for the server's own
   const kbsKey = kbs.join(",");
   useEffect(() => {
@@ -277,8 +322,9 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
   return (
     <FullBleed>
       <Loaded
-        model={scene?.model ?? drawn ?? model}
-        schema={scene?.schema ?? schema}
+        model={scene?.model ?? near?.model ?? drawn ?? model}
+        schema={scene?.schema ?? (near ? nearSchema : schema)}
+        near={scene ? undefined : nearProp}
         art={ix ? { ix, scene, code, go: goArtifacts, pages: model } : undefined}
         host={kbHost}
         search={search}
@@ -287,6 +333,16 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
         onRefresh={() => void qc.invalidateQueries({ queryKey: ["graph"] })}
         dsKind={ds.kind}
       />
+      {nearHome && !scene && (
+        <NearPanel
+          home={nearHome}
+          scene={near}
+          byId={new Map(model.nodes.map((n) => [n.id, n] as const))}
+          pageHref={(slug, kb) => (kb === appKb ? host.pageHref(slug) : host.pageHref(slug, kb))}
+          loading={nearLoading}
+          className="absolute left-3 top-24 z-20"
+        />
+      )}
       {ds.kind !== "embedded" && <EditPreviewHost preview={search.preview} />}
     </FullBleed>
   );
@@ -336,8 +392,11 @@ function Loaded({
   onRefresh,
   dsKind,
   art,
+  near,
 }: {
   model: ReturnType<typeof toModel>;
+  /** neighbour knowledge bases on the canvas (./near): their pages by node id, and the ones already opened up */
+  near?: { foreign: ReadonlyMap<string, NearRef>; expanded: ReadonlySet<string> };
   /** the artifact layer, when the knowledge base has one; `scene` is set while a view of it is drawn */
   art?: { ix: ArtifactIndex; scene: ArtifactScene | null; code: string | null; go: (code: string | null, at?: string | null) => void; pages: ReturnType<typeof toModel> };
   schema: ReturnType<typeof parseSchema>;
@@ -429,7 +488,7 @@ function Loaded({
   const relations = useMemo(() => (model.relations ? relationIndex(model.relations) : undefined), [model]);
   const relationCounts = useMemo(() => (model.relations ?? []).reduce((m, r) => m.set(r.kind, (m.get(r.kind) ?? 0) + 1), new Map<string, number>()), [model]);
   const relationKinds = useMemo(() => new Set(relationCounts.keys()), [relationCounts]);
-  const shownTypes = useMemo(() => {
+  const ownTypes = useMemo(() => {
     if (scene) return scene.types;
     if (ui.shownTypes !== undefined) return ui.shownTypes;
     // a view that names layers (Map) draws those layers of this kb's own schema, whatever its kit
@@ -437,6 +496,8 @@ function Loaded({
     if (fromStory) return fromStory;
     return defaultTypes(schema, model.nodes);
   }, [ui.shownTypes, ui.story, schema, model, scene]);
+  // neighbour pages always show while they are on the canvas, whatever the type filter
+  const shownTypes = useMemo(() => (near && ownTypes && !ownTypes.has(NEAR_TYPE) ? new Set([...ownTypes, NEAR_TYPE]) : ownTypes), [ownTypes, near]);
   // flag knowledge-health (with graph-intent): concepts alone, coloured by source support, is the Health view
   const intentFlag = useFlag("graph-intent");
   // a `>` view that restricts the pages owns the screen: its chips under the line say what is drawn, so the view
@@ -857,7 +918,7 @@ function Loaded({
           setBgMenu({ x, y });
         }}
         onClickNode={fullChat ? (id) => (isArtifact(id) ? undefined : openReader(id)) : undefined}
-        onOpenReader={(id) => (isArtifact(id) ? openArtifact(id) : fullChat ? useChatFull.getState().mentionPage(id, byId.get(id)?.title || id) : openReader(id))}
+        onOpenReader={(id) => (near?.foreign.has(id) && !near.expanded.has(id) ? useNear.getState().expand(near.foreign.get(id)!) : isArtifact(id) ? openArtifact(id) : fullChat ? useChatFull.getState().mentionPage(id, byId.get(id)?.title || id) : openReader(id))}
         onOpenPile={(format) => useLayer.getState().openDrawer({ kind: "format", format })}
       />
       </div>

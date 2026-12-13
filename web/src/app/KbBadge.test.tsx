@@ -7,6 +7,7 @@ import { createAppRouter } from "@/app/router";
 import type { DataSource } from "@/api";
 import type { KbInfo, KbList } from "@/api/types";
 import { sampleSnapshot } from "@/features/graph/fixtures";
+import { useGraphUi } from "@/features/graph/store";
 import { withFlag } from "@/flags/testing";
 import { mockDataSource } from "@/test/datasource";
 
@@ -133,6 +134,50 @@ describe("header knowledge base menu (kb-view)", () => {
       expect(await screen.findByRole("link", { name: "Knowledge base" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Knowledge bases" })).toBeNull();
     }));
+});
+
+describe("header knowledge base menu: Show all (graph.all-kbs)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useHeaderFold.setState({ folded: false });
+  });
+
+  it("flag off: the menu has no Show all", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("graph.all-kbs", false, async () => {
+        open("/graph");
+        await userEvent.click(await screen.findByRole("button", { name: "Knowledge bases" }));
+        await screen.findByRole("checkbox", { name: /Beta/ });
+        expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+      }),
+    ));
+
+  it("flag on without typed relations: no Show all, the view would have nothing to draw", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("graph-relations", false, () =>
+        withFlag("graph.all-kbs", true, async () => {
+          open("/graph");
+          await userEvent.click(await screen.findByRole("button", { name: "Knowledge bases" }));
+          await screen.findByRole("checkbox", { name: /Beta/ });
+          expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+        }),
+      ),
+    ));
+
+  it("flag on: Show all puts every knowledge base that opens on the graph, in the view that joins them", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("graph-relations", true, () =>
+      withFlag("graph.all-kbs", true, async () => {
+        const broken = { ...row("gamma", "Gamma"), error: "kb.toml is not readable" };
+        const { router, graphs } = open("/graph", { listKbs: async () => list([broken]) });
+        await userEvent.click(await screen.findByRole("button", { name: "Knowledge bases" }));
+        await userEvent.click(await screen.findByRole("button", { name: "Show all" }));
+        await waitFor(() => expect(router.state.location.search).toMatchObject({ kbs: "alpha,beta", view: "across-kbs" }));
+        await waitFor(() => expect(graphs.some((k) => k?.join(",") === "alpha,beta")).toBe(true));
+        await waitFor(() => expect(useGraphUi.getState().story).toBe("across-kbs"));       // the graph applied the URL's view
+      }),
+      ),
+    ));
 });
 
 describe("header title without an import adapter", () => {

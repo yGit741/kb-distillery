@@ -33,3 +33,28 @@ describe("withStoryEdges", () => {
     ]);
   });
 });
+
+describe("the view Across knowledge bases (flag graph.all-kbs)", () => {
+  const node = (id: string) => ({ id, inDegree: 0, outDegree: 0 }) as unknown as GNode;
+  const model = {
+    nodes: [node("thesis:double-descent"), node("productivity:learning-curves"), node("thesis:alone")],
+    links: [{ source: "thesis:double-descent", target: "thesis:alone", kind: "wiki" as const }],
+    relations: [
+      { source: "thesis:double-descent", target: "productivity:learning-curves", kind: "near-kb", origin: "computed", note: "cosine 0.98", weight: 0.98 },
+      { source: "thesis:double-descent", target: "thesis:alone", kind: "similar-to", origin: "computed", note: "", weight: 0.8 },
+    ],
+  };
+
+  it("draws only the links between knowledge bases, and counts degrees by them", async () => {
+    const { withFlag } = await import("@/flags/testing");
+    const { storyOffered } = await import("./lab/views");
+    const story = storyById("across-kbs")!;
+    expect(withFlag("graph.all-kbs", true, () => storyOffered(story))).toBe(true);
+    expect(withFlag("graph.all-kbs", false, () => storyOffered(story))).toBe(false);
+    const drawn = withStoryEdges(model as never, story) as unknown as { links: { source: string; target: string; kind: string; rel?: string }[]; nodes: GNode[] };
+    expect(drawn.links).toEqual([{ source: "thesis:double-descent", target: "productivity:learning-curves", kind: "related", rel: "near-kb" }]);
+    expect(drawn.nodes.find((n) => n.id === "thesis:alone")).toMatchObject({ inDegree: 0, outDegree: 0 });
+    expect(liveEdgeStory("across-kbs", new Set(["idea"]), storyById)).toBe("across-kbs");
+  });
+});
+

@@ -6,6 +6,7 @@ import { readEvents } from "./sse";
 import { applyEvent, clearAsk, dropLastTurn, emptyChat, historyOf, type Chat } from "./thread";
 import { loadSessions, saveSessions, upsertSession, type SessionEntry } from "./sessions";
 import { skillsRequest } from "./skillsSelection";
+import { neighboursRequest } from "./neighbours";
 import { readJson, writeJson } from "./storage";
 import { useServerSessions } from "./useServerSessions";
 
@@ -105,6 +106,7 @@ export function useChatSession() {
             scope: opts.scope || undefined,
             session: base.session,
             ...skillsRequest(base.id),
+            ...neighboursRequest(opts.scope),
             ...(opts.kbs?.length ? { kbs: opts.kbs } : {}),
             ...(opts.attachmentSession ? { attachment_session: opts.attachmentSession } : {}),
             ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
