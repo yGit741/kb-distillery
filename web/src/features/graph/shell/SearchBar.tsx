@@ -13,14 +13,12 @@ interface Props {
   /** The id of the highlighted option (aria-activedescendant). */
   activeId?: string;
   inputRef: RefObject<HTMLInputElement | null>;
-  /** The input's placeholder (copy.ts when graph-intent is on). */
+  /** The input's placeholder (copy.ts). */
   placeholder: string;
   /** A quiet one-line notice shown in place of the placeholder for a moment. */
   notice?: string;
   /** Key caps shown at the right end while the line has the focus and is empty; they fade out on typing. */
   keys?: readonly { key: string; label: string }[];
-  /** The side where the Concepts / Sources switch meets the line: those corners lose their rounding. */
-  square?: "left" | null;
 }
 
 /**
@@ -28,7 +26,7 @@ interface Props {
  * app bar's badge, or "/knowledge" here). It is the combobox; the panel under it (SearchPanel) is its listbox.
  * At rest it only invites; on focus the `keys` appear at its right end and fade once something is typed.
  */
-export function SearchBar({ value, onChange, open, onOpen, onKeyDown, activeId, inputRef, placeholder, notice, square, keys }: Props) {
+export function SearchBar({ value, onChange, open, onOpen, onKeyDown, activeId, inputRef, placeholder, notice, keys }: Props) {
   const [focused, setFocused] = useState(false);
   const showKeys = focused && !value && !notice;
   return (
@@ -38,7 +36,6 @@ export function SearchBar({ value, onChange, open, onOpen, onKeyDown, activeId, 
         "@container flex h-11 items-center gap-2.5 rounded-[14px] border bg-card px-3.5 text-sm shadow-[var(--shadow)]",
         "transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none",
         "focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25",
-        square === "left" && "rounded-l-none",
       )}
     >
       <input

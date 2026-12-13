@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider, type DataSource } from "@/api";
+import { withFlag } from "@/flags/testing";
 import { mockDataSource } from "@/test/datasource";
 import { sampleNodes } from "../fixtures";
 import { useGraphUi } from "../store";
@@ -13,7 +14,7 @@ const SHOWN = new Set(sampleNodes.map((n) => n.type));
 const byId = new Map(sampleNodes.map((n) => [n.id, n] as const));
 
 function setup(over: Partial<DataSource> = {}) {
-  const fns = { onFocus: vi.fn(), onRead: vi.fn(), onShowExact: vi.fn(), onShowMentions: vi.fn(), onFit: vi.fn(), onZoom: vi.fn(), onReheat: vi.fn(), onRefresh: vi.fn() };
+  const fns = { onFocus: vi.fn(), onRead: vi.fn(), onShowExact: vi.fn(), onFit: vi.fn(), onZoom: vi.fn(), onReheat: vi.fn(), onRefresh: vi.fn() };
   const ds = mockDataSource({
     search: async () => ({ hits: [], total: 0 }),
     listRecent: async () => ({ recent: [] }),
@@ -94,17 +95,11 @@ describe("opening", () => {
     item.remove();
   });
 
-  it("shows no icons or shortcut hint in the search line, with graph-intent on or off", async () => {
-    const { withFlag } = await import("@/flags/testing");
-    for (const on of [true, false]) {
-      await withFlag("graph-intent", on, async () => {
-        const { unmount } = setup({ getKb: async () => ({ name: "Thesis Knowledge Base", id: "thesis" }) as never });
-        await screen.findByRole("combobox");
-        expect(screen.queryByRole("button", { name: /knowledge base:/i })).not.toBeInTheDocument();
-        expect(screen.queryByText("⌘K")).not.toBeInTheDocument();
-        unmount();
-      });
-    }
+  it("shows no icons or shortcut hint in the search line", async () => {
+    setup({ getKb: async () => ({ name: "Thesis Knowledge Base", id: "thesis" }) as never });
+    await screen.findByRole("combobox");
+    expect(screen.queryByRole("button", { name: /knowledge base:/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("⌘K")).not.toBeInTheDocument();
   });
 });
 
@@ -144,36 +139,11 @@ describe("at rest", () => {
 });
 
 describe("page results", () => {
-  it("lists live results while typing; Enter focuses the page, Shift+Enter reads it", async () => {
-    const { withFlag } = await import("@/flags/testing");
-    await withFlag("graph-intent", false, async () => {
-      const { onFocus, onRead } = setup();
-      await userEvent.type(box(), "margin");
-      expect(await screen.findByRole("option", { name: /idea margin/i })).toBeInTheDocument();
-      await userEvent.keyboard("{Enter}");
-      expect(onFocus).toHaveBeenCalledWith("idea-margin");
-      await userEvent.type(box(), "margin");
-      await screen.findByRole("option", { name: /idea margin/i });
-      await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
-      expect(onRead).toHaveBeenCalledWith("idea-margin");
-    });
-  });
 
   it("lists full-text hits with their snippet", async () => {
     setup({ search: async () => ({ hits: [{ id: "q-why-big-nets-work", title: "x", type: "question", score: 1, snippet: "mentions margin" }], total: 1 }) });
     await userEvent.type(box(), "margin");
     expect(await screen.findByText("mentions margin")).toBeInTheDocument();
-  });
-
-  it("offers pages mentioning the text", async () => {
-    const { withFlag } = await import("@/flags/testing");
-    await withFlag("graph-intent", false, async () => {
-      const { ds, onShowMentions } = setup();
-      await userEvent.type(box(), "margin");
-      await userEvent.click(await screen.findByRole("option", { name: /show pages mentioning/i }));
-      expect(onShowMentions).toHaveBeenCalledWith("margin");
-      await waitFor(() => expect(ds.addRecent).toHaveBeenCalledWith("Pages mentioning margin", { mention: "margin" }));
-    });
   });
 });
 
@@ -208,7 +178,6 @@ describe("commands", () => {
   });
 
   it("lists the knowledge bases when kb-view is on", async () => {
-    const { withFlag } = await import("@/flags/testing");
     const setParams = vi.fn();
     await withFlag("kb-view", true, async () => {
       const ds = mockDataSource({
@@ -220,7 +189,7 @@ describe("commands", () => {
       render(
         <DataSourceProvider source={ds}>
           <QueryClientProvider client={new QueryClient()}>
-            <GraphShell nodes={sampleNodes} byId={byId} colorBy="type" shownTypes={SHOWN} onShowExact={vi.fn()} onFocus={vi.fn()} onRead={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} setParams={setParams} />
+            <GraphShell nodes={sampleNodes} byId={byId} colorBy="type" shownTypes={SHOWN} onShowExact={vi.fn()} onFocus={vi.fn()} onRead={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} setParams={setParams} />
           </QueryClientProvider>
         </DataSourceProvider>,
       );
@@ -232,21 +201,6 @@ describe("commands", () => {
 });
 
 describe("free text", () => {
-  it("'Ask the agent' hands the text to the chat dock (spark-chat off; on, the left panel takes it: SparkPanel.test.tsx)", async () => {
-    const { withFlag } = await import("@/flags/testing");
-    await withFlag("spark-chat", false, () =>
-      // graph-intent turns this row into "Ask about" with context: GraphShell.meaning.test.tsx
-      withFlag("graph-intent", false, async () => {
-        const { ds } = setup();
-        await userEvent.type(box(), "why do big nets work");
-        const row = await screen.findByRole("option", { name: /ask the agent: why do big nets work/i });
-        await userEvent.click(row);
-        expect(useChatDock.getState().open).toBe(true);
-        expect(useChatDock.getState().question).toBe("why do big nets work");
-        expect(ds.addRecent).not.toHaveBeenCalled();
-      }),
-    );
-  });
 
   it("a command ('/') never offers the ask row", async () => {
     setup();

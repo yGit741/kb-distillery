@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { flag } from "@/flags";
-import { useFlag } from "@/flags/useFlag";
 import { registerTour, runTour, seenTour, unregisterTour } from "@/features/tour/tours";
 import type { TourStep } from "@/features/tour/tours";
 import { capabilities } from "../capabilities";
@@ -115,15 +114,13 @@ const named = () => {
 };
 
 /**
- * Called by the corner controls, so it exists only while flag graph-shell is on and the graph screen is open:
+ * Called by the corner controls, so it exists only while the graph screen is open:
  * registers the tour for the Tours menu and `?tour=graph-shell`, and offers it once per browser. It does not
  * start in an embed, over another tour, or when a link names a tour of its own. `controls` names which controls
  * are drawn (it changes when the local server answers or the page types arrive), so the steps follow them.
  */
 export function useShellTour(controls: string): void {
-  const on = useFlag("graph-shell");
   useEffect(() => {
-    if (!on) return;
     registerShellTour();
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (shellTourAuto.enabled && !seenTour(SHELL_TOUR) && !embedded() && !named()) {
@@ -139,5 +136,5 @@ export function useShellTour(controls: string): void {
       clearTimeout(timer);
       unregisterTour(SHELL_TOUR);
     };
-  }, [on, controls]);
+  }, [controls]);
 }

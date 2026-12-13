@@ -1,5 +1,5 @@
 /**
- * Graph-theory measures for `>` lines (flag graph-algos): pure functions over an undirected adjacency, deterministic
+ * Graph-theory measures for `>` lines: pure functions over an undirected adjacency, deterministic
  * (pages are visited in id order), no React. Each runs on the pages the screen draws, so its answer is about what is
  * seen. Sizes here are a few thousand pages and links: every function is linear or close to it, except the clique
  * search, which stops after a fixed number of steps and says so.

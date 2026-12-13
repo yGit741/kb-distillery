@@ -14,9 +14,9 @@ export interface PanelRow {
   /** A quiet word at the right. */
   hint?: string;
   lead?: ReactNode;
-  /** The page is a favorite (flag graph-intent): one small line mark after the title. */
+  /** The page is a favorite: one small line mark after the title. */
   fav?: boolean;
-  /** A small mark: the row was also found another way (flag graph-intent). */
+  /** A small mark: the row was also found another way. */
   mark?: { text: string; title: string };
   /** What the row's action menu acts on; absent: the row has no menu. */
   actions?: RowTarget;
@@ -31,7 +31,7 @@ export type PanelStatus =
   | { kind: "shape"; text: string; skipped: readonly string[] }
   | { kind: "error"; text: string };
 
-/** One of the switcher's views (flag calm-graph). */
+/** One of the switcher's views. */
 export interface ViewChoice {
   id: string;
   name: string;
@@ -50,9 +50,9 @@ interface Props {
   /** Shown when there are no rows. */
   empty: string;
   status?: PanelStatus | null;
-  /** Flag graph-intent: a quiet one-line hint at the top, shown the first time a mode is used. */
+  /** A quiet one-line hint at the top, shown the first time a mode is used. */
   hint?: string;
-  /** Flag graph-intent: opens the action menu of row `i` (the trailing control, or the right arrow key). */
+  /** Opens the action menu of row `i` (the trailing control, or the right arrow key). */
   onMenu?: (i: number, at: HTMLElement) => void;
 }
 

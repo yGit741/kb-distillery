@@ -3,7 +3,7 @@ import type { SimLink } from "./types";
 
 const path = [["gk", "od"], ["od", "nc"]] as const;
 
-describe("a shortest path on the canvas (flag graph-algos)", () => {
+describe("a shortest path on the canvas", () => {
   it("the ghosts are the path's pages the view does not draw, in path order", () => {
     expect(pathGhosts(path, new Set(["gk", "nc"]))).toEqual(["od"]);
     expect(pathGhosts(path, new Set(["gk", "od", "nc"]))).toEqual([]);

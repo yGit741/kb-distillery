@@ -1,4 +1,3 @@
-import { withFlag } from "@/flags/testing";
 import { node } from "../fixtures";
 import { parse, print } from "./grammar";
 import { isParseError } from "./grammar";
@@ -55,8 +54,7 @@ describe("graph algorithms", () => {
 });
 
 describe("flag graph-algos: graph-theory words in a > line", () => {
-  it("on: shortest paths, common neighbours, components, expand and deg", () =>
-    withFlag("graph-algos", true, async () => {
+  it("on: shortest paths, common neighbours, components, expand and deg", async () => {
       expect(fromSentence("shortest path from A to D").lines).toEqual(['show nodes shortest path between "A" and "D"']);
       expect(fromSentence("all shortest paths between A and C").lines).toEqual(['show nodes all shortest paths between "A" and "C"']);
       expect(fromSentence("common neighbours of B and E").lines).toEqual(['show nodes common neighbours of "B" and "E"']);
@@ -65,10 +63,9 @@ describe("flag graph-algos: graph-theory words in a > line", () => {
       expect(fromSentence("show only deg>4 and their neighbors").lines).toEqual(["show nodes degree > 4 expand 1"]);
       expect(fromSentence("deg >= 2").lines).toEqual(["show nodes degree >= 2"]);
       expect(fromSentence("hubs +2 hops").lines).toEqual(["show nodes degree >= 8 expand 2"]);
-    }));
+    });
 
-  it("on: the words draw the right pages", () =>
-    withFlag("graph-algos", true, async () => {
+  it("on: the words draw the right pages", async () => {
       const read = (t: string) => fromSentence(t).layers;
       expect(run(read("all shortest paths between A and C"))).toEqual(["a", "b", "c", "e"]);
       expect(run(read("common neighbours of B and E"))).toEqual(["a", "c"]);
@@ -80,24 +77,22 @@ describe("flag graph-algos: graph-theory words in a > line", () => {
       const fromA: Layer = { ...makeLayer("show", "nodes", { nodes: [{ t: "name", slugs: ["a"] }] }), expand: 2 };
       expect(run([fromA], new Set(ids.filter((i) => i !== "e")))).toEqual(["a", "b", "c"]);
       expect(run([fromA])).toEqual(["a", "b", "c", "e"]);
-    }));
+    });
 
-  it("on: a path and its neighbours; a name that is no page answers nothing, never every page", () =>
-    withFlag("graph-algos", true, async () => {
+  it("on: a path and its neighbours; a name that is no page answers nothing, never every page", async () => {
       expect(fromSentence("shortest path from A to D and their neighbours").lines).toEqual(['show nodes shortest path between "A" and "D" expand 1']);
       const read = (t: string) => fromSentence(t).layers;
       expect(run(read("shortest path from A to Zzz"))).toEqual([]);
       // a hide of a skipped condition hides nothing
       expect(run([{ ...read("common neighbours of A and Zzz")[0]!, kind: "hide" }])).toEqual(ids);
-    }));
+    });
 
-  it("on: components count what is drawn; one not drawn, or past the last, answers nothing", () =>
-    withFlag("graph-algos", true, async () => {
+  it("on: components count what is drawn; one not drawn, or past the last, answers nothing", async () => {
       const read = (t: string) => fromSentence(t).layers;
       const noC = new Set(ids.filter((i) => i !== "c"));
       expect(run(read("component of C"), noC)).toEqual([]);
       expect(run([makeLayer("show", "nodes", { nodes: [{ t: "component", rank: 9 }] })], noC)).toEqual([]);
-    }));
+    });
 
   it("a bare degree counts drawn pages only; with a page type it may reach a hidden type", () => {
     const g = { nodes: [node("p1", { type: "paper" }), node("p2", { type: "paper" }), node("i1", { type: "idea" }), node("i2", { type: "idea" })], links: [
@@ -108,12 +103,6 @@ describe("flag graph-algos: graph-theory words in a > line", () => {
     expect(ev([{ t: "degree", op: ">=", n: 1 }])).toEqual(["i1", "i2"]);
     expect(ev([{ t: "type", value: "paper" }, { t: "degree", op: ">=", n: 2 }])).toEqual(["p1"]);
   });
-
-  it("off: the words are not read by the rules (they go to the model as before)", () =>
-    withFlag("graph-algos", false, async () => {
-      for (const t of ["shortest path from A to D", "common neighbours of B and E", "largest component", "show only deg>4 and their neighbors"])
-        expect(fromSentence(t).unknown, t).toBe(t);
-    }));
 });
 
 describe("the language lines", () => {
@@ -143,8 +132,7 @@ const dumb = {
 const drawStack = (layers: Layer[]) => [...(evaluate(stack(EMPTY_STACK, layers), dumb).nodeIds ?? [])].sort();
 
 describe("flag graph-algos: structure words (cliques, cores, cuts, bridges, centrality, communities)", () => {
-  it("on: the words read as lines", () =>
-    withFlag("graph-algos", true, async () => {
+  it("on: the words read as lines", async () => {
       const cases: [string, string][] = [
         ["cliques of 4+", "show nodes clique >= 4"],
         ["triangles", "show nodes clique >= 3"],
@@ -163,10 +151,9 @@ describe("flag graph-algos: structure words (cliques, cores, cuts, bridges, cent
         ["colour by component", "style nodes color by component"],
       ];
       for (const [t, line] of cases) expect(fromSentence(t).lines, t).toEqual([line]);
-    }));
+    });
 
-  it("on: they draw the right pages", () =>
-    withFlag("graph-algos", true, async () => {
+  it("on: they draw the right pages", async () => {
       const read = (t: string) => fromSentence(t).layers;
       expect(drawStack(read("triangles"))).toEqual(["a", "b", "c", "d", "e", "f"]);
       expect(drawStack(read("the 2-core"))).toEqual(["a", "b", "c", "d", "e", "f"]);
@@ -176,13 +163,7 @@ describe("flag graph-algos: structure words (cliques, cores, cuts, bridges, cent
       const left = drawStack(read("community of A"));
       expect(left).toContain("b");
       expect(left).not.toContain("e");
-    }));
-
-  it("off: none of them is read by the rules", () =>
-    withFlag("graph-algos", false, async () => {
-      for (const t of ["cliques of 4+", "the 3-core", "cut vertices", "bridges", "top 5 by betweenness", "largest community", "communities"])
-        expect(fromSentence(t).unknown, t).toBe(t);
-    }));
+    });
 
   it("the lines print and parse back", () => {
     for (const line of ["show nodes clique >= 4", "show nodes core 3", "show nodes cut vertex", "show nodes bridge end", "show nodes top 5 by pagerank", "show nodes largest community", "show nodes community 2", 'show nodes community of "A"', "style nodes color by community", "style nodes color by component"]) {

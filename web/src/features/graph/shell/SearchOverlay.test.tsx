@@ -2,7 +2,6 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DataSource } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { node } from "../fixtures";
 import { useShellStore } from "./shellStore";
 import { mockDataSource } from "@/test/datasource";
@@ -42,9 +41,8 @@ beforeEach(() => {
   useShellStore.setState({ pendingLine: null, pendingView: null });
 });
 
-describe("the search line on every screen (flag graph-intent)", () => {
-  it("Cmd/Ctrl+K opens the overlay on a non-graph route and Escape closes it", () =>
-    withFlag("graph-intent", true, async () => {
+describe("the search line on every screen", () => {
+  it("Cmd/Ctrl+K opens the overlay on a non-graph route and Escape closes it", async () => {
       mount();
       await screen.findByRole("tablist", { name: "System sections" });
       await key("k");
@@ -52,10 +50,9 @@ describe("the search line on every screen (flag graph-intent)", () => {
       expect(await line()).toHaveFocus();
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByTestId("search-overlay")).toBeNull());
-    }));
+    });
 
-  it("does not open while typing in a textarea", () =>
-    withFlag("graph-intent", true, async () => {
+  it("does not open while typing in a textarea", async () => {
       mount();
       await screen.findByRole("tablist", { name: "System sections" });
       const area = document.createElement("textarea");
@@ -64,10 +61,9 @@ describe("the search line on every screen (flag graph-intent)", () => {
       await key("k");
       expect(screen.queryByTestId("search-overlay")).toBeNull();
       area.remove();
-    }));
+    });
 
-  it("Enter on a page row opens the page", () =>
-    withFlag("graph-intent", true, async () => {
+  it("Enter on a page row opens the page", async () => {
       const { router } = mount();
       await screen.findByRole("tablist", { name: "System sections" });
       await key("k");
@@ -76,10 +72,9 @@ describe("the search line on every screen (flag graph-intent)", () => {
       await userEvent.keyboard("{Enter}");
       await waitFor(() => expect(router.state.location.pathname).toBe("/pages/margin-theory"));
       expect(screen.queryByTestId("search-overlay")).toBeNull();
-    }));
+    });
 
-  it("Read in a row's menu navigates to the page: there is no graph to read beside", () =>
-    withFlag("graph-intent", true, async () => {
+  it("Read in a row's menu navigates to the page: there is no graph to read beside", async () => {
       const { router } = mount();
       await screen.findByRole("tablist", { name: "System sections" });
       await key("k");
@@ -88,10 +83,9 @@ describe("the search line on every screen (flag graph-intent)", () => {
       await userEvent.click(within(row).getByRole("button", { name: "Actions" }));
       await userEvent.click(await screen.findByRole("menuitem", { name: /^Read/ }));
       await waitFor(() => expect(router.state.location.pathname).toBe("/pages/margin-theory"));
-    }));
+    });
 
-  it("Shift+Enter goes to the graph and selects the page", () =>
-    withFlag("graph-intent", true, async () => {
+  it("Shift+Enter goes to the graph and selects the page", async () => {
       const { router } = mount();
       await screen.findByRole("tablist", { name: "System sections" });
       await key("k");
@@ -100,10 +94,9 @@ describe("the search line on every screen (flag graph-intent)", () => {
       await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
       await waitFor(() => expect(router.state.location.pathname).toBe("/graph"));
       expect(router.state.location.search).toMatchObject({ select: "margin-theory", focus: "margin-theory" });
-    }));
+    });
 
-  it("a > sentence is handed to the graph through pendingLine", () =>
-    withFlag("graph-shell", false, () => withFlag("graph-intent", true, async () => {
+  it("a > sentence is handed to the graph through pendingLine", async () => {
       const { router } = mount();
       await screen.findByRole("tablist", { name: "System sections" });
       await key("k");
@@ -112,10 +105,9 @@ describe("the search line on every screen (flag graph-intent)", () => {
       await waitFor(() => expect(router.state.location.pathname).toBe("/graph"));
       // no graph line is mounted in this test, so the text is still waiting for it
       expect(useShellStore.getState().pendingLine).toBe(">colour by area");
-    })));
+    });
 
-  it("/ lists the off-graph commands plus Open the graph, none of the graph-only ones", () =>
-    withFlag("graph-intent", true, async () => {
+  it("/ lists the off-graph commands plus Open the graph, none of the graph-only ones", async () => {
       mount();
       await screen.findByRole("tablist", { name: "System sections" });
       await key("k");
@@ -125,14 +117,5 @@ describe("the search line on every screen (flag graph-intent)", () => {
       expect(screen.queryByRole("option", { name: /Fit to view/ })).toBeNull();
       expect(screen.queryByRole("option", { name: /Zoom in/ })).toBeNull();
       expect(screen.queryByRole("option", { name: /Reheat layout/ })).toBeNull();
-    }));
-
-  it("flag off: no overlay", () =>
-    withFlag("graph-intent", false, async () => {
-      mount();
-      await screen.findByRole("tablist", { name: "System sections" });
-      await key("k");
-      expect(screen.queryByTestId("search-overlay")).toBeNull();
-      expect(await screen.findByPlaceholderText(/^Go to…/)).toBeInTheDocument(); // the old palette
-    }));
+    });
 });

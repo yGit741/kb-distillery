@@ -38,7 +38,7 @@ interface Props {
   relations?: ReadonlyMap<string, readonly GRelation[]>;
   /** In the calm shell the colour dots sit on the right edge: the card keeps clear of them. */
   clearOfEdge?: boolean;
-  /** flag graph-corners: the theme disc holds the bottom-right corner, so the card starts left of it */
+  /** The theme disc holds the bottom-right corner, so the card starts left of it */
   clearOfCorner?: boolean;
 }
 
@@ -137,7 +137,6 @@ function Many({ nodes, byId: _b, colorBy, onFocus, onClear }: Props) {
 function One({ n, byId, neighbors, colorBy, revealed, pageHref, onFocus, onRead, onToggleSources, relations }: Props & { n: GNode }) {
   const host = useToolHost();
   const typed = useFlag("graph-relations") && !!relations;
-  const intent = useFlag("graph-intent");
   const groups = useMemo(() => (typed && relations ? relationGroups(n.id, relations, byId, degreeOf) : []), [typed, relations, n.id, byId]);
   const nbs = useMemo(
     () =>
@@ -168,8 +167,8 @@ function One({ n, byId, neighbors, colorBy, revealed, pageHref, onFocus, onRead,
       </div>
       <div className="flex items-start gap-1.5">
         <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug">{n.title || n.id}</h2>
-        {intent && <ProtectControl id={n.id} readOnly={!!host.foreignKb?.(n.id)} />}
-        {intent && <FavoriteControl id={n.id} />}
+        <ProtectControl id={n.id} readOnly={!!host.foreignKb?.(n.id)} />
+        <FavoriteControl id={n.id} />
       </div>
       <div className="flex flex-wrap gap-1.5">
         <Button size="sm" onClick={() => onRead(n.id)}>

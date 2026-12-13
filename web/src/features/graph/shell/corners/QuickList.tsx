@@ -36,7 +36,7 @@ const GAP = 6;
 const PILL = "pointer-events-auto w-full rounded-full border bg-card text-[12.5px] shadow-[var(--shadow)]";
 
 /**
- * Flag graph-corners: the list a corner opens. Its first line takes the cursor at once ("Ask something new, or
+ * the list a corner opens. Its first line takes the cursor at once ("Ask something new, or
  * find a chat"); the four newest rows sit beside it, nearest first. Typing filters every row; the arrow away from
  * the button picks a row; Enter opens the picked row, or starts a new one with what was typed. Esc closes (the
  * corners' own Esc rule). Every row is 28px tall and 300px long, starting at the button's own edge, and the list

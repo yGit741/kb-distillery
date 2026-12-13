@@ -39,7 +39,7 @@ export function SelectionPanel({ ctx }: { ctx: GraphToolContext }) {
   const ids = useMemo(() => pageIds(ctx.selection, ctx.byId), [ctx.selection, ctx.byId]);
   const all = useMemo(() => buildNeighborMap(ctx.model.links), [ctx.model]);
   const types = useMemo(() => typesOf(ids, ctx.byId), [ids, ctx.byId]);
-  // flag edge-select: the kept edges, whose pages are among the selected
+  // the kept edges, whose pages are among the selected
   const links = useEdgeSelect((s) => s.shown);
 
   const grow = (found: string[], what: string) => {

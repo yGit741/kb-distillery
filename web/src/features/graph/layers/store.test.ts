@@ -195,7 +195,7 @@ describe("editing a layer in place", () => {
   });
 });
 
-describe("colour by community (flag graph-algos): the groups the canvas reads", () => {
+describe("colour by community: the groups the canvas reads", () => {
   const byCommunity = () => [makeLayer("style", "nodes", {}, "colour by community", { style: { color: "community" } })];
 
   it("applying sets them; a cancelled preview gives the earlier ones back", () => {

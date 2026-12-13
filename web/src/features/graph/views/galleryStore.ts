@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-/** Whether the view gallery window is open (flag graph-intent). Opened by `/views`, `/gallery` and the pin corner. */
+/** Whether the view gallery window is open. Opened by `/views`, `/gallery` and the pin corner. */
 interface GalleryState {
   open: boolean;
   show: () => void;

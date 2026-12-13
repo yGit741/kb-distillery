@@ -29,23 +29,14 @@ describe("the types a view draws", () => {
   it("Concepts keeps the concept types on screen and drops sources and collections", () => {
     expect([...typesFor("concepts", schema, new Set(["idea", "book", "paper"]))]).toEqual(["idea"]);
   });
-  it("Sources keeps those concept types and adds every source type", () => {
-    expect([...typesFor("sources", schema, new Set(["idea"]))]).toEqual(["idea", "paper", "lecture"]);
+  it("Sources draws only the source types; Concepts comes back with the whole concept layer", () => {
+    expect([...typesFor("sources", schema, new Set(["idea"]))]).toEqual(["paper", "lecture"]);
+    expect([...typesFor("concepts", schema, new Set(["paper", "lecture"]))]).toEqual(["topic", "idea"]);
   });
   it("with no concept type on screen a view draws the whole concept layer, never nothing", () => {
     expect([...typesFor("concepts", schema, new Set(["paper"]))]).toEqual(["topic", "idea"]);
-    expect([...typesFor("sources", schema, null)]).toEqual(["topic", "idea", "paper", "lecture"]);
+    expect([...typesFor("sources", schema, null)]).toEqual(["paper", "lecture"]);
   });
-});
-
-describe("graph-corners: the Sources view is the sources alone", () => {
-  it("on: Sources draws only the source types; Concepts comes back with the whole concept layer", () =>
-    withFlag("graph-corners", true, () => {
-      expect([...typesFor("sources", schema, new Set(["idea"]))]).toEqual(["paper", "lecture"]);
-      expect([...typesFor("concepts", schema, new Set(["paper", "lecture"]))]).toEqual(["topic", "idea"]);
-    }));
-  it("off: Sources keeps the concepts beside the sources", () =>
-    withFlag("graph-corners", false, () => expect([...typesFor("sources", schema, new Set(["idea"]))]).toEqual(["idea", "paper", "lecture"])));
 });
 
 describe("switching the view", () => {
@@ -54,7 +45,7 @@ describe("switching the view", () => {
   it("draws the view's types, moves to a colouring the view offers and clears hidden colour values", () => {
     expect(applySubject("sources", schema, new Set(["topic", "idea"]))).toBe(true);
     const s = useGraphUi.getState();
-    expect([...s.shownTypes!]).toEqual(["topic", "idea", "paper", "lecture"]);
+    expect([...s.shownTypes!]).toEqual(["paper", "lecture"]);
     expect(s.colorBy).toBe("format");
     expect(s.hiddenKeys.size).toBe(0);
     expect(applySubject("concepts", schema, s.shownTypes!)).toBe(true);
@@ -77,8 +68,7 @@ describe("switching the view", () => {
     expect(useGraphUi.getState().quick.recent).toBe(7);
   });
 
-  it("force leaves Citations for Sources, although its papers already read as Sources", () =>
-    withFlag("graph-corners", true, () => {
+  it("force leaves Citations for Sources, although its papers already read as Sources", () => {
       useGraphUi.getState().applyStory("citations");
       const t = useGraphUi.getState().shownTypes!;
       expect(applySubject("sources", schema, t)).toBe(false);
@@ -86,7 +76,7 @@ describe("switching the view", () => {
       const s = useGraphUi.getState();
       expect(s.edgeStory).toBe("");
       expect([...s.shownTypes!]).toEqual(["paper", "lecture"]);
-    }));
+    });
 
   it("does nothing when the view is already on", () => {
     expect(applySubject("concepts", schema, new Set(["topic"]))).toBe(false);
@@ -172,10 +162,9 @@ describe("the Health view (flag knowledge-health)", () => {
     }));
 
   it("knowledge-health on: Concepts leaves Health and its colouring", () =>
-    withFlag("graph-intent", true, () =>
       withFlag("knowledge-health", true, () => {
         useGraphUi.setState({ colorBy: "support" });
         expect(applySubject("concepts", schema, new Set(["topic", "idea"]))).toBe(true);
         expect(useGraphUi.getState().colorBy).toBe("area");
-      })));
+      }));
 });

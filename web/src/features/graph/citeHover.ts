@@ -1,4 +1,3 @@
-import { flag } from "@/flags";
 import { withAlpha, type CanvasColors } from "./canvasTheme";
 import { STATE } from "./encoding/spec";
 import type { SimLink, SimNode } from "./types";
@@ -58,7 +57,7 @@ const isCite = (l: SimLink) => l.kind === "cites";
 /**
  * The next hovered link given the current one, the pointer (graph units) and the zoom: enter within CITE_ENTER_PX,
  * stay until beyond CITE_LEAVE_PX, switch only to an edge CITE_SWITCH_PX closer. Pixel bands are divided by the zoom.
- * `accept` names the links that can light up: the citations (Citations by meaning), or every edge (flag edge-select).
+ * `accept` names the links that can light up.
  */
 export function pickCite(
   links: readonly SimLink[],
@@ -115,7 +114,7 @@ export function drawCite(ctx: CanvasRenderingContext2D, l: SimLink, scale: numbe
 
 /**
  * Draw lit edges on top, each as a hovered citation is drawn: the edge in label ink, its words at the middle (`word`),
- * an arrow at the target where the edge reads one way (`arrow`, flag graph-corners), a thin ring on every page it
+ * an arrow at the target where the edge reads one way (`arrow`), a thin ring on every page it
  * touches and each page's full title once: above its dot when it is the higher end of its first edge, else below.
  */
 export function drawEdges(
@@ -207,7 +206,7 @@ function halo(ctx: CanvasRenderingContext2D, colors: CanvasColors, scale: number
   ctx.fillText(text, x, y);
 }
 
-/** One lit edge: the line (under its two pages, flag graph-corners), its arrow and its words. */
+/** One lit edge: the line (under its two pages), its arrow and its words. */
 function drawEdgeLine(ctx: CanvasRenderingContext2D, l: SimLink, scale: number, colors: CanvasColors, radiusOf: (n: SimNode) => number, words: string, arrow: boolean, width = 1.5): void {
   const a = l.source as SimNode;
   const b = l.target as SimNode;
@@ -216,21 +215,18 @@ function drawEdgeLine(ctx: CanvasRenderingContext2D, l: SimLink, scale: number, 
   const px = (v: number) => v / scale;
   ctx.save();
   const c = ctrlOf(l);
-  // flag graph-corners: the edge runs under the two pages, never across them: it is clipped at each page's ring and,
-  // where it reads one way, ends in a small arrow at its target's rim
-  const under = flag("graph-corners");
+  // the edge runs under the two pages, never across them: it is clipped at each page's ring and, where it reads one
+  // way, ends in a small arrow at its target's rim
   const rimA = radiusOf(a) + px(STATE.gap);
   const rimB = radiusOf(b) + px(STATE.gap);
-  if (under) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(-1e7, -1e7, 2e7, 2e7);
-    ctx.moveTo(pa.x + rimA, pa.y);
-    ctx.arc(pa.x, pa.y, rimA, 0, Math.PI * 2);
-    ctx.moveTo(pb.x + rimB, pb.y);
-    ctx.arc(pb.x, pb.y, rimB, 0, Math.PI * 2);
-    ctx.clip("evenodd");
-  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-1e7, -1e7, 2e7, 2e7);
+  ctx.moveTo(pa.x + rimA, pa.y);
+  ctx.arc(pa.x, pa.y, rimA, 0, Math.PI * 2);
+  ctx.moveTo(pb.x + rimB, pb.y);
+  ctx.arc(pb.x, pb.y, rimB, 0, Math.PI * 2);
+  ctx.clip("evenodd");
   ctx.beginPath();
   ctx.moveTo(pa.x, pa.y);
   if (c) ctx.quadraticCurveTo(c.x, c.y, pb.x, pb.y);
@@ -238,26 +234,24 @@ function drawEdgeLine(ctx: CanvasRenderingContext2D, l: SimLink, scale: number, 
   ctx.strokeStyle = withAlpha(colors.text, width > 1.5 ? 0.9 : 0.75);
   ctx.lineWidth = px(width);
   ctx.stroke();
-  if (under) {
-    ctx.restore();
-    if (arrow) {
-      // along the edge's last direction, its tip on the target's ring
-      const from = c ?? pa;
-      const d = Math.hypot(pb.x - from.x, pb.y - from.y) || 1;
-      const ux = (pb.x - from.x) / d;
-      const uy = (pb.y - from.y) / d;
-      const tx = pb.x - ux * rimB;
-      const ty = pb.y - uy * rimB;
-      const len = px(7);
-      const half = px(3.5);
-      ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(tx - ux * len + uy * half, ty - uy * len - ux * half);
-      ctx.lineTo(tx - ux * len - uy * half, ty - uy * len + ux * half);
-      ctx.closePath();
-      ctx.fillStyle = withAlpha(colors.text, 0.75);
-      ctx.fill();
-    }
+  ctx.restore();
+  if (arrow) {
+    // along the edge's last direction, its tip on the target's ring
+    const from = c ?? pa;
+    const d = Math.hypot(pb.x - from.x, pb.y - from.y) || 1;
+    const ux = (pb.x - from.x) / d;
+    const uy = (pb.y - from.y) / d;
+    const tx = pb.x - ux * rimB;
+    const ty = pb.y - uy * rimB;
+    const len = px(7);
+    const half = px(3.5);
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx - ux * len + uy * half, ty - uy * len - ux * half);
+    ctx.lineTo(tx - ux * len - uy * half, ty - uy * len + ux * half);
+    ctx.closePath();
+    ctx.fillStyle = withAlpha(colors.text, 0.75);
+    ctx.fill();
   }
   // the words on the edge: at the curve's middle; on a short edge, just beside it so neither dot covers them
   const mid = linkPoint(l, 0.5);

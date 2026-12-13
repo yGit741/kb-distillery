@@ -1,7 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { withFlag } from "@/flags/testing";
 import { App } from "@/app/providers";
 import { createAppRouter } from "@/app/router";
 import { mockDataSource } from "@/test/datasource";
@@ -22,7 +21,7 @@ const ds = mockDataSource({ getGraph: async () => sampleSnapshot(), listScopes: 
 beforeEach(() => useGraphUi.setState({ flyout: null, story: "map" }));
 
 describe("Relations and Scopes folded into the graph", () => {
-  it("?tool=scopes opens the Scopes sheet beside the canvas, and its own controls stay on /graph", () => withFlag("calm-graph", false, async () => {
+  it("?tool=scopes opens the Scopes sheet beside the canvas, and its own controls stay on /graph", async () => {
     const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/graph?tool=scopes"] }));
     render(<App source={ds} router={router} />);
     const sheet = await screen.findByRole("region", { name: "Scopes" });
@@ -31,21 +30,19 @@ describe("Relations and Scopes folded into the graph", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close panel" }));
     expect(screen.queryByRole("region", { name: "Scopes" })).toBeNull();
     expect(router.state.location.pathname).toBe("/graph");
-  }));
+  });
 
-  it("?tool=scopes opens the same sheet with the graph shell off", () =>
-    withFlag("calm-graph", false, () => withFlag("graph-shell", false, async () => {
+  it("?tool=scopes opens the same sheet with the graph shell off", async () => {
       const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/graph?tool=scopes"] }));
       render(<App source={ds} router={router} />);
       expect(await screen.findByRole("region", { name: "Scopes" })).toBeInTheDocument();
-    })));
+    });
 
-  it("the search line has a Relation proposals command that opens it as a sheet", () =>
-    withFlag("calm-graph", false, () => withFlag("graph-shell", true, async () => {
+  it("the search line has a Relation proposals command that opens it as a sheet", async () => {
       const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/graph"] }));
       render(<App source={ds} router={router} />);
       await userEvent.click(await screen.findByRole("combobox", { name: /search the graph/i }));
       await userEvent.keyboard("/relation proposals{Enter}");
       expect(await screen.findByRole("region", { name: "Relation proposals" })).toBeInTheDocument();
-    })));
+    });
 });

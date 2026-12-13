@@ -1,4 +1,3 @@
-import { withFlag } from "@/flags/testing";
 import { node } from "../fixtures";
 import { completeName, namePages, nameSlot, putName } from "./nameComplete";
 import { readableLine, resolveName, resolveNames, uniqueTitles } from "./names";
@@ -106,32 +105,21 @@ describe("resolved lines read with titles", () => {
 });
 
 describe("flag graph-algos: quoted names and near", () => {
-  it("on: a quoted title with 'and' or a comma stays one name", () =>
-    withFlag("graph-algos", true, () => {
+  it("on: a quoted title with 'and' or a comma stays one name", () => {
       expect(fromSentence('shortest path between "Signal and noise" and "Juntas"').lines).toEqual(['show nodes shortest path between "Signal and noise" and "Juntas"']);
       expect(fromSentence('common neighbours of "Signal and noise" and Juntas').lines).toEqual(['show nodes common neighbours of "Signal and noise" and "Juntas"']);
       expect(fromSentence('near "Bias, variance", colour by theme').lines).toEqual(['show nodes within 1 hop of "Bias, variance"', "style nodes color by area"]);
-    }));
+    });
 
-  it("on: near, close to and around read as one hop", () =>
-    withFlag("graph-algos", true, () => {
+  it("on: near, close to and around read as one hop", () => {
       expect(fromSentence("near Learning theory").lines).toEqual(['show nodes within 1 hop of "Learning theory"']);
       expect(fromSentence("pages close to Juntas").lines).toEqual(['show nodes within 1 hop of "Juntas"']);
       expect(fromSentence("everything around this").layers[0]?.subgraph.nodes).toEqual([{ t: "hops", of: "$focus", n: 1 }]);
-    }));
+    });
 
-  it("off: near is not read by the rules (the model reads it); quotes and typo mending read as before", () =>
-    withFlag("graph-algos", false, () => {
-      expect(fromSentence("near Learning theory").unknown).toBe("near Learning theory");
-      // a comma inside quotes still splits the line; a typo after "from" is still mended
-      expect(fromSentence('text "a, b"').lines).not.toEqual(['show nodes text "a, b"']);
-      expect(fromSentence("only papers from 2020 colur by theme").lines).toEqual(fromSentence("only papers from 2020 colour by theme").lines);
-    }));
-
-  it("on: an unbalanced quote does not swallow the next clause", () =>
-    withFlag("graph-algos", true, () => {
+  it("on: an unbalanced quote does not swallow the next clause", () => {
       const lines = fromSentence('only papers, hide "people').lines;
       expect(lines[0]).toBe("show nodes type paper");
       expect(lines).toHaveLength(2);
-    }));
+    });
 });

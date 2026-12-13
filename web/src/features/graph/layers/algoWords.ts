@@ -1,8 +1,7 @@
-import { flag } from "@/flags";
 import { FOCUS, makeLayer, type Layer, type NodeCond } from "./model";
 
 /**
- * Graph-theory words in a `>` line (flag graph-algos), read before the other rules:
+ * Graph-theory words in a `>` line, read before the other rules:
  *  - "shortest path between A and B" / "from A to B", "all shortest paths between A and B"
  *  - "common neighbours of A and B"
  *  - "largest component", "component of A"
@@ -19,7 +18,6 @@ const unq = (s: string) => s.trim().replace(/^["'“‘]+|["'”’]+$/g, "").tr
 const nameOf = (s: string): string => (/^(?:this|this page|here)$/i.test(unq(s)) ? FOCUS : unq(s));
 
 export function algoClause(clause: string, read: Read): Layer[] | null | undefined {
-  if (!flag("graph-algos")) return undefined;
   const c = clause.trim();
   // "and their neighbours" / "+2 hops" first: the clause before it, grown ("shortest path from A to D and their
   // neighbours" grows the path)

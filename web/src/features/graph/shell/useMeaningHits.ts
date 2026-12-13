@@ -11,7 +11,7 @@ export interface MeaningHit {
 }
 
 /**
- * "Related by meaning" (flags graph-intent and semantic-search): after a pause in typing, the pages close in meaning to
+ * "Related by meaning" (flag semantic-search): after a pause in typing, the pages close in meaning to
  * `text`, best first. A newer text cancels the request still on its way; the hits of an older text are dropped the moment
  * the text changes, so they never sit under words they do not answer. Any failure (service off or down) is no hits.
  */

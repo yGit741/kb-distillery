@@ -1,7 +1,7 @@
 import { FOCUS, type Layer, type NodeCond } from "./model";
 
 /**
- * Meaning in the layer language (flags graph-intent and semantic-search): an `about "phrase"` condition is asked of the
+ * Meaning in the layer language (flag semantic-search): an `about "phrase"` condition is asked of the
  * meaning service once, before the layer is previewed or applied, and keeps the top pages it names beside the phrase, so
  * the chip still reads `about "overfitting"` while `evaluate` (synchronous) works on concrete slugs.
  */

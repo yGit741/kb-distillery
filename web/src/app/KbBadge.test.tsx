@@ -150,25 +150,19 @@ describe("flag header-fold in the app shell", () => {
     useHeaderFold.setState({ folded: true, mounted: false });
   });
 
-  it("on: the bar folds on the graph once its chevron is there", () =>
-    withFlag("graph-shell", true, () =>
-      withFlag("header-fold", true, async () => {
+  it("on: the bar folds on the graph once its chevron is there", async () => {
         open("/graph");
         await screen.findByRole("button", { name: "Show the app bar" });
         const bar = document.querySelector("header");
         expect(bar).toHaveAttribute("data-folded");
         expect(bar).toHaveAttribute("aria-hidden", "true");
-      }),
-    ));
+      });
 
-  it("on: another route keeps an active bar though the stored choice is folded", () =>
-    withFlag("graph-shell", true, () =>
-      withFlag("header-fold", true, async () => {
+  it("on: another route keeps an active bar though the stored choice is folded", async () => {
         open("/system");
         await waitFor(() => expect(document.querySelector("header")).not.toBeNull());
         const bar = document.querySelector("header");
         expect(bar).not.toHaveAttribute("data-folded");
         expect(bar).not.toHaveAttribute("inert");
-      }),
-    ));
+      });
 });

@@ -1,19 +1,17 @@
 # The graph shell
 
-The graph screen has a calm layout, controlled by the runtime flag `graph-shell`. The app bar and the toolbar are gone. One search line sits at the top, four small controls sit in the corners, and the graph fills the rest. Everything the old bars offered is still there, reached through the line. This guide says where each option went and what you can write in the line.
+The graph screen has a calm layout. The app bar folds away above it, and there is no toolbar. One search line sits at the top, small round controls sit in the corners, and the graph fills the rest. Everything the old bars offered is still there, reached through the line. This guide says where each option went and what you can write in the line.
 
-The layout is on by default in the local app. A private or public build keeps the flag off for now; turn it on as the owner with `PUT /api/flags/graph-shell` (see the [HTTP API](../reference/http-api.md)), or from the Flags tab of the System screen when that tab is on.
-
-With the flag off the toolbar is not drawn any more. The graph, the search box in the app header, the views bar, the colour and type legend, the inspector and the reader stay. The panels (filters, layout and sync, shortcuts, each tool) open from the keys the tools define and from `?tool=<id>` links; the labels and views rail and the zoom, fit and reheat buttons are only in the shell, though the mouse wheel and the keys `+`, `-` and `F` still work.
+The chevron at the top edge brings the app bar back; the bar keeps the one theme switch on every screen.
 
 ## What is on the screen
 
 | Place | What it is |
 |---|---|
 | Top centre | The search line. Click it, press Cmd-K (Ctrl-K elsewhere), or press `/` or Space while nothing is focused. The panel under it shows recent steps and pinned views at rest, pages while you type, commands after a slash. |
-| Top left | Pinned views. Pin the graph as it looks now, rename a pin, unpin it, or step back through recent steps. |
-| Top right | Think notes: your latest notes, with New and Open full screen. |
-| Bottom left | Agent chats: earlier chats, with New and Open full screen. |
+| Top left | The pin. It opens a loop of cards: the graph's own views (Concepts, Sources, Citations when the graph has cites links), then your pinned views. Pin the graph as it looks now with `/pin` in the line. |
+| Top right | The brain: a line that writes a thought, with your newest notes under it. |
+| Bottom left | The spark: a line that starts a chat, with your newest chats above it. |
 | Right edge | The colour legend: dots that open into names. Pressing a name hides that colour. |
 | Bottom centre | The page types: one mark per type. Hover to light a type up, click to hide or show it, press the bar to read the names. |
 
@@ -49,12 +47,12 @@ Open the line, type `/`, then a word of the name to filter the list. The section
 |---|---|
 | Part of a page name | Matching pages. Enter centres the graph on one (bringing it in if a filter hides it); Shift-Enter reads it in the side reader. |
 | `/` and a word | A command list, filtered as you type. |
-| A sentence that is not a command | **Ask the agent** sends it to the chat. **Show pages mentioning ...** keeps the pages that mention the words, with their neighbours. |
+| A sentence that is not a command | **Ask the agent** sends it to the chat. |
 | A style clause or a Cypher query | **Shape the graph**: see the next section. |
 
 ## Shaping the graph in words
 
-With the `graph-intent` flag on, a `>` sentence is read by rules first, with no model call. Only text the rules cannot read goes to the model, through `POST /api/graph/layers`, which answers layers instead of Cypher; it runs on the subscription by default, falls back once to the API when the subscription fails, and says which backend answered and the cost when the API did (see Billing in the [HTTP API](../reference/http-api.md)). The rest of this section is the older Cypher route.
+A `>` sentence is read by rules first, with no model call. Only text the rules cannot read goes to the model, through `POST /api/graph/layers`, which answers layers instead of Cypher; it runs on the subscription by default, falls back once to the API when the subscription fails, and says which backend answered and the cost when the API did (see Billing in the [HTTP API](../reference/http-api.md)). The rest of this section is the older Cypher route.
 
 Free text becomes a view in two parts: a Cypher selection (which nodes) and a style (how they are drawn). `POST /api/graph/shape` does the work; its request and response are in the [HTTP API](../reference/http-api.md).
 

@@ -106,7 +106,7 @@ function clumps(r: () => number, k: number, per: number, spread: number): { at: 
 }
 
 /**
- * Flag graph-corners: the picture on a loop card, in the area colours (as in the Fan Design mockup). Each kind of view
+ * the picture on a loop card, in the area colours (as in the Fan Design mockup). Each kind of view
  * has its own sketch so the cards tell apart at a glance: Concepts ringed marks linked together, Sources small solid
  * dots in loose clumps, Citations a tree of arrows, Topics clumps of one colour each, the Meaning map dots between two
  * axes, Missing links grey pages with dashed pairs. A pinned view gets a small graph seeded by its id. None of them

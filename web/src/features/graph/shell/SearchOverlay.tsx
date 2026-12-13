@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDataSource, type PinnedView } from "@/api";
 import { flag } from "@/flags";
-import { useFlag } from "@/flags/useFlag";
 import { useKb } from "@/lib/store";
 import { useApiQuery } from "@/lib/useApiQuery";
 import { GRAPH_KEY } from "@/lib/query";
@@ -34,16 +33,14 @@ const OVERLAY_ACTIONS = new Set(["focus", "read", "favorite", "chat", "think", "
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, select, [contenteditable]");
 
 /**
- * The search line as a sheet on every screen (flag graph-intent): Cmd/Ctrl+K opens it, Escape closes it and focus
+ * The search line as a sheet on every screen: Cmd/Ctrl+K opens it, Escape closes it and focus
  * returns to where it was. On the graph the shell's own line takes the key, so this stays out of the way there.
  */
 export function SearchOverlay() {
-  const on = useFlag("graph-intent");
   const open = useUi((s) => s.lineOpen);
   const setOpen = useUi((s) => s.setLineOpen);
 
   useEffect(() => {
-    if (!on) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
       // the graph's own line is on screen: it owns the key
@@ -56,9 +53,9 @@ export function SearchOverlay() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [on, setOpen]);
+  }, [setOpen]);
 
-  if (!on || !open) return null;
+  if (!open) return null;
   return <Sheet onClose={() => setOpen(false)} />;
 }
 

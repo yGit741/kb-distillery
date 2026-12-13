@@ -1,10 +1,8 @@
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { EmbeddingLayer } from "./embedding/EmbeddingLayer";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useDataSource } from "@/api";
 import { useHeaderFolded } from "@/app/headerFold";
-import { HEADER_SLOT_ID } from "@/app/headerSlot";
 import { Empty, ErrorState, Loading } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -14,7 +12,7 @@ import { useKb } from "@/lib/store";
 import { useApiQuery } from "@/lib/useApiQuery";
 import type { GraphSearch } from "@/routes/search";
 import { swatchColor } from "./nodeColor";
-import { Finder, FINDER_ID } from "./Finder";
+import { FINDER_ID } from "./Finder";
 import { HostContext, type ToolHost } from "./hostContext";
 import { useLayer } from "./layerStore";
 import { neighboursOf } from "./selection";
@@ -32,12 +30,10 @@ import { HoverCard } from "./lab/HoverCard";
 import { LabRail } from "./lab/LabRail";
 import { DIVE_PARAMS, initialView } from "./defaultView";
 import { leaveEmbed, useEmbedView } from "./embedding/store";
-import { CALM_STORY, DEFAULT_STORY, isCalmStory, storyById, storyKnown, storyOffered, storyTypes } from "./lab/views";
+import { CALM_STORY, DEFAULT_STORY, storyById, storyKnown, storyOffered, storyTypes } from "./lab/views";
 import { viewCards, type ViewCard } from "./shell/corners/panelModel";
 import { applySpecV1 } from "./shell/corners/viewSpec";
-import { Legend } from "./Legend";
 import { predicateFn } from "./publicPredicate";
-import { ViewsBar } from "./views/ViewsBar";
 import { NodeMenu } from "./NodeMenu";
 import { OutsideGroup } from "./OutsideGroup";
 import { RimList } from "./RimList";
@@ -292,14 +288,14 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
   );
 }
 
-/** flag graph-corners: Concepts by theme was applied in this page load (module state: a reload starts over) */
+/** Concepts by theme was applied in this page load (module state: a reload starts over) */
 let openedOnConcepts = false;
 /** for tests: start over as on a reload */
 export const resetOpenedOnConcepts = (): void => {
   openedOnConcepts = false;
 };
 
-/** The screen sits under the 48px header and fills the rest of the viewport (the graph needs the room); while the bar is folded away (flag header-fold) it takes the whole viewport. */
+/** The screen sits under the 48px header and fills the rest of the viewport (the graph needs the room); while the bar is folded away it takes the whole viewport. */
 function FullBleed({ children }: { children: React.ReactNode }) {
   const folded = useHeaderFolded();
   return (
@@ -367,27 +363,21 @@ function Loaded({
   }, [pageHost, art]);
   const caps = useCapabilities();
   const visibleTools = useVisibleTools();
-  const shell = useFlag("graph-shell");
-  const headerFold = useFlag("header-fold");
-  const calm = useFlag("calm-graph");
-  // flag calm-graph, first visit: the default is set before the first render builds the canvas, so nothing moves
-  // after the first frame (an effect would apply it a frame late and relayout). A late flag is handled below.
+  // first visit: the calm default (concepts only, sources hidden until the Sources view) is set before the first
+  // render builds the canvas, so nothing moves after the first frame (an effect would apply it a frame late and relayout)
   const firstBare = useRef(!search.view && !search.layer && !DIVE_PARAMS.some((k) => search[k] !== undefined && search[k] !== "") && initialView(search) === undefined);
   const calmDone = useRef(false);
-  if (calm && !calmDone.current) {
+  if (!calmDone.current) {
     calmDone.current = true;
     if (firstBare.current && useGraphUi.getState().story === DEFAULT_STORY) useGraphUi.getState().applyStory(CALM_STORY);
   }
   const shellTop = useShellTop();
   const sparkOpen = useSparkOpen();
   const { full: fullChat, folded: foldedChat } = useFullChat();
-  const cornersFlag = useFlag("graph-corners");
-  // flag graph-corners: every page load opens on Concepts coloured by theme, whatever view an earlier visit left
-  // (a link that names a view still wins). Set before the first render builds the canvas, like the calm default.
-  // A load that opens on a named view uses up the chance too, so coming back to a bare graph later in the same page
-  // load keeps whatever was picked meanwhile.
-  // The Concepts view is a calm-graph view, so this follows that flag as the first-visit default does.
-  if (cornersFlag && calm && !openedOnConcepts) {
+  // every page load opens on Concepts coloured by theme, whatever view an earlier visit left (a link that names a view
+  // still wins). Set before the first render builds the canvas, like the calm default. A load that opens on a named
+  // view uses up the chance too, so coming back to a bare graph later in the same page load keeps whatever was picked meanwhile.
+  if (!openedOnConcepts) {
     openedOnConcepts = true;
     if (firstBare.current) {
       if (useEmbedView.getState().view) leaveEmbed(false);
@@ -437,15 +427,14 @@ function Loaded({
     if (fromStory) return fromStory;
     return defaultTypes(schema, model.nodes);
   }, [ui.shownTypes, ui.story, schema, model, scene]);
-  // flag knowledge-health (with graph-intent): concepts alone, coloured by source support, is the Health view
-  const intentFlag = useFlag("graph-intent");
   // a `>` view that restricts the pages owns the screen: its chips under the line say what is drawn, so the view
-  // pill does not float over the graph as well (flag graph-intent, the shell)
+  // pill does not float over the graph as well
   const stackLayers = useLayers((s) => s.stack.layers.length);
   const stackApplied = useLayers((s) => s.applied);
   const stackLive = useGraphUi((s) => stackCurrent(stackApplied, marker(s)));
-  const layerView = !!shell && intentFlag && stackLayers > 0 && stackLive;
-  const healthOn = useFlag("knowledge-health") && intentFlag;
+  const layerView = stackLayers > 0 && stackLive;
+  // flag knowledge-health: concepts alone, coloured by source support, is the Health view
+  const healthOn = useFlag("knowledge-health");
   const healthView = healthOn && subjectOf(schema, shownTypes, effectiveColorBy(ui.colorBy)) === "health";
   // the Health colouring restored outside Health (a saved view, a typed shape, the flag off) falls back to the view's own
   useEffect(() => {
@@ -468,7 +457,7 @@ function Loaded({
       }),
     [model, shownTypes, ui.shownDepths, ui.search, ui.rules, ui.view, ui.revealed, ui.predicate, ui.hiddenKeys, ui.colorBy],
   );
-  // what the screen draws before any view: a `>` hide takes pages out of this, never out of every page (flag graph-intent)
+  // what the screen draws before any view: a `>` hide takes pages out of this, never out of every page
   const baseDrawn = useMemo(
     () =>
       computeVisible(model.nodes, {
@@ -569,37 +558,9 @@ function Loaded({
     [byId, neighbors, host],
   );
 
-  // flag calm-graph: the switcher's views are the pinned panel's cards; a pick applies like a card click
-  const calmViews = useMemo<ViewCard[] | undefined>(() => (calm ? viewCards(model.nodes, schema) : undefined), [calm, model.nodes, schema]);
+  // the switcher's views are the pinned panel's cards; a pick applies like a card click
+  const calmViews = useMemo<ViewCard[]>(() => viewCards(model.nodes), [model.nodes]);
   const pickView = useCallback((card: ViewCard) => void applySpecV1(card.spec, { applyView, showPicked }), [applyView, showPicked]);
-
-  // flag calm-graph: a bare first visit on the untouched default opens on Concepts (sources hidden until the Sources view).
-  // It follows the flag, which may arrive after the first render; a calm view left over from a time the flag was on
-  // never applies while it is off (back to today's default). Set straight on the store: a tool panel or selection
-  // a link opened is left alone.
-  /** the calm view set aside while the flag was (not yet) on: it comes back if the flag arrives late */
-  const heldCalm = useRef("");
-  useEffect(() => {
-    const g = useGraphUi.getState();
-    if (!calm) {
-      if (isCalmStory(g.story)) {
-        heldCalm.current = g.story;
-        g.applyStory(DEFAULT_STORY);
-      }
-      return;
-    }
-    if (calmDone.current) return;
-    calmDone.current = true;
-    if (heldCalm.current) {
-      g.applyStory(heldCalm.current);
-      g.fit();
-      return;
-    }
-    if (firstBare.current && g.story === DEFAULT_STORY) {
-      g.applyStory(CALM_STORY);
-      g.fit();
-    }
-  }, [calm]);
 
   // ---- deep links: ?focus ?select ?search ?pages ?scope ?layer, applied once per distinct value
   const applied = useRef("");
@@ -687,7 +648,7 @@ function Loaded({
   );
   const oneArtifact = selected.length === 1 && selected[0]!.layer === "artifact" ? selected[0]!.id : null;
   const citesCode = !scene && art && selected.length === 1 ? citedByPage(art.ix, selected[0]!.slug ?? selected[0]!.id) : null;
-  // flag edge-select: the edges kept on the canvas, whose pages are among the selected
+  // the edges kept on the canvas, whose pages are among the selected
   const keptLinks = useEdgeSelect((s) => s.shown);
   const closeMenu = useCallback(() => setMenu(null), []);
   // node menu: draw what is one link away in one layer, concepts or sources, and not on the canvas yet. It starts from
@@ -699,7 +660,7 @@ function Loaded({
       const found = neighboursOf(from, neighbors, (m) => byId.get(m)?.layer === layer && !visible.has(m));
       const what = layer === "concept" ? "concept" : "source";
       // the shell's own line says it; the old bar's note carries a "Clear view" button that would drop the view
-      const tell = (text: string) => (shell ? useShellStore.getState().say(text) : setNote(text));
+      const tell = (text: string) => useShellStore.getState().say(text);
       if (!found.length) {
         tell(`No more ${what}s to add: all of them are drawn.`);
         return;
@@ -708,7 +669,7 @@ function Loaded({
       useLayer.getState().pushExpansion(found);
       tell(`Added ${found.length} ${what}${found.length === 1 ? "" : "s"}.`);
     },
-    [neighbors, byId, visible, shell],
+    [neighbors, byId, visible],
   );
 
   // the empty-space menu closes like any menu: Escape (even from the search line) or a press outside it
@@ -815,26 +776,6 @@ function Loaded({
   const reader = ui.readerSlug ? byId.get(ui.readerSlug) : undefined;
   const showDetails = ui.detailsOpen && selected.length > 0 && !oneArtifact;
 
-  const legend = (
-    <Legend nodes={model.nodes} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} quickHidden={filtered.size - visible.size} selected={selection.size} />
-  );
-  // the header's slot is looked up after the shell committed (a render-time lookup can run before it exists)
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => setHeaderSlot(document.getElementById(HEADER_SLOT_ID)), []);
-  const finder = (
-    <Finder
-      nodes={model.nodes}
-      byId={byId}
-      colorBy={ui.colorBy}
-      visible={visible}
-      onFocus={(id) => (visible.has(id) ? focus(id) : showPicked([id]))}
-      onRead={openReader}
-      onShowPicked={showPicked}
-      onShowMentions={(query) => void showMentions(query)}
-      placement={headerSlot ? "header" : "canvas"}
-    />
-  );
-
   return (
     <HostContext.Provider value={host}>
       <div className="kb-canvas absolute inset-0" data-testid="graph-area">
@@ -869,56 +810,47 @@ function Loaded({
       {outside.length > 0 && (
         <OutsideGroup nodes={outside} colorBy={ui.colorBy} noun="papers" empty={!model.links.length} onShow={() => useGraphUi.setState({ quick: { ...ui.quick, connected: 0 } })} />
       )}
-      {/* the search box lives in the app header when there is one (the embed has none: it floats over the canvas) */}
-      {shell ? (
-        // the search line and the corner controls share one frame: it narrows while the side reader is open, so the reader never covers them
-        // (the full chat folds the whole frame away with its right pane: the graph is not on show)
-        <div
-          className="pointer-events-none absolute top-0 transition-[left,right] duration-200 motion-reduce:transition-none"
-          hidden={foldedChat}
-          style={{
-            left: fullChat ? chatPanelWidth(true, false, undefined, paneW) : sparkOpen ? sparkPanelW : 0,
-            right: reader && !fullChat ? "min(34rem, 100%)" : 0,
-            bottom: fullChat && viewerShown ? `${viewerH}%` : 0,
-          }}
-        >
-          {headerFold && <HeaderFold />}
-          <GraphShell
-            nodes={model.nodes}
-            links={model.links}
-            drawnBase={baseDrawn}
-            onScreen={visible}
-            byId={byId}
-            colorBy={ui.colorBy}
-            onFocus={(id) => (visible.has(id) ? focus(id) : showPicked([id]))}
-            onRead={openReader}
-            onShowExact={(ids, o) => showPicked(ids, true, o?.select ?? true)}
-            shownTypes={shownTypes}
-            onSubject={(s) => applySubject(s, schema, shownTypes)}
-            healthWord={healthOn}
-            onShowMentions={(query) => void showMentions(query)}
-            onFit={() => ui.fit()}
-            onZoom={(f) => canvas.current?.zoomBy(f)}
-            onReheat={() => canvas.current?.reheat()}
-            onRefresh={onRefresh}
-            setParams={host.setParams}
-            top={shellTop}
-            views={calmViews}
-            onPickView={pickView}
-          />
-          <EmbeddingLayer nodes={model.nodes} neighbors={neighbors} />
-          <Corners nodes={model.nodes} relationKinds={relationKinds} relationCounts={relationCounts} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} host={host} applyView={applyView} showPicked={showPicked} />
-          <RimList byId={byId} colorBy={ui.colorBy} />
-          {healthView && <HealthLayer nodes={model.nodes} neighbors={neighbors} byId={byId} />}
-        </div>
-      ) : headerSlot ? (
-        createPortal(finder, headerSlot)
-      ) : (
-        finder
-      )}
-      {!shell && <ViewsBar model={model} visible={visible} onPick={applyView} />}
+      {/* the search line and the corner controls share one frame: it narrows while the side reader is open, so the
+          reader never covers them (the full chat folds the whole frame away with its right pane: the graph is not on show) */}
+      <div
+        className="pointer-events-none absolute top-0 transition-[left,right] duration-200 motion-reduce:transition-none"
+        hidden={foldedChat}
+        style={{
+          left: fullChat ? chatPanelWidth(true, false, undefined, paneW) : sparkOpen ? sparkPanelW : 0,
+          right: reader && !fullChat ? "min(34rem, 100%)" : 0,
+          bottom: fullChat && viewerShown ? `${viewerH}%` : 0,
+        }}
+      >
+        <HeaderFold />
+        <GraphShell
+          nodes={model.nodes}
+          links={model.links}
+          drawnBase={baseDrawn}
+          onScreen={visible}
+          byId={byId}
+          colorBy={ui.colorBy}
+          onFocus={(id) => (visible.has(id) ? focus(id) : showPicked([id]))}
+          onRead={openReader}
+          onShowExact={(ids, o) => showPicked(ids, true, o?.select ?? true)}
+          shownTypes={shownTypes}
+          onSubject={(s) => applySubject(s, schema, shownTypes)}
+          healthWord={healthOn}
+          onFit={() => ui.fit()}
+          onZoom={(f) => canvas.current?.zoomBy(f)}
+          onReheat={() => canvas.current?.reheat()}
+          onRefresh={onRefresh}
+          setParams={host.setParams}
+          top={shellTop}
+          views={calmViews}
+          onPickView={pickView}
+        />
+        <EmbeddingLayer nodes={model.nodes} neighbors={neighbors} />
+        <Corners nodes={model.nodes} relationKinds={relationKinds} relationCounts={relationCounts} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} host={host} applyView={applyView} showPicked={showPicked} />
+        <RimList byId={byId} colorBy={ui.colorBy} />
+        {healthView && <HealthLayer nodes={model.nodes} neighbors={neighbors} byId={byId} />}
+      </div>
       {((ui.view && !layerView) || note) && (
-        <div className={cn("pointer-events-auto absolute left-1/2 z-10 flex max-w-[min(28rem,calc(100%-8rem))] -translate-x-1/2 items-center gap-2 rounded-lg border bg-card px-2.5 py-1 text-xs shadow-[var(--shadow)]", shell ? "top-32" : headerSlot ? "top-14" : "top-24")} role="status">
+        <div className={cn("pointer-events-auto absolute left-1/2 z-10 flex max-w-[min(28rem,calc(100%-8rem))] -translate-x-1/2 items-center gap-2 rounded-lg border bg-card px-2.5 py-1 text-xs shadow-[var(--shadow)]", "top-32")} role="status">
           <span className="min-w-0 truncate">
             {ui.view && !layerView ? (
               <>
@@ -948,7 +880,6 @@ function Loaded({
         stats={stats}
         toolContext={toolContext}
       />
-      {!shell && legend}
       {ui.railOpen && <LabRail imp={imp} selected={selected} className={cn("absolute bottom-[66px] left-3.5 top-[66px] z-20", wide ? "w-72" : "w-[min(20rem,calc(100%-2rem))]")} />}
       {/* the hover card is the quick peek; the inspector and the reader are where a page is read, so it yields to them */}
       {!ui.railOpen && !showDetails && !reader && <HoverCard byId={byId} className="absolute bottom-[66px] left-3.5 z-20" />}
@@ -1040,8 +971,8 @@ function Loaded({
           onRead={openReader}
           onToggleSources={(ids) => ui.toggleReveal(ids)}
           relations={relations}
-          clearOfEdge={shell}
-          clearOfCorner={shell && cornersFlag}
+          clearOfEdge
+          clearOfCorner
         />
       )}
       {reader && !fullChat && <SideReader slug={reader.slug ?? reader.id} kb={host.foreignKb?.(reader.id)} title={reader.title || reader.id} pageHref={host.pageHref(reader.id)} onClose={() => ui.set({ readerSlug: null, readerSet: [] })} step={readerStep} />}
@@ -1064,7 +995,7 @@ function Loaded({
           }}
         />
       )}
-      {shell && <SparkPanelHost scope={search.scope} />}
+      <SparkPanelHost scope={search.scope} />
       {fullChat && !foldedChat && (
         <>
           {viewerShown && (

@@ -36,8 +36,7 @@ const open = async (path: string) => {
 describe("flag chat-full: the chat route is the graph with the full chat", () => {
   it("on: /chat/<id> and /chat?q= land on the graph with the chat param", () =>
     withFlag("chat-full", true, () =>
-      withFlag("spark-chat", true, () =>
-        withFlag("graph-shell", true, async () => {
+      withFlag("spark-chat", true, async () => {
           const deep = await open("/chat/kb-chat%3Aabc");
           await waitFor(() => expect(deep.state.location.pathname).toBe("/graph"));
           // the graph takes the param, opens the full chat and drops it from the address
@@ -50,7 +49,7 @@ describe("flag chat-full: the chat route is the graph with the full chat", () =>
           await waitFor(() => expect(useChatFull.getState().full).toBe(true));
           expect(useChatDock.getState().question).toBe("hello");
           expect(plain.state.location.search).toEqual({ scope: "s" });
-        }),
+        },
       ),
     ));
 

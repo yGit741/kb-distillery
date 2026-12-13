@@ -4,7 +4,7 @@ import { print } from "./layers/grammar";
 import { useLayers } from "./layers/store";
 
 /**
- * Think from the action menu (flag graph-intent): opens the quick capture with the pages attached. A page that is part
+ * Think from the action menu: opens the quick capture with the pages attached. A page that is part
  * of the focus brings the whole focus; when a view is applied its query lines ride along as a footer.
  */
 export function openCaptureAbout(ids: string[]): void {

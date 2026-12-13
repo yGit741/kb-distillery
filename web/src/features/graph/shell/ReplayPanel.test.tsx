@@ -91,7 +91,7 @@ beforeEach(() => {
 });
 
 // the replay is the show-thinking flag's off state
-const on = (fn: () => Promise<void>) => withFlag("graph-shell", true, () => withFlag("spark-chat", true, () => withFlag("show-thinking", false, fn)));
+const on = (fn: () => Promise<void>) => (withFlag("spark-chat", true, () => withFlag("show-thinking", false, fn)));
 const open = async (source?: DataSource) => {
   screenWith(source);
   await screen.findByTestId("graph-shell");
@@ -124,8 +124,7 @@ describe("flag spark-chat: replay how an answer was built", () => {
   });
 
   it("off: no control, and the control component renders nothing", async () => {
-    await withFlag("graph-shell", true, () =>
-      withFlag("spark-chat", false, async () => {
+    await (withFlag("spark-chat", false, async () => {
         storeChat(TRACE);
         screenWith();
         await screen.findByTestId("graph-shell");
@@ -135,8 +134,7 @@ describe("flag spark-chat: replay how an answer was built", () => {
         cleanup();
         render(<ReplayControl message={{ role: "assistant", content: ANSWER, trace: TRACE }} index={1} />);
         expect(control()).toBeNull();
-      }),
-    );
+      }));
   });
 
   it("scrubbing: opens on the last step; a click and the arrows change the lit set; Escape closes the replay, not the panel", async () => {
