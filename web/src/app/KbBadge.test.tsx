@@ -256,6 +256,24 @@ describe("a new knowledge base with its sources (kb.multi)", () => {
       }),
     ));
 
+  it("a refused move leaves no promise to ingest behind", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("kb.multi", true, async () => {
+        kbSwitchNav.reload = vi.fn();
+        const createKbWithSources = vi.fn(async (r: { id: string; name: string }) => ({ id: r.id, name: r.name, staged: ["a.md"], skipped: [] }));
+        open("/graph", { createKbWithSources, switchKb: async () => Promise.reject(new Error("an ingest job is still running here")), listKbKits: async () => ({ kits: [{ id: "base", description: "" }] }) });
+        await userEvent.click(await screen.findByRole("button", { name: "Knowledge bases" }));
+        await userEvent.click(await screen.findByRole("button", { name: /New knowledge base/ }));
+        const form = await screen.findByRole("form", { name: "New knowledge base" });
+        await userEvent.type(within(form).getByLabelText("Name"), "Gamma");
+        await userEvent.upload(within(form).getByTestId("kb-new-files"), [new File(["# A"], "a.md", { type: "text/markdown" })]);
+        await userEvent.click(within(form).getByRole("button", { name: "Create, open and ingest" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("an ingest job is still running here");
+        expect(sessionStorage.getItem(KB_INGEST_AFTER_SWITCH)).toBeNull();
+        expect(kbSwitchNav.reload).not.toHaveBeenCalled();
+      }),
+    ));
+
   it("the Ingest line starts the held sources at once after the move, and only then", async () => {
     sessionStorage.setItem(KB_INGEST_AFTER_SWITCH, "alpha");
     const ingestStaged = vi.fn(async () => ({ kb: "alpha", jobs: [{ name: "a.md", job_id: "j1" }], failed: [{ name: "b.md", error: "too big" }] }));

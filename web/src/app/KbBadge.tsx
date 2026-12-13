@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDataSource } from "@/api";
 import type { KbList } from "@/api/types";
 import { AddKnowledgeBase, useImportAdapter, type ImportAdapter } from "@/components/kb-import";
-import { NewKbForm, useKbSwitch } from "@/components/kbMulti";
+import { KB_INGEST_AFTER_SWITCH, NewKbForm, useKbSwitch } from "@/components/kbMulti";
 import { KbSearch, KbSizeChip, StarredRows, StarToggle } from "@/components/kbPicker";
 import { useFlag } from "@/flags/useFlag";
 import { formatKbs, matchesKb, parseKbs } from "@/lib/kbSelection";
@@ -254,7 +254,7 @@ function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNod
             </button>
           )}
           {multi && creating && (
-            <NewKbForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} onOpen={(id) => void sw.start(id, "/app/ingest")} />
+            <NewKbForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} onOpen={(id) => void sw.start(id, "/app/ingest", () => sessionStorage.setItem(KB_INGEST_AFTER_SWITCH, id))} />
           )}
           {sw.switching && (
             <p role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">

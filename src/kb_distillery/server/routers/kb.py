@@ -3,6 +3,8 @@
 POST /api/kb (a new, empty knowledge base), POST /api/kb/new (a new one with its sources held for the ingest),
 GET /api/kb/staged and POST /api/kb/staged/ingest (the held sources of this one) and POST /api/kb/switch (this server
 restarts itself on another one)."""
+import shutil
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
@@ -93,7 +95,7 @@ _NEW_FIELDS = ("id", "name", "kit", "folder")
 async def create_kb_with_sources(request: Request):
     if (request.headers.get("content-type") or "").lower().startswith("multipart/"):
         form = await request.form()
-        fields = {k: str(form.get(k) or "") for k in _NEW_FIELDS}
+        fields = {k: (v if isinstance(v := form.get(k), str) else "") for k in _NEW_FIELDS}
         files = [(f.filename or "", await f.read()) for f in form.getlist("files") if hasattr(f, "read")]
     else:
         try:
@@ -114,8 +116,13 @@ def _create_with_sources(fields: dict, files: list) -> dict:
         kb_id, name = svc.check_create(fields["id"], fields["name"])
         if folder:
             kb_staged.check_folder(folder)               # a bad folder is refused before anything is made
-        init_kb.create(kb_id, name, fields["kit"] or "base", kbconfig.bases_dir())
-        held = kb_staged.hold_folder(kb_id, folder) if folder else kb_staged.hold_files(kb_id, files)
+        root = init_kb.create(kb_id, name, fields["kit"] or "base", kbconfig.bases_dir())
+        try:
+            held = kb_staged.hold_folder(kb_id, folder) if folder else kb_staged.hold_files(kb_id, files)
+        except (OSError, kb_staged.StagedError) as e:   # nothing half made: the new folder goes, so the id is free again
+            kb_staged.drop(kb_id)
+            shutil.rmtree(root, ignore_errors=True)
+            raise kb_staged.StagedError(f"the sources could not be held ({e}); nothing was created") from None
     except svc.KbActionError as e:
         raise _refuse(e) from None
     except kb_staged.StagedError as e:

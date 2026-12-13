@@ -223,7 +223,8 @@ def test_new_holds_dropped_files_outside_the_kb(bases):
 
 
 @pytest.mark.flag("kb.multi", True)
-def test_new_from_a_folder_takes_its_raw_and_refuses_an_empty_one(bases, tmp_path):
+def test_new_from_a_folder_takes_its_raw_and_refuses_an_empty_one(bases, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
     src = tmp_path / "project"
     (src / "raw" / "deep").mkdir(parents=True)
     (src / "raw" / "a.md").write_text("# A\n")
@@ -263,3 +264,36 @@ def test_staged_sources_are_ingested_once_the_app_runs_on_the_kb(bases, monkeypa
         assert r.json()["failed"] == [{"name": "bad.md", "error": "nope"}]
         assert started == [("good.md", b"# G\n")]
         assert c.get("/api/kb/staged").json()["files"] == ["bad.md"]      # a refused source stays held
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_new_refuses_a_folder_outside_home_and_home_itself(bases, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "a.md").write_text("# A\n")
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "b.md").write_text("# B\n")
+    monkeypatch.setenv("HOME", str(home))
+    with TestClient(create_app()) as c:
+        for folder in (str(home), str(tmp_path / "elsewhere"), "/"):
+            r = c.post("/api/kb/new", json={"id": "eps", "folder": folder}, headers=ORIGIN)
+            assert r.status_code == 422 and "home folder" in r.json()["detail"], folder
+    assert not (bases / "eps").exists()
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_a_stale_held_set_is_replaced_and_a_failed_hold_leaves_nothing(bases, monkeypatch):
+    from kb_distillery.services import kb_staged
+    old = bases / ".staged" / "gamma"
+    old.mkdir(parents=True)
+    (old / "old.md").write_text("# old\n")
+    with TestClient(create_app()) as c:
+        r = c.post("/api/kb/new", data={"id": "gamma"}, files=[("files", ("new.md", b"# N\n"))], headers=ORIGIN)
+        assert r.status_code == 200 and sorted(os.listdir(old)) == ["new.md"]
+
+        def broken(kb_id, files):
+            raise OSError("disk full")
+        monkeypatch.setattr(kb_staged, "hold_files", broken)
+        r = c.post("/api/kb/new", data={"id": "zeta"}, files=[("files", ("a.md", b"# A\n"))], headers=ORIGIN)
+        assert r.status_code == 422 and "nothing was created" in r.json()["detail"]
+    assert not (bases / "zeta").exists() and not (bases / ".staged" / "zeta").exists()

@@ -70,12 +70,14 @@ export function useKbSwitch() {
     }, kbSwitchTiming.pollMs);
   };
 
-  /** `next`: the page to load once the app serves `id` (the Start page when absent). */
-  const start = async (id: string, next?: string) => {
+  /** `next`: the page to load once the app serves `id` (the Start page when absent); `accepted` runs once the server
+   * has agreed to restart (a refused switch leaves no trace). */
+  const start = async (id: string, next?: string, accepted?: () => void) => {
     if (switching) return;
     setError("");
     try {
       const out = await ds.switchKb(id);
+      accepted?.();
       setSwitching({ to: out.to, name: out.name });
       wait(out.to, Date.now(), next);
     } catch (e) {
@@ -145,7 +147,6 @@ export function NewKbForm({ onDone, onCancel, onOpen }: { onDone: (id: string) =
       if (list) qc.setQueryData(["kb-list"], list);
       else void qc.invalidateQueries({ queryKey: ["kb-list"] });
       if (out && out.staged.length && onOpen) {
-        sessionStorage.setItem(KB_INGEST_AFTER_SWITCH, out.id);
         setHeld(out);
         onOpen(out.id);
         return;
@@ -274,7 +275,7 @@ export function NewKbForm({ onDone, onCancel, onOpen }: { onDone: (id: string) =
         <p role="status" className="text-xs text-muted-foreground">
           {held.staged.length
             ? onOpen
-              ? `${held.name} is made with ${held.staged.length} held ${held.staged.length === 1 ? "source" : "sources"}: opening it…`
+              ? `${held.name} is made with ${held.staged.length} held ${held.staged.length === 1 ? "source" : "sources"}; the app opens it to ingest them.`
               : `${held.name} is made with ${held.staged.length} held ${held.staged.length === 1 ? "source" : "sources"}: switch to it to ingest them.`
             : `${held.name} is made, but none of the sources can be ingested.`}
           {held.skipped.length > 0 && ` Skipped: ${held.skipped.map((s) => `${s.name} (${s.why})`).join(", ")}.`}
