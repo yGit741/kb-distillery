@@ -101,6 +101,8 @@ export function createEmbeddedDataSource(blob: ShareBlob | undefined = globalThi
     getRawCard: absent,
     rawThumbUrl: () => null,
     rawFileUrl: () => null,
+    getRawTranscript: absent,
+    getRawText: absent,
     digestRaw: absent,
     previewDigest: absent,
     startIngest: absent,

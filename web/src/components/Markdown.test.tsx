@@ -194,3 +194,19 @@ describe("figures of a transcribed PDF", () => {
     expect(list.querySelectorAll(".katex").length).toBe(1);
   });
 });
+
+describe("Markdown direction and line breaks", () => {
+  it("lets each block pick its direction from its own text, and keeps code left to right", async () => {
+    const { container } = await renderMd("# Title\n\nשלום עולם\n\n- one\n\n> quote\n\n```\ncode\n```\n");
+    for (const sel of ["h1", "p", "li", "blockquote"]) expect(container.querySelector(sel)).toHaveAttribute("dir", "auto");
+    expect(container.querySelector("pre")).not.toHaveAttribute("dir");
+  });
+
+  it("keeps the line breaks of the source only with breaks", async () => {
+    const plain = await renderMd("one\ntwo");
+    expect(plain.container.querySelector("br")).toBeNull();
+    plain.unmount();
+    const kept = await renderMd("one\ntwo", { breaks: true });
+    expect(kept.container.querySelectorAll("p br")).toHaveLength(1);
+  });
+});
