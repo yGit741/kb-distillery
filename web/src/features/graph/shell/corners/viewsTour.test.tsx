@@ -136,7 +136,7 @@ describe("graph-views tour", () => {
             act(() => void runTour(VIEWS_TOUR));
             await vi.waitFor(() => expect(document.querySelector(".gt-card h4")?.textContent).toBe("The graph opens on Concepts"), { timeout: 5000 });
             await next("Your views hang from the pin");
-            await next("Both ends fade");
+            await next("The wheel turns the loop"); // graph.artifacts is on in the local app
             await next("One fold, everywhere");
             await next("The bar folds from one spot");
             // the press it acted out brought the bar back, whatever it was before

@@ -46,7 +46,7 @@ created = 2026-10-25
 expires = 2027-01-23
 kind = "runtime"
 default = false
-envs = { local = false, private = false, public = false }
+envs = { local = true, private = false, public = false }
 
 [[flag]]
 name = "screen.think"
@@ -93,7 +93,7 @@ name = "parsed-pdf"
 description = "Parsed PDF pages: a closed-world verifier checks parser Markdown against the PDF text layer and stores verified pages under meta/parsed/<raw-sha1>/ (kb.parse). Dark until the holdout passes."
 owner = "maintainer"
 created = 2026-11-01
-expires = 2027-01-29
+expires = 2027-02-28
 kind = "runtime"
 default = false
 envs = { local = false, private = false, public = false }
@@ -113,17 +113,7 @@ name = "agent-mode"
 description = "Agent mode in the chat: effort, model and budget per turn, web tools, whitelisted skills and attachments. Dark until the last PR of the round; localhost only (never on the deployed site)."
 owner = "maintainer"
 created = 2026-11-03
-expires = 2027-01-31
-kind = "runtime"
-default = false
-envs = { local = false, private = false, public = false }
-
-[[flag]]
-name = "inbox-pickup"
-description = "The nightly daily-sync also pulls the site's upload inbox: each pending bundle is imported as a new kb on this Mac (never published) and reported back. Dark until the owner has set up the R2 bucket and the inbox token."
-owner = "maintainer"
-created = 2026-11-03
-expires = 2027-01-31
+expires = 2027-02-28
 kind = "runtime"
 default = false
 envs = { local = false, private = false, public = false }
@@ -356,7 +346,7 @@ created = 2026-11-20
 expires = 2027-02-17
 kind = "runtime"
 default = false
-envs = { local = false, private = false, public = false }
+envs = { local = true, private = false, public = false }
 
 [[flag]]
 name = "ui.review-page"

@@ -55,4 +55,3 @@ unset TOKEN
 
 3. Bind the bucket: add `inbox_bucket = "kb-inbox"` under `[worker]` in `~/.config/kb-distillery/share.toml` (or set `KB_SHARE_INBOX_BUCKET`); the next deploy renders the binding `KB_INBOX`. Until then the inbox routes answer 503 and `validate` still works.
 4. Deploy as usual. The deploy bundles the checker into the Worker (how: the "upload inbox" section of `publish.md` in the base kit's docs).
-5. Optionally turn on `inbox-pickup` for the nightly run.
