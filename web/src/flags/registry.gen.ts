@@ -199,7 +199,7 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     }
   },
   "kb.multi": {
-    "description": "Header menu: switch the app to another knowledge base (the server restarts itself on it) and create a new, empty one. Needs kb-view for the menu.",
+    "description": "Header menu: switch the app to another knowledge base (the server restarts itself on it) and create a new one, empty or from dropped files or a folder; the app then opens it and ingests the sources. Needs kb-view for the menu.",
     "owner": "maintainer",
     "created": "2026-11-28",
     "expires": "2027-02-20",

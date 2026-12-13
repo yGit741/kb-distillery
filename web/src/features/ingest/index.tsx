@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { useVariant } from "@/components/variants";
+import { StagedSources } from "@/components/kbMulti";
 import { useFlag } from "@/flags/useFlag";
 import { LifecycleScreen } from "@/features/lifecycle/LifecycleScreen";
 import { PipelineScreen } from "@/features/pipeline/PipelineScreen";
@@ -34,9 +35,16 @@ function AddFlow() {
         <h1 className="text-xl font-semibold">Ingest</h1>
         <p className="text-sm text-muted-foreground">Add a paper or an article. The new pages come back as a proposal you review.</p>
       </header>
+      <HeldSources />
       {wizard ? <WizardLayout flow={flow} /> : <SingleLayout flow={flow} />}
     </div>
   );
+}
+
+/** Flag kb.multi: sources held for a knowledge base made with its files (the header's New knowledge base). */
+function HeldSources() {
+  const multi = useFlag("kb.multi");
+  return multi ? <StagedSources /> : null;
 }
 
 function IngestHealth() {
@@ -57,6 +65,7 @@ export default function IngestScreen() {
   const open = (t: IngestTab) => void navigate({ to: ".", search: { tab: t === "overview" ? undefined : t } as never });
   return (
     <div className="flex flex-col gap-4">
+      <HeldSources />
       <div className="flex gap-1 border-b" role="tablist" aria-label="Ingest sections">
         {INGEST_TABS.map((t) => (
           <button

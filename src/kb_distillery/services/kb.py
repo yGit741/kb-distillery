@@ -224,6 +224,11 @@ class KbActionError(Exception):
         self.status = status
 
 
+def active_id() -> str | None:
+    """The id of the knowledge base this app serves; None when it serves none."""
+    return paths.KB.id if paths.KB else None
+
+
 def multi_on() -> bool:
     from kb_distillery.services.pages import _flag_on
     return bool(_flag_on(MULTI_FLAG))

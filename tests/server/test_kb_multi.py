@@ -191,3 +191,75 @@ def test_one_restart_at_a_time(restarts, monkeypatch):
     finally:
         relaunch._pending.cancel()
     assert restarts == []
+
+
+# --- a new knowledge base with its sources (POST /api/kb/new), held until the app runs on it -------------------------
+@pytest.mark.flag("kb.multi", False)
+def test_new_with_sources_off_serves_nothing(bases):
+    with TestClient(create_app()) as c:
+        r = c.post("/api/kb/new", data={"id": "gamma"}, files=[("files", ("a.md", b"# A\n"))], headers=ORIGIN)
+        assert r.status_code == 404
+        assert c.get("/api/kb/staged").status_code == 404
+        assert c.post("/api/kb/staged/ingest", headers=ORIGIN).status_code == 404
+    assert not (bases / "gamma").exists() and not (bases / ".staged").exists()
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_new_holds_dropped_files_outside_the_kb(bases):
+    files = [("files", ("paper.pdf", b"%PDF-1.4 x")), ("files", ("notes.md", b"# Notes\n")),
+             ("files", ("photo.png", b"\x89PNG")), ("files", ("empty.txt", b"")), ("files", ("../escape.md", b"# E\n"))]
+    with TestClient(create_app()) as c:
+        r = c.post("/api/kb/new", data={"id": "gamma", "name": "Gamma"}, files=files, headers=ORIGIN)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["id"] == "gamma" and out["name"] == "Gamma"
+    assert sorted(out["staged"]) == ["escape.md", "notes.md", "paper.pdf"]
+    assert {s["name"] for s in out["skipped"]} == {"photo.png", "empty.txt"}
+    held = bases / ".staged" / "gamma"
+    assert sorted(os.listdir(held)) == ["escape.md", "notes.md", "paper.pdf"]
+    assert (bases / "gamma" / "kb.toml").is_file()
+    assert not (bases / "escape.md").exists()
+    assert "gamma" in kbconfig.discover() and ".staged" not in kbconfig.discover()
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_new_from_a_folder_takes_its_raw_and_refuses_an_empty_one(bases, tmp_path):
+    src = tmp_path / "project"
+    (src / "raw" / "deep").mkdir(parents=True)
+    (src / "raw" / "a.md").write_text("# A\n")
+    (src / "raw" / "deep" / "b.html").write_text("<p>b</p>")
+    (src / "raw" / ".hidden.md").write_text("# H\n")
+    (src / "outside.md").write_text("# not in raw\n")
+    (tmp_path / "nothing").mkdir()
+    with TestClient(create_app()) as c:
+        bad = c.post("/api/kb/new", json={"id": "delta", "folder": str(tmp_path / "nothing")}, headers=ORIGIN)
+        assert bad.status_code == 422 and not (bases / "delta").exists()      # refused before anything is made
+        r = c.post("/api/kb/new", json={"id": "delta", "folder": str(src)}, headers=ORIGIN)
+    assert r.status_code == 200, r.text
+    assert sorted(r.json()["staged"]) == ["a.md", "b.html"] and r.json()["source"] == str(src.resolve())
+    assert (src / "raw" / "a.md").is_file()       # copied, never moved
+
+
+@pytest.mark.flag("kb.multi", True)
+def test_staged_sources_are_ingested_once_the_app_runs_on_the_kb(bases, monkeypatch):
+    from kb_distillery.services import ingest_ui
+    started = []
+
+    def fake_start(name, data, **_):
+        if name == "bad.md":
+            raise ingest_ui.IngestError(415, "nope")
+        started.append((name, data))
+        return {"job_id": f"job-{name}"}
+
+    monkeypatch.setattr(ingest_ui, "start_file", fake_start)
+    with TestClient(create_app()) as c:
+        files = [("files", ("good.md", b"# G\n")), ("files", ("bad.md", b"# B\n"))]
+        assert c.post("/api/kb/new", data={"id": "gamma"}, files=files, headers=ORIGIN).status_code == 200
+        monkeypatch.setattr(paths, "KB", SimpleNamespace(id="gamma", name="Gamma", root=str(bases / "gamma")))
+        assert c.get("/api/kb/staged").json() == {"kb": "gamma", "files": ["bad.md", "good.md"]}
+        r = c.post("/api/kb/staged/ingest", headers=ORIGIN)
+        assert r.status_code == 200, r.text
+        assert r.json()["jobs"] == [{"name": "good.md", "job_id": "job-good.md"}]
+        assert r.json()["failed"] == [{"name": "bad.md", "error": "nope"}]
+        assert started == [("good.md", b"# G\n")]
+        assert c.get("/api/kb/staged").json()["files"] == ["bad.md"]      # a refused source stays held

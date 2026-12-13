@@ -103,3 +103,38 @@ class KbSwitch(ApiModel):
     previous: str | None            # the id this app served until now
     to: str
     name: str
+
+
+class KbSkipped(ApiModel):
+    name: str
+    why: str
+
+
+class KbNew(ApiModel):
+    """A new knowledge base and the sources held for its ingest; POST /api/kb/switch opens it."""
+    id: str
+    name: str
+    staged: list[str]               # names held in the bases dir until the app runs on it
+    skipped: list[KbSkipped] = []   # files not held, each with the reason
+    source: str | None = None       # the folder they were copied from, when one was given
+
+
+class KbStaged(ApiModel):
+    kb: str | None
+    files: list[str]                # sources held for this knowledge base, not yet ingested
+
+
+class KbStagedJob(ApiModel):
+    name: str
+    job_id: str
+
+
+class KbStagedFailure(ApiModel):
+    name: str
+    error: str
+
+
+class KbStagedIngest(ApiModel):
+    kb: str | None
+    jobs: list[KbStagedJob]         # one ingest job per source; each ends as a proposal on Review
+    failed: list[KbStagedFailure] = []   # refused sources stay held

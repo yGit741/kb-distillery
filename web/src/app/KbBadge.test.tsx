@@ -8,7 +8,7 @@ import type { DataSource } from "@/api";
 import type { KbInfo, KbList } from "@/api/types";
 import { sampleSnapshot } from "@/features/graph/fixtures";
 import { withFlag } from "@/flags/testing";
-import { kbSwitchNav, kbSwitchTiming } from "@/components/kbMulti";
+import { KB_INGEST_AFTER_SWITCH, kbSwitchNav, kbSwitchTiming, StagedSources } from "@/components/kbMulti";
 import { mockDataSource } from "@/test/datasource";
 
 // the menu drives the graph screen; its canvas needs a real 2D context, which jsdom has not
@@ -156,7 +156,7 @@ describe("header knowledge base menu: switch and create (kb.multi)", () => {
         await menu();
         await screen.findByRole("checkbox", { name: /Beta/ });
         expect(screen.queryByRole("button", { name: /Switch to/ })).toBeNull();
-        expect(screen.queryByRole("button", { name: /New empty knowledge base/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /New knowledge base/ })).toBeNull();
       }),
     ));
 
@@ -207,7 +207,7 @@ describe("header knowledge base menu: switch and create (kb.multi)", () => {
         const createKb = vi.fn(async (r: { id: string; name: string; kit: string }) => list([row(r.id, r.name)]));
         open("/graph", { createKb, listKbKits: async () => ({ kits: [{ id: "base", description: "A small general knowledge base." }, { id: "research", description: "" }] }) });
         await menu();
-        await userEvent.click(await screen.findByRole("button", { name: /New empty knowledge base/ }));
+        await userEvent.click(await screen.findByRole("button", { name: /New knowledge base/ }));
         const form = await screen.findByRole("form", { name: "New knowledge base" });
         await userEvent.type(within(form).getByLabelText("Name"), "My Notes 2");
         expect(within(form).getByLabelText("Id (folder name)")).toHaveValue("my-notes-2");
@@ -218,6 +218,80 @@ describe("header knowledge base menu: switch and create (kb.multi)", () => {
         expect(screen.queryByRole("form", { name: "New knowledge base" })).toBeNull();
       }),
     ));
+});
+
+describe("a new knowledge base with its sources (kb.multi)", () => {
+  const reload = kbSwitchNav.reload;
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    useHeaderFold.setState({ folded: false });
+  });
+  afterEach(() => {
+    kbSwitchNav.reload = reload;
+  });
+
+  it("dropped files are held, the app moves onto the new knowledge base and lands on Ingest", () =>
+    withFlag("kb-view", true, () =>
+      withFlag("kb.multi", true, async () => {
+        let serving = "alpha";
+        const createKbWithSources = vi.fn(async (r: { id: string; name: string }) => ({ id: r.id, name: r.name, staged: ["a.md"], skipped: [{ name: "x.png", why: "not read" }] }));
+        const switchKb = vi.fn(async (id: string) => ((serving = id), { previous: "alpha", to: id, name: "Gamma" }));
+        kbSwitchNav.reload = vi.fn();
+        open("/graph", { getKb: async () => ({ ...info, id: serving }) as KbInfo, createKbWithSources, switchKb, listKbKits: async () => ({ kits: [{ id: "base", description: "" }] }) });
+        await userEvent.click(await screen.findByRole("button", { name: "Knowledge bases" }));
+        await userEvent.click(await screen.findByRole("button", { name: /New knowledge base/ }));
+        const form = await screen.findByRole("form", { name: "New knowledge base" });
+        await userEvent.type(within(form).getByLabelText("Name"), "Gamma");
+        await userEvent.upload(within(form).getByTestId("kb-new-files"), [new File(["# A"], "a.md", { type: "text/markdown" })]);
+        expect(within(form).getByTestId("kb-new-picked")).toHaveTextContent("1 source: a.md");
+        await userEvent.click(within(form).getByRole("button", { name: "Create, open and ingest" }));
+        await waitFor(() => expect(createKbWithSources).toHaveBeenCalled());
+        const req = createKbWithSources.mock.calls[0]![0] as unknown as { id: string; files: File[] };
+        expect(req.id).toBe("gamma");
+        expect(req.files.map((f) => f.name)).toEqual(["a.md"]);
+        expect(sessionStorage.getItem(KB_INGEST_AFTER_SWITCH)).toBe("gamma");
+        expect(switchKb).toHaveBeenCalledWith("gamma");
+        await waitFor(() => expect(kbSwitchNav.reload).toHaveBeenCalledWith("gamma", "/app/ingest"), { timeout: 4000 });
+      }),
+    ));
+
+  it("the Ingest line starts the held sources at once after the move, and only then", async () => {
+    sessionStorage.setItem(KB_INGEST_AFTER_SWITCH, "alpha");
+    const ingestStaged = vi.fn(async () => ({ kb: "alpha", jobs: [{ name: "a.md", job_id: "j1" }], failed: [{ name: "b.md", error: "too big" }] }));
+    const ds = mockDataSource({ getKb: async () => info, getStagedSources: async () => ({ kb: "alpha", files: ["a.md", "b.md"] }), ingestStaged });
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { DataSourceProvider } = await import("@/api");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DataSourceProvider source={ds}>
+          <StagedSources />
+        </DataSourceProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/1 source is being read/)).toBeInTheDocument();
+    expect(screen.getByText(/b.md: too big/)).toBeInTheDocument();
+    expect(ingestStaged).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(KB_INGEST_AFTER_SWITCH)).toBeNull();
+  });
+
+  it("without the move the Ingest line offers the held sources and waits", async () => {
+    const ingestStaged = vi.fn(async () => ({ kb: "alpha", jobs: [], failed: [] }));
+    const ds = mockDataSource({ getKb: async () => info, getStagedSources: async () => ({ kb: "alpha", files: ["a.md"] }), ingestStaged });
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { DataSourceProvider } = await import("@/api");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DataSourceProvider source={ds}>
+          <StagedSources />
+        </DataSourceProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/1 source is held for this knowledge base/)).toBeInTheDocument();
+    expect(ingestStaged).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Ingest them" }));
+    expect(ingestStaged).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("header title without an import adapter", () => {

@@ -30,6 +30,12 @@ export interface DataSource {
   createKb(req: { id: string; name: string; kit: string }): Promise<T.KbList>;
   /** Local app only (flag kb.multi): the server restarts on another knowledge base; ask getKb until its id is `to`. */
   switchKb(id: string): Promise<T.KbSwitch>;
+  /** Local app only (flag kb.multi): create a knowledge base with dropped files or a folder on this machine held for its ingest. */
+  createKbWithSources(req: { id: string; name: string; kit: string; files?: File[]; folder?: string }): Promise<T.KbNew>;
+  /** Local app only (flag kb.multi): the sources held for this knowledge base's ingest. */
+  getStagedSources(): Promise<T.KbStaged>;
+  /** Local app only (flag kb.multi): start one ingest job per held source. */
+  ingestStaged(): Promise<T.KbStagedIngest>;
   /** Local app only: dry run of importing an OKF bundle (.zip upload or git URL) as a new knowledge base. */
   previewKbImport(req: T.KbImportRequest): Promise<T.KbImportPreview>;
   /** Local app only: import it. */

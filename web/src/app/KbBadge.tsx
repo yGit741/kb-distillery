@@ -250,10 +250,12 @@ function KbMenu({ title, active, activeName, readOnly }: { title: React.ReactNod
               onClick={() => setCreating(true)}
             >
               <Plus aria-hidden className="size-3.5" />
-              New empty knowledge base
+              New knowledge base
             </button>
           )}
-          {multi && creating && <NewKbForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />}
+          {multi && creating && (
+            <NewKbForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} onOpen={(id) => void sw.start(id, "/app/ingest")} />
+          )}
           {sw.switching && (
             <p role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">
               Switching to {sw.switching.name}. The app restarts and reloads by itself.
