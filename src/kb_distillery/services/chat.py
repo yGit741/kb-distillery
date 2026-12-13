@@ -80,15 +80,26 @@ SCOPE_SUMMARY_CHARS = 100
 SCOPE_UNCOVERED_CAP = 100  # undigested files listed in a scoped system prompt
 PHRASE_BONUS = 15         # every word of the slug appears in the question ("tensor rank" → tensor-rank)
 
+ANSWER_STYLE = """\
+How to answer (the mode above wins on tone, length and shape):
+- Talk like a colleague who knows these notes well, not like a wiki page. Answer first, in plain sentences.
+- Size the answer to the question: a quick question gets a few sentences. No headings, tables or
+  "Overview / Key points / Summary" scaffolding unless the user asks for a write-up or the mode calls for it.
+- Use what is relevant and link the page for the rest; do not restate whole pages.
+- Link a page once where you rely on it; you do not need a citation after every sentence.
+- End with one short follow-up question or next step only when it genuinely helps."""
+
 FIXED_SUFFIX = """\
 ---
 How this chat works (always applies):
 - Each user turn may start with <kb-pages>: wiki pages from the user's knowledge base,
   retrieved for that turn. Pages from earlier turns stay in the conversation.
-- Cite a page as a markdown link `[Title](slug.md)` using its exact slug, whenever you draw on it.
-- If the pages do not cover something, say so plainly before adding anything from general knowledge,
-  and mark that part as not from the KB.
-- Write math in LaTeX with $…$ and $$…$$."""
+- Cite a page as a markdown link `[Title](slug.md)` using its exact slug when you draw on it.
+- If the pages do not cover something, say so in a short line; anything you add from general knowledge,
+  mark as not from the KB.
+- Write math in LaTeX with $…$ and $$…$$.
+
+""" + ANSWER_STYLE
 
 
 # ── API key ────────────────────────────────────────────────────────────────

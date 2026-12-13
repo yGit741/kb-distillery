@@ -166,6 +166,10 @@ export interface DataSource {
   rawThumbUrl(path: string, width: number): string | null;
   /** The raw file itself (local only). */
   rawFileUrl(path: string): string | null;
+  /** The stored transcript of a raw PDF as Markdown (`available` false when there is none; local app only). */
+  getRawTranscript(path: string): Promise<T.RawTranscript>;
+  /** A raw text file (a clipped post) as text (local app only). */
+  getRawText(path: string): Promise<string>;
   digestRaw(path: string): Promise<T.DigestResult>;
   /** Digest jobs (local app only). A preview makes no model call; `backend` picks one of subscription | api | batch, else the billing defaults choose. */
   previewDigest(raws: string[], backend?: string): Promise<T.DigestPreview>;

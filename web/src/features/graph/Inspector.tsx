@@ -1,4 +1,4 @@
-import { Star, X } from "lucide-react";
+import { Lock, LockOpen, Shield, Star, X } from "lucide-react";
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { useFlag } from "@/flags/useFlag";
 import type { GRelation } from "./types";
 import { swatchColor } from "./nodeColor";
 import { useFavorites } from "./favorites/store";
+import { NEXT_LEVEL, useProtect } from "./protect/store";
 import { LINE_COPY } from "./shell/copy";
 import { useCapabilities } from "./shell/capabilities";
 
@@ -69,6 +70,30 @@ function FavoriteControl({ id }: { id: string }) {
       title={C.toggle(on)}
       className="mt-0.5 grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => void useFavorites.getState().toggle(id)}
+    >
+      {icon}
+    </button>
+  );
+}
+
+/** The lock beside the star: steps none -> structure -> content -> none; on the share build or another KB's page only the
+ *  mark of a protected page. */
+function ProtectControl({ id, readOnly }: { id: string; readOnly?: boolean }) {
+  const level = useProtect((s) => s.levels[id]);
+  const caps = useCapabilities();
+  const C = LINE_COPY.protect;
+  const Icon = level === "content" ? Lock : level === "structure" ? Shield : LockOpen;
+  const icon = <Icon aria-hidden className={cn("size-4", level && "text-foreground")} strokeWidth={1.6} />;
+  if (!caps.favoriteToggle || readOnly) return level ? <span role="img" aria-label={C.mark(level)} title={C.mark(level)} className="mt-0.5 text-muted-foreground">{icon}</span> : null;
+  const now = level ?? "none";
+  return (
+    <button
+      type="button"
+      aria-label={C.toggle(now)}
+      title={C.toggle(now)}
+      data-level={now}
+      className="mt-0.5 grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => void useProtect.getState().set(id, NEXT_LEVEL[now])}
     >
       {icon}
     </button>
@@ -143,6 +168,7 @@ function One({ n, byId, neighbors, colorBy, revealed, pageHref, onFocus, onRead,
       </div>
       <div className="flex items-start gap-1.5">
         <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug">{n.title || n.id}</h2>
+        {intent && <ProtectControl id={n.id} readOnly={!!host.foreignKb?.(n.id)} />}
         {intent && <FavoriteControl id={n.id} />}
       </div>
       <div className="flex flex-wrap gap-1.5">

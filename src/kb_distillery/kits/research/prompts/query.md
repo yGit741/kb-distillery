@@ -1,5 +1,5 @@
 ---
-title: Query
+title: Ask
 description: Answer from the notes only, with citations
 order: 1
 ---

@@ -232,7 +232,7 @@ def build_page(slug, view=None):
         if v in (None, "", []):
             continue
         fm_clean[k] = page_frontmatter.display(k, v)
-    return {
+    out_page = {
         "card": _card(slug, pages, out, inn, root),
         "kb": view.id if view else _active_id(),
         "read_only": bool(view and not view.active),
@@ -244,6 +244,22 @@ def build_page(slug, view=None):
         "broken": sorted(t for t in all_out if t and t not in pages),
         "suggested": _suggest(slug, out, inn),
     }
+    if fm.get("review") not in (None, ""):             # a reviewed paper: the post tab's label (other pages' payload is unchanged)
+        out_page["review_label"] = _review_label(root)
+    return out_page
+
+
+def _review_label(root):
+    """The tab label of a reviewed paper's post: `[digest.review] reviewer` of the kb's kb.toml gives "<reviewer>'s Post", else "Post"."""
+    from kb_distillery.config import kb as kbconfig
+    from kb_distillery.config import paths
+    try:
+        cfg = paths.KB if root is None or (paths.KB and paths.KB.root == root) else kbconfig.load_dir(root, strict=False)
+    except kbconfig.KbConfigError:
+        cfg = None
+    review = cfg.section("digest").get("review") if cfg else None
+    name = str(review.get("reviewer") or "").strip() if isinstance(review, dict) else ""
+    return f"{name}'s Post" if name else "Post"
 
 
 def _active_id():

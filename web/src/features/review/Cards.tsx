@@ -13,6 +13,7 @@ const PRODUCER: Record<string, string> = { ingest: "ingest", chat: "page chat", 
 /** What a card is about, said as facts the owner can check (never a score). */
 export function signals(c: Card): { text: string; tone: "bad" | "warn" | "muted" }[] {
   const out: { text: string; tone: "bad" | "warn" | "muted" }[] = [];
+  if (c.protected && c.tier === "explicit") out.push({ text: `protected page (${c.protected}): accept it yourself, with the button or A`, tone: "warn" });
   for (const f of c.findings) out.push({ text: f.message, tone: f.severity === "error" ? "bad" : f.severity === "warning" ? "warn" : "muted" });
   const cites = (s: string) => (s.match(/\[\^[^\]]+\]/g) ?? []).length;
   if (c.hunk.op === "edit_page" && cites(c.hunk.after) < cites(c.hunk.before)) out.push({ text: "removes a citation", tone: "warn" });

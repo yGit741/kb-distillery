@@ -78,6 +78,7 @@ import { formatOfPath } from "../corpusRows";
 import { useLayer } from "../layerStore";
 import { favoriteRows, groupedRows } from "./groupedRows";
 import { useFavorites } from "../favorites/store";
+import { useProtect } from "../protect/store";
 import { buildSearchIndex, withNames, type RowTarget } from "./searchGroups";
 import { placeFor, SHELL_TOP, useFrameWidth, viewSwitchBox } from "./layout";
 import { useViewSwitchPlace } from "./corners/SubjectToggle";
@@ -277,7 +278,10 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
   );
   const kbName = kbQ.data?.name ?? "Knowledge Base";
   useEffect(() => {
-    if (intent && (live || caps.favoriteMark)) void useFavorites.getState().load();
+    if (intent && (live || caps.favoriteMark)) {
+      void useFavorites.getState().load();
+      void useProtect.getState().load();
+    }
   }, [intent, live, caps.favoriteMark, nodes, kbQ.data?.id]);
   // flag graph-intent: the tier-1 index, built once per graph load (page entries) and joined with the small name lists
   const baseIndex = useMemo(() => (intent ? buildSearchIndex(nodes) : null), [intent, nodes]);

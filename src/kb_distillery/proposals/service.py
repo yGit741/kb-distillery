@@ -13,6 +13,7 @@ from kb_distillery.config.paths import vault_root
 from kb_distillery.proposals import apply as applier
 from kb_distillery.ops import core as opscore
 from kb_distillery.proposals import checks, checks_semantic, diff, store, trust
+from kb_distillery.vault import protect as pv
 from kb_distillery.proposals.model import (DECISIONS, ProposalError, new_id, now, sha, touched_slugs, validate_ops,
                                            validate_producer)
 
@@ -36,11 +37,32 @@ def _klass(h):
     return h.get("klass") or trust.classify_hunk(h)
 
 
+def protect_levels(root, p=None) -> dict:
+    """{slug: structure | content}: the protected pages (meta/protect.json), only those this proposal touches when `p`
+    is given. A damaged file protects nothing here, as in the commit guard; the owner fixes it with `ops protect`."""
+    try:
+        levels = pv.load(root)
+    except pv.ProtectError:
+        return {}
+    return levels if p is None else {s: lv for s, lv in levels.items() if s in (p.get("base") or {})}
+
+
+def needs_owner(p, h, levels) -> bool:
+    """True when hunk `h` touches a protected page in a way only the owner's own accept can approve."""
+    return pv.hunk_needs_owner(levels.get(h.get("slug")), h, p["producer"]["kind"] == "restructure")
+
+
+def hunk_tier(p, h, cfg, levels) -> str:
+    """The hunk's trust tier; a protected page lifts it to `explicit` whatever the kb's lists say."""
+    return "explicit" if needs_owner(p, h, levels) else trust.tier_of(_klass(h), cfg)
+
+
 def _premark(root, p):
     """Hunks of an auto-apply class without a decision get a `suggested` accept the UI can show (one click to keep)."""
     cfg = trust.tiers(root)
+    levels = protect_levels(root, p)
     for h in p["revisions"][p["current"]]["hunks"]:
-        if h["id"] not in p["decisions"] and trust.tier_of(_klass(h), cfg) == "auto_apply":
+        if h["id"] not in p["decisions"] and hunk_tier(p, h, cfg, levels) == "auto_apply":
             p["decisions"][h["id"]] = {"decision": "accept", "comment": "", "suggested": True, "at": now()}
 
 
@@ -48,7 +70,8 @@ def _auto_ok(root, p):
     """True when every hunk is an auto-apply class and tier 1 found no error."""
     hunks = p["revisions"][p["current"]]["hunks"]
     cfg = trust.tiers(root)
-    return (bool(hunks) and all(trust.tier_of(_klass(h), cfg) == "auto_apply" for h in hunks)
+    levels = protect_levels(root, p)
+    return (bool(hunks) and all(hunk_tier(p, h, cfg, levels) == "auto_apply" for h in hunks)
             and not any(f["severity"] == "error" for f in p["checks"]["tier1"]))
 
 
@@ -87,20 +110,22 @@ def _counts(p):
              "blocking": len(checks.blocking(found, p["decisions"]))})
 
 
-def summary(p, cfg=None, stale=None) -> dict:
-    """The list row: counts, the hunk classes and trust tiers of the current revision, the pages that changed since."""
+def summary(p, cfg=None, stale=None, levels=None) -> dict:
+    """The list row: counts, the hunk classes and trust tiers of the current revision, the pages that changed since.
+    `levels`: the kb's protected pages (`protect_levels(root)`); a protected page's hunks count as explicit."""
     counts, found = _counts(p)
     hunks = p["revisions"][p["current"]]["hunks"]
     cfg = cfg or {"auto_apply": [], "review": [], "explicit": []}
+    levels = {s: lv for s, lv in (levels or {}).items() if s in p["base"]}
     classes, tiers = {}, {"auto_apply": 0, "review": 0, "explicit": 0}
     for h in hunks:
         k = _klass(h)
         classes[k] = classes.get(k, 0) + 1
-        tiers[trust.tier_of(k, cfg)] += 1
+        tiers[hunk_tier(p, h, cfg, levels)] += 1
     return {"id": p["id"], "title": p["title"], "status": p["status"], "producer": {"kind": p["producer"]["kind"]},
             "created": p["created"], "updated": p["updated"], "pages": list(p["base"]), "counts": counts,
             "checks": found, "classes": classes, "tiers": tiers, "stale_pages": stale or [],
-            "top_class": top_class(classes)}
+            "protected": levels, "top_class": top_class(classes)}
 
 
 # riskiest first: what the owner has to read before the boring link fixes
@@ -125,7 +150,9 @@ def full(p, root=None) -> dict:
     out["stale"] = out["status"] == "stale"
     rev = p["revisions"][p["current"]]
     out["revision"] = rev["n"]
-    out["hunks"] = [h if h.get("klass") else dict(h, klass=_klass(h)) for h in rev["hunks"]]
+    levels = protect_levels(root, p)
+    out["protected"] = levels                    # {slug: structure | content}: pages whose changes need the owner
+    out["hunks"] = [dict(h, klass=_klass(h), needs_owner=needs_owner(p, h, levels)) for h in rev["hunks"]]
     out["counts"], out["check_counts"] = _counts(p)
     return out
 
@@ -171,11 +198,12 @@ def inbox(status=None, root=None, group=None) -> dict:
     if group and group not in GROUPS:
         raise ProposalError(400, f"group {group!r} is not one of {', '.join(GROUPS)}")
     cfg = trust.tiers(root)
+    levels = protect_levels(root)
     out = []
     for pid in store.all_ids(root):
         p = store.load(root, pid)
         stale = applier.stale_slugs(root, p) if p["status"] in ("open", "stale") else []
-        s = summary(p, cfg, stale)
+        s = summary(p, cfg, stale, levels)
         if p["status"] in ("open", "stale"):
             s["status"] = "stale" if stale else "open"
         if want is None or s["status"] in want:

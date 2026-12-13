@@ -58,6 +58,7 @@ const SHARED_OK: Readonly<Record<string, { who: string; why: string }>> = {
   "features/graph/defaultView": { who: "features/home/index.tsx", why: "the Home → Full Graph link target" },
   "features/graph/lab/importance": { who: "features/home/", why: "the importance score Home ranks labels by" },
   "features/graph/lab/config": { who: "features/home/samplers.ts", why: "the default importance settings" },
+  "features/graph/protect/store": { who: "features/restructure/", why: "the protected-page levels a merge or split warns about" },
   // grandfathered: a Home tour drives the Full Graph's own state, and the chat dock is app-wide
   "features/graph/store": { who: "features/home/tours.ts", why: "Home tours drive the Full Graph's state" },
   "features/graph/shell/SearchOverlay": { who: "app/", why: "the search line as a sheet on every screen" },
