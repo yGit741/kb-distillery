@@ -24,6 +24,18 @@ export interface DataSource {
   getKbStats(): Promise<T.KbGraphSizes>;
   /** Local app only: star (or unstar) a knowledge base of the bases dir; answers with the fresh list. */
   starKb(id: string, starred: boolean): Promise<T.KbList>;
+  /** Local app only (flag kb.multi): the kits a new knowledge base can start from. */
+  listKbKits(): Promise<T.KbKits>;
+  /** Local app only (flag kb.multi): create a new, empty knowledge base; answers with the fresh list. */
+  createKb(req: { id: string; name: string; kit: string }): Promise<T.KbList>;
+  /** Local app only (flag kb.multi): the server restarts on another knowledge base; ask getKb until its id is `to`. */
+  switchKb(id: string): Promise<T.KbSwitch>;
+  /** Local app only (flag kb.multi): create a knowledge base with dropped files or a folder on this machine held for its ingest. */
+  createKbWithSources(req: { id: string; name: string; kit: string; files?: File[]; folder?: string }): Promise<T.KbNew>;
+  /** Local app only (flag kb.multi): the sources held for this knowledge base's ingest. */
+  getStagedSources(): Promise<T.KbStaged>;
+  /** Local app only (flag kb.multi): start one ingest job per held source. */
+  ingestStaged(): Promise<T.KbStagedIngest>;
   /** Local app only: dry run of importing an OKF bundle (.zip upload or git URL) as a new knowledge base. */
   previewKbImport(req: T.KbImportRequest): Promise<T.KbImportPreview>;
   /** Local app only: import it. */
