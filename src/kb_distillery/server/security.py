@@ -33,6 +33,7 @@ MAX_BODY_BYTES = 4 * 1024 * 1024
 # A bundle upload is a zipped folder of notes, and /api/inbox/files takes source files: these routes take a larger body than the 4 MB every other one gets.
 UPLOAD_PATHS = frozenset({"/api/kb/import", "/api/kb/import/validate", "/api/inbox/files", "/api/ingest"})
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+DRAFT_SPACE = "/api/draft-space"                  # its /{id}/files route takes source files: the upload cap
 CHAT_UPLOAD_PREFIX = "/api/chat/attachments"      # a 20 MB attachment plus the multipart form overhead
 MAX_CHAT_UPLOAD_BYTES = 21 * 1024 * 1024
 MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -281,6 +282,8 @@ READ_ONLY_OPEN_EXACT = ("/api/chat",)
 
 def _read_only_open(path: str) -> bool:
     path = path.rstrip("/")
+    if path == DRAFT_SPACE or path.startswith(DRAFT_SPACE + "/"):      # drafts live outside every knowledge base
+        return True
     return path in READ_ONLY_OPEN_EXACT or any(path == p or path.startswith(p + "/") for p in READ_ONLY_OPEN)
 
 
@@ -324,7 +327,7 @@ class BodyLimitMiddleware:
             if length is None and b"transfer-encoding" in headers:
                 return await JSONResponse({"detail": "Content-Length required"}, 411)(scope, receive, send)
             limit = self.max_bytes
-            if scope["path"] in UPLOAD_PATHS:
+            if scope["path"] in UPLOAD_PATHS or (scope["path"].startswith(DRAFT_SPACE + "/") and scope["path"].endswith("/files")):
                 limit = max(limit, MAX_UPLOAD_BYTES)
             elif scope["path"].startswith(CHAT_UPLOAD_PREFIX):
                 limit = max(limit, MAX_CHAT_UPLOAD_BYTES)
