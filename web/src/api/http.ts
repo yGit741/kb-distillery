@@ -132,6 +132,8 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
           }),
         "/api/graph",
       ),
+    getNeighbours: (opts) =>
+      run(() => client.GET("/api/graph/near", { params: { query: opts?.kb ? { kb: opts.kb } : {} } }), "/api/graph/near"),
     getGraphNodes: async () => (await run(() => client.GET("/api/graph"), "/api/graph")).nodes,
     getCitations: () => run(() => client.GET("/api/citations"), "/api/citations"),
     getArtifacts: async (opts) => {

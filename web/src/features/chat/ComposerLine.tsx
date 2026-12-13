@@ -6,6 +6,7 @@ import {
   answerCap, capLabel, useComposer, usd, type Billing, type Effort,
 } from "./composer";
 import { fmtNum } from "./format";
+import { NeighbourCheck } from "./neighbours";
 import type { BillingDetail, Model } from "./status";
 
 interface Option {
@@ -162,6 +163,7 @@ export function ComposerLine({ account, details, models, model, onModel }: Props
           options={CAP_CHOICES.map((c) => ({ value: String(c), label: capLabel(c) }))}
           onPick={(v) => setPrefs({ cap: Number(v) })}
         />
+        <NeighbourCheck />
         <span className="ml-auto pl-2">
           <ContextRing used={used} max={max} />
         </span>

@@ -86,3 +86,26 @@ class GraphSnapshot(ApiModel):
     kbs: list[GraphKb] | None = None     # the knowledge bases on the canvas
     relations: list[GraphRelation] | None = None   # typed relations; null while the graph-relations flag is off
     cross_kb: GraphCrossKb | None = None            # flag graph.all-kbs, several knowledge bases: what was compared
+
+
+class GraphNearHit(ApiModel):
+    kb: str                              # the other knowledge base
+    slug: str
+    title: str
+    type: str
+    sim: float                           # cosine of the two card vectors, 0..1
+
+
+class GraphNearKb(ApiModel):
+    name: str
+
+
+class GraphNearFile(ApiModel):
+    """Per page of one knowledge base, its closest pages in the other knowledge bases (card vectors, best first).
+    Computed when asked, never written into a page."""
+    kb: str
+    model: str | None = None
+    k: int
+    floor: float                         # hits below this cosine are left out
+    kbs: dict[str, GraphNearKb]          # the other knowledge bases named in `pages`
+    pages: dict[str, list[GraphNearHit]]

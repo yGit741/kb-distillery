@@ -147,7 +147,7 @@ export const FLAGS: Readonly<Record<FlagName, FlagMeta>> = {
     }
   },
   "graph.all-kbs": {
-    "description": "Graph: with several knowledge bases on the canvas, near-kb relations join a page of one to the closest pages of another (card vectors, computed for the view, never stored), the view Across knowledge bases draws them, and the header menu gets Show all. Needs kb-view and graph-relations. Tracked in round 405.",
+    "description": "Graph: with several knowledge bases on the canvas, near-kb relations join a page of one to the closest pages of another (card vectors, computed for the view, never stored), the view Across knowledge bases draws them, and the header menu gets Show all. With one knowledge base on the canvas, neighbour KBs: a page's closest pages in the other knowledge bases (node menu, a panel with a similarity threshold, double-click a neighbour for its own; GET /api/graph/near), and the chat's Include neighbour KBs box. Needs kb-view and graph-relations for the shared canvas. Tracked in round 405.",
     "owner": "maintainer",
     "created": "2026-11-28",
     "expires": "2027-02-20",

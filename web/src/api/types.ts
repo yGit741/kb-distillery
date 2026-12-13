@@ -20,6 +20,7 @@ export type CommitKind = TimelineRow["kind"];
 
 // graph, pages, search, path
 export type GraphSnapshot = S["GraphSnapshot"];
+export type GraphNearFile = S["GraphNearFile"];
 export type GraphNode = S["GraphNode"];
 export type GraphLink = S["GraphLink"];
 export type PageIndex = S["PageIndex"];

@@ -323,7 +323,25 @@ def _readable(real, allow_dirs=False):
         return True
     if _under(real, RAW):
         return os.path.splitext(real)[1].lower() in RAW_TEXT_EXT
+    if NEIGHBOURS.get() and not _under(real, ROOT) and _neighbour_page(real):
+        return True
     return _other_readable(real, allow_dirs)
+
+
+# Neighbour knowledge bases (flag graph.all-kbs, a chat that ticked "neighbours"): the near lookup and the wiki pages
+# of the other knowledge bases it names, nothing else of theirs
+NEAR_MODULE = "kb_distillery.search.near"
+
+
+def _neighbour_page(real):
+    """A wiki page of ANOTHER knowledge base in the bases dir that has page vectors: `<kb>/wiki/<slug>.md`."""
+    from kb_distillery.search import near
+    here = os.path.realpath(ROOT)
+    for root in near.roots().values():
+        root = os.path.realpath(root)
+        if root != here and os.path.dirname(real) == os.path.join(root, "wiki") and real.endswith(".md"):
+            return True
+    return False
 
 
 # Citation graph (src/kb_distillery/search/citations.py): the read-only subcommands only, never `fetch` (network writes).
@@ -335,6 +353,7 @@ BASH_DENY = BASH_DENY + "; also `python3 -m kb_distillery.search.citations neigh
 # Cypher, whose ( ) < > { } | the forbidden-char rule would refuse, so it is allowed in exactly this shape —
 # one single-quoted argument, which the shell passes through literally.
 BASH_MODULES = BASH_MODULES | {("kb_distillery.search.cypher", "named"), ("kb_distillery.search.cypher", "list")}
+BASH_MODULES = BASH_MODULES | {("kb_distillery.search.near", "pages")}    # only while NEIGHBOURS is on (_bash_allowed)
 CYPHER_RUN = re.compile(r"(?:\S*/)?python(?:3(?:\.\d+)?)? -m kb_distillery\.search\.cypher run '[^'\n\\]+'"
                         r"(?: --limit \d{1,3})?(?: --json)?")
 BASH_DENY = BASH_DENY + ("; also `python3 -m kb_distillery.search.cypher run '<query>'` (one single-quoted query) "
@@ -384,6 +403,8 @@ def _scope_bash_ok(toks, scope):
 
 def _bash_allowed(command, scope=None):
     ok = _bash_allowed_unscoped(command)
+    if ok and NEAR_MODULE in command and (scope is not None or not NEIGHBOURS.get()):
+        return False                    # the neighbour lookup is for a chat that switched neighbour kbs on
     if not ok or scope is None:
         return ok
     import shlex
@@ -422,6 +443,7 @@ WEB_TOOLS = ("WebSearch", "WebFetch")
 SKILL_TOOLS = ("Skill", "Agent", "Task")
 ATTACHMENT_TOOLS = ("Read", "Grep", "Glob")     # attachments are read with these, inside the session's own dir
 ATTACH_DIR = contextvars.ContextVar("chat_attach_dir", default=None)    # the running turn's attachments dir
+NEIGHBOURS = contextvars.ContextVar("chat_neighbours", default=False)   # the running turn may read neighbour kbs
 
 
 def _policy_files(tool_name, tool_input, scope):
@@ -1158,10 +1180,24 @@ first, use the web only for a gap or a fresh fact, fetch only public http(s) pag
 ask the user with AskUserQuestion instead of guessing; track a multi-step plan with TodoWrite."""
 
 
+NEIGHBOUR_WORKFLOW = """\
+Neighbour knowledge bases (this chat only): other knowledge bases sit beside this one. Once you have found the pages
+of this wiki that bear on the question, run `python3 -m kb_distillery.search.near pages <slug> [<slug> …]` on the two
+to four most relevant ones: it lists the closest pages of the other knowledge bases with their similarity, knowledge
+base id, slug and file path. Read the ones that bear on the question with Read on the printed path (nothing else of
+another knowledge base can be read) and use them to add to the answer or to check it. Keep the two apart: under a
+heading "From neighbour knowledge bases", name the knowledge base each claim comes from and cite the page as
+[Title](/app/pages/<slug>?kb=<kb id>) with the id and slug the command printed. A close page is a lead, not a fact:
+leave out the ones that do not bear on the question, and say so when none does."""
+
+
 async def _run(question, *, model, system, key, session_id, history, emit, stop_event, log, billing="api",
                scope=None, effort=None, budget=None, agent_mode=False, run=None, live=None, attachments=(),
-               attachment_session=None, skills=None, other_kbs=()):
+               attachment_session=None, skills=None, other_kbs=(), neighbours=False):
     index = query.parse_index()
+    NEIGHBOURS.set(bool(neighbours) and scope is None)
+    if NEIGHBOURS.get():
+        system = f"{system}\n\n{NEIGHBOUR_WORKFLOW}"
     OTHER_KBS.set(() if scope else tuple(other_kbs))
     agent_skills.set_active(skills)      # this turn's subset of the whitelist (None = all of it)
     if agent_mode:
@@ -1223,7 +1259,7 @@ def _live_for(emit):
 
 def stream_agent(question, *, model, system, key, session_id=None, history=None, log=None, billing="api",
                  scope=None, effort=None, budget=None, agent_mode=None, attachments=(), attachment_session=None,
-                 skills=None, other_kbs=()):
+                 skills=None, other_kbs=(), neighbours=False):
     """Sync generator of (event, data) for serve.py's SSE loop. Closing it stops the agent.
     `key=None` with `billing="subscription"` runs on the `claude login` account.
     `agent_mode=None` reads the runtime flag: off keeps today's read-only tool set."""
@@ -1250,7 +1286,7 @@ def stream_agent(question, *, model, system, key, session_id=None, history=None,
                              history=history, emit=emit, stop_event=stop_event, log=log, billing=billing,
                              scope=scope, effort=effort, budget=budget, agent_mode=agent_mode, run=run,
                              live=live, attachments=attachments, attachment_session=attachment_session,
-                             skills=skills, other_kbs=other_kbs))
+                             skills=skills, other_kbs=other_kbs, neighbours=neighbours))
         except Exception as e:
             q.put(("error", {"error": f"agent: {e}"}))
         finally:

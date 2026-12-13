@@ -621,6 +621,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/graph/near": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Closest pages in the other knowledge bases, per page */
+        get: operations["get_near_api_graph_near_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/graph/queries": {
         parameters: {
             query?: never;
@@ -2758,6 +2775,8 @@ export interface components {
             kbs?: string[] | null;
             /** Model */
             model?: string | null;
+            /** Neighbours */
+            neighbours?: boolean | null;
             /**
              * Question
              * @default
@@ -4040,6 +4059,53 @@ export interface components {
             source: string;
             /** Target */
             target: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * GraphNearFile
+         * @description Per page of one knowledge base, its closest pages in the other knowledge bases (card vectors, best first).
+         *     Computed when asked, never written into a page.
+         */
+        GraphNearFile: {
+            /** Floor */
+            floor: number;
+            /** K */
+            k: number;
+            /** Kb */
+            kb: string;
+            /** Kbs */
+            kbs: {
+                [key: string]: components["schemas"]["GraphNearKb"];
+            };
+            /** Model */
+            model?: string | null;
+            /** Pages */
+            pages: {
+                [key: string]: components["schemas"]["GraphNearHit"][];
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** GraphNearHit */
+        GraphNearHit: {
+            /** Kb */
+            kb: string;
+            /** Sim */
+            sim: number;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** GraphNearKb */
+        GraphNearKb: {
+            /** Name */
+            name: string;
         } & {
             [key: string]: unknown;
         };
@@ -9754,6 +9820,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    get_near_api_graph_near_get: {
+        parameters: {
+            query?: {
+                /** @description the knowledge base whose pages are asked about; empty = the server's own */
+                kb?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphNearFile"];
+                };
+            };
+            /** @description flag off, unknown knowledge base, or no page vectors */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

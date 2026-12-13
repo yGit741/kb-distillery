@@ -17,6 +17,8 @@ export interface GLink {
   rel?: string;
   /** pile links: source files behind the edge */
   count?: number;
+  /** a neighbour link (./near): the cosine similarity of the two pages */
+  sim?: number;
 }
 
 /** One raw file of the data layer (a corpus row as the graph API reports it). */
@@ -106,6 +108,9 @@ export interface GraphModel {
   conceptLinks: readonly ConceptLink[];
   /** The knowledge bases on the canvas (several: ids are `<kb>:<slug>` and the regions are the knowledge bases). */
   kbs?: readonly GraphKb[];
+  /** Several knowledge bases: `around` asks to keep the first where it is and seat the others round its edge (./near);
+   * the canvas draws the default row for now. */
+  kbLayout?: "around";
   /** Present while the data layer is loaded (`?raw=1`). Piles are drawn but are not pages: never in `nodes`. */
   raw?: RawLayer;
   /** Typed relations (flag `graph-relations`): present only when the snapshot carries them. Drawn only by a view

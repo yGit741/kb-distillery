@@ -38,6 +38,7 @@ This table is generated from the schema on `main`.
 | `GET /api/assets/vault` | An image a page embeds, resolved under `raw/`. |
 | `GET /api/assets/chat` | An extracted chat visualization. |
 | `GET /api/graph` | The wiki link graph. |
+| `GET /api/graph/near` | Flag `graph.all-kbs`: per page of one knowledge base (`?kb=`, the server's own when empty), its closest pages in the other knowledge bases by card vector (cosine at least 0.65, ten at most), computed when asked and never written. 404 when it has no page vectors (`pixi run vectors-build`). |
 | `GET /api/artifacts` | The artifact layer of a KB (`?kb=<id>`, default the active one): `artifacts/graph.json` (nodes, links, views, fact cards) as a builder wrote it, plus `cites`, the fact ids each page cites. 404 when the KB has none. |
 | `POST /api/graph/cypher` | Run a read-only Cypher query (supported subset). |
 | `POST /api/graph/shape` | Turn free text into a graph view: Cypher selection plus a style clause. |
