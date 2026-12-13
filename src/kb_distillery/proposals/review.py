@@ -104,7 +104,9 @@ def deck(root=None) -> dict:
             klass = h.get("klass") or trust.classify_hunk(h)
             title = links.title_of(base or (h["after"] if h["op"] == "create_page" else ""), h["slug"])
             cards.append({"id": f"{pid}:{h['id']}", "proposal_id": pid, "hunk": h, "klass": klass,
-                          "tier": trust.tier_of(klass, cfg), "page_title": title, "context_before": before,
+                          "tier": "explicit" if h["needs_owner"] else trust.tier_of(klass, cfg),
+                          "protected": full["protected"].get(h["slug"]) if h["needs_owner"] else None,
+                          "page_title": title, "context_before": before,
                           "context_after": after, "decision": p["decisions"].get(h["id"]),
                           "findings": _findings(p, h), "stale": full["stale"], "group": _group(p),
                           "producer": p["producer"]["kind"], "source": ctx.get("source", ""),

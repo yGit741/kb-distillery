@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PlanPanel } from "@/features/chat/PlanPanel";
 import { PromptPanel } from "@/features/chat/PromptPanel";
 import { SkillsPanel } from "@/features/chat/SkillsPanel";
-import { isCustom, pick, setEdit, type Edits, type Prompt } from "@/features/chat/prompts";
+import { DEFAULT_MODE, isCustom, pick, setEdit, type Edits, type Prompt } from "@/features/chat/prompts";
 import type { TodoItem } from "@/features/chat/sse";
 import { readJson, writeJson } from "@/features/chat/storage";
 
@@ -10,8 +10,25 @@ import { readJson, writeJson } from "@/features/chat/storage";
  * The plan, skills and prompts of the chat, in a sheet under the chat column's header (flag `chat-full`). The
  * template and its edits are stored under the keys the other chat surfaces read, so they apply to the next message.
  */
-export function ChatTools({ prompts, todo, busy, sessionId }: { prompts: Prompt[]; todo: TodoItem[] | undefined; busy: boolean; sessionId: string }) {
-  const [templateId, setTemplateId] = useState(() => readJson("local", "kbchat.template", "query"));
+export function ChatTools({
+  prompts,
+  todo,
+  busy,
+  sessionId,
+  mode,
+  onMode,
+}: {
+  prompts: Prompt[];
+  todo: TodoItem[] | undefined;
+  busy: boolean;
+  sessionId: string;
+  /** the mode the composer shows, when it owns it (the `/` commands) */
+  mode?: string;
+  onMode?: (id: string) => void;
+}) {
+  const [ownId, setOwnId] = useState(() => readJson("local", "kbchat.template", DEFAULT_MODE));
+  const templateId = mode ?? ownId;
+  const setTemplateId = onMode ?? setOwnId;
   const [edits, setEdits] = useState<Edits>(() => readJson("local", "kbchat.edits", {}));
   const current = pick(prompts, templateId);
   const save = (next: Edits) => {

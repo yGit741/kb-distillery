@@ -26,6 +26,8 @@ export interface ShareBlob {
   views?: PinnedView[];
   readyViews?: ReadyView[];
   favorites?: string[];
+  /** Protected pages (slug -> structure | content), private profile only. */
+  protected?: Record<string, string>;
   /** Home cards and the tour id from share.toml `[home]` (kb_distillery.publish.site.home); `view` = the graph view a
    *  snapshot built with `share snapshot … --view <id>` opens on when the URL has no `?view=`. */
   home?: { cards?: unknown[]; tour?: string | null; view?: string | null };

@@ -6,7 +6,7 @@ import sys
 
 from kb_distillery.config import pages as page_conventions
 from kb_distillery.vault import frontmatter, links
-from kb_distillery.vault.schema import TOPIC_SLUGS
+from kb_distillery.vault.schema import TOPIC_PREFIX, TOPIC_SLUGS
 from kb_distillery.lint.lint import QUESTION_TITLE_MAX
 
 from .fm_merge import merge_frontmatter
@@ -157,6 +157,10 @@ def run_draft(sha):
     with open(os.path.join(sdir, "plan.json"), encoding="utf-8") as f:
         plan = json.load(f)
     validate_plan(plan)
+    from kb_distillery.ingest import review
+    rconf = review.conf()
+    if rconf is not None and isinstance(claims.get("take"), dict):     # a paper digested with its reviewer's post
+        return _draft_review(sha, session, sdir, claims, plan, rconf)
     validate_claims(claims, page_type=plan["type"])
 
     slug = plan["wiki_slug"]
@@ -263,6 +267,20 @@ discussed_with: []
     with open(preview, "w", encoding="utf-8") as f:
         f.write(body)
 
+    _write_question_stubs(plan, staging, slug, self_title, areas)
+
+    with open(os.path.join(sdir, "plan.json"), "w", encoding="utf-8") as f:
+        json.dump(plan, f, indent=2)
+        f.write("\n")
+
+    print(f"draft → staging/{slug}.md")
+    return out
+
+
+def _write_question_stubs(plan, staging, slug, self_title, areas, concepts=()):
+    """q- stubs for the plan's new questions, each linking back to the page that raised it (and to `concepts`,
+    (slug, title) pairs of that page's concepts, when given)."""
+    more = "".join(f"\n- {links.link(c, t)}" for c, t in concepts)
     for q in plan.get("question_updates", []):
         if q.get("action") != "create":
             continue
@@ -297,15 +315,99 @@ Spawned during ingest of {links.link(slug, self_title)}.
 -
 
 ## Papers / concepts to read
-- {links.link(slug, self_title)}
+- {links.link(slug, self_title)}{more}
 """
         with open(qpath, "w", encoding="utf-8") as f:
             f.write(qbody)
         q["staging_file"] = qfile
 
+
+def _draft_review(sha, session, sdir, claims, plan, rconf):
+    """The review profile's draft: the review page plus the idea pages its relations point at (kb_distillery.ingest.review)."""
+    from kb_distillery.ingest import review
+    validate_claims(claims)
+    slug = plan["wiki_slug"]
+    known = wiki_titles()
+    areas = _theme_areas([*(claims.get("areas") or []), *(plan.get("areas") or [])])
+    plan["areas_resolved"] = areas
+    staging = os.path.join(sdir, "staging")
+    os.makedirs(staging, exist_ok=True)
+    body = review.render_paper(rconf, claims, plan, known)
+    existing_path = os.path.join(ROOT, "wiki", f"{slug}.md")
+    if os.path.isfile(existing_path):
+        with open(existing_path, encoding="utf-8") as f:
+            body = merge_frontmatter(f.read(), body)
+        raws = plan.get("raws") or [claims["raw"]]
+        raw_line = "raw: " + (raws[0] if len(raws) == 1 else "[" + ", ".join(raws) + "]")
+        body = re.sub(r"^raw:.*$", raw_line, body, count=1, flags=re.M)     # a catalog stub named only the paper
+    with open(os.path.join(staging, f"{slug}.md"), "w", encoding="utf-8") as f:
+        f.write(body)
+    with open(os.path.join(sdir, "draft.md"), "w", encoding="utf-8") as f:
+        f.write(body)
+
+    paper_title = review.page_title(rconf, claims)
+    new_ideas = {i["slug"]: i for i in claims.get("new_ideas") or []}
+    findings = {}
+    for fd in claims.get("findings") or []:
+        findings.setdefault(fd["idea"], []).append(fd)
+    by_target = {}
+    for r in claims.get("relations") or []:
+        if r["kind"] != "addresses":
+            by_target.setdefault(r["to"], []).append(r)
+    for target in findings:                                 # a finding on an idea the paper has no relation to
+        by_target.setdefault(target, [])
+    wiki_dir = os.path.join(ROOT, "wiki")
+    titles = {**{k: (v.get("name") or k) for k, v in new_ideas.items()}, **known}    # a page's own title wins
+    has_theme = [a for a in areas if os.path.isfile(os.path.join(staging, f"{TOPIC_PREFIX}{a}.md"))
+                 or os.path.isfile(os.path.join(wiki_dir, f"{TOPIC_PREFIX}{a}.md"))]
+    home = {}                                           # a new idea's one area: the model's pick, else the paper's
+    for k, v in new_ideas.items():
+        picked = [a for a in _theme_areas([v.get("area") or ""])
+                  if os.path.isfile(os.path.join(wiki_dir, f"{TOPIC_PREFIX}{a}.md"))]
+        home[k] = (picked or has_theme or [None])[0]
+    touched, created = [], []
+    for target, rels in by_target.items():
+        staged = os.path.join(staging, f"{target}.md")
+        wiki_path = os.path.join(wiki_dir, f"{target}.md")
+        base = None
+        if os.path.isfile(staged):
+            with open(staged, encoding="utf-8") as f:
+                base = f.read()
+        elif os.path.isfile(wiki_path):
+            with open(wiki_path, encoding="utf-8") as f:
+                base = f.read()
+            if (frontmatter.parse(base)[0] or {}).get("type") != "idea":
+                continue                                   # a theme, question or person page is linked, not edited
+        if base is None and not rels:
+            continue                                       # a finding alone never creates a page
+        text = review.idea_page(target, new_ideas.get(target), areas, slug, paper_title, rels,
+                                findings.get(target, []), existing_text=base, known=titles,
+                                home_area=home.get(target) if base is None else None)
+        with open(staged, "w", encoding="utf-8") as f:
+            f.write(text)
+        touched.append(target)
+        if base is None:                                   # a new idea joins its area (and below, its broader idea)
+            created.append(target)
+            if home.get(target):
+                review.stage_lines(staging, wiki_dir, f"{TOPIC_PREFIX}{home[target]}", "Key concepts",
+                                   [f"- {links.link(target, titles[target])}"])
+    for target in created:                              # after the loop: a broader idea may be new in this paper too
+        broader = (new_ideas.get(target) or {}).get("broader") or ""
+        if broader and broader != target and broader in titles:
+            review.stage_lines(staging, wiki_dir, broader, "Narrower",
+                               [f"- {links.link(target, titles[target])}"], only_type="idea")
+    for r in claims.get("related") or []:               # both ends name each other, with the note
+        if not (isinstance(r, dict) and r.get("from") and r.get("to") and r.get("note")):
+            continue
+        for a, b in ((r["from"], r["to"]), (r["to"], r["from"])):
+            if b in titles:
+                review.stage_lines(staging, wiki_dir, a, "Related",
+                                   [f"- {links.link(b, titles[b])} — {r['note']} ({links.link(slug, paper_title)})"],
+                                   only_type="idea")
+    concepts = [(t, titles.get(t, t)) for t in dict.fromkeys(touched)]
+    _write_question_stubs(plan, staging, slug, paper_title, areas, concepts=concepts)
     with open(os.path.join(sdir, "plan.json"), "w", encoding="utf-8") as f:
         json.dump(plan, f, indent=2)
         f.write("\n")
-
-    print(f"draft → staging/{slug}.md")
-    return out
+    print(f"draft → staging/{slug}.md + {len(set(touched))} idea page(s)")
+    return os.path.join(staging, f"{slug}.md")

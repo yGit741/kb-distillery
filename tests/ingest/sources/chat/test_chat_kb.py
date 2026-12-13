@@ -35,13 +35,13 @@ class TestPrompts(unittest.TestCase):
     def test_shipped_templates(self):
         ids = [p["id"] for p in chat_data.list_prompts()]
         self.assertEqual(ids[0], "query")
-        self.assertEqual(set(ids), {"query", "brainstorm", "learn", "critique", "draft"})
+        self.assertEqual(set(ids), {"query", "brainstorm", "overview", "learn", "critique", "draft"})
         for p in chat_data.list_prompts():
             self.assertTrue(p["text"] and not p["text"].startswith("---"))
 
     def test_engine_prompts_are_generic_and_a_kit_words_its_own(self):
         engine = {p["id"]: p["text"] for p in chat_data.list_prompts(extra_dirs=[])}
-        self.assertEqual(set(engine), {"query", "brainstorm", "learn", "critique", "draft"})
+        self.assertEqual(set(engine), {"query", "brainstorm", "overview", "learn", "critique", "draft"})
         for text in engine.values():
             self.assertNotRegex(text.lower(), r"thesis|msc|machine learning")
         research = os.path.join(os.path.dirname(chat_data.PROMPTS_DIR), "..", "kits", "research", "prompts")

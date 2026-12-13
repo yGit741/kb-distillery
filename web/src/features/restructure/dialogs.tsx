@@ -11,6 +11,7 @@ import { useApiQuery } from "@/lib/useApiQuery";
 import { cn } from "@/lib/utils";
 import { clip, pickRange, toggleCut, type Range } from "./lib";
 import { useRestructureStore } from "./store";
+import { useProtect } from "@/features/graph/protect/store";
 
 /** The open restructure dialog of the page being read (state in `useRestructureStore`). */
 export function RestructureDialogs({ slug, title }: { slug: string; title: string }) {
@@ -39,6 +40,19 @@ function Shell({ title, hint, children }: { title: string; hint: string; childre
       </header>
       {children}
     </div>
+  );
+}
+
+/** Pages among `slugs` the owner protected (meta/protect.json): the proposal waits for their own accept in Review. */
+export function ProtectedNote({ slugs }: { slugs: string[] }) {
+  const levels = useProtect((s) => s.levels);
+  useEffect(() => void useProtect.getState().load(), []);
+  const hit = slugs.filter((s) => levels[s]);
+  if (!hit.length) return null;
+  return (
+    <p role="note" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-foreground">
+      {hit.map((s) => `${s} (${levels[s]})`).join(", ")} {hit.length === 1 ? "is" : "are"} protected: the proposal is made, and waits for your own accept in Review.
+    </p>
   );
 }
 
@@ -108,6 +122,7 @@ function MergeBody({ slug, title, seed }: { slug: string; title: string; seed: s
   const others = pages.filter((p) => p !== survivor);
   return (
     <Shell title="Merge pages" hint="Pick the pages that grew into one topic and which slug survives. The others become tombstones that redirect to it.">
+      <ProtectedNote slugs={pages} />
       <ul className="flex flex-col gap-1" aria-label="Pages to merge">
         {pages.map((s) => (
           <li key={s} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
@@ -205,6 +220,7 @@ function SplitBody({ slug }: { slug: string }) {
   const ready = cuts.length > 0 && cuts.every((c) => (names[c] ?? "").trim());
   return (
     <Shell title="Split this page" hint="Click between two blocks to place a cut, then name the page that starts there. The first part stays here with a Continued in list.">
+      <ProtectedNote slugs={[slug]} />
       <BlocksState q={q}>
         {(b) => {
           const rows = b.blocks.filter((x) => x.index >= b.first && x.text.trim());
@@ -272,6 +288,7 @@ function ExtractBody({ slug }: { slug: string }) {
   });
   return (
     <Shell title="Extract to a new page" hint="Click the first and then the last block to move. A link to the new page is left in their place.">
+      <ProtectedNote slugs={[slug]} />
       <BlocksState q={q}>
         {(b) => (
           <ol className="flex max-h-[40vh] flex-col overflow-y-auto" aria-label="Page blocks">

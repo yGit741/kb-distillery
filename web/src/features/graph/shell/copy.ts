@@ -104,6 +104,12 @@ export const LINE_COPY = {
     mark: "Favorite",
     toggle: (on: boolean) => (on ? "Remove from favorites" : "Add to favorites"),
   },
+  /** The lock beside the star: a page's protection (meta/protect.json). */
+  protect: {
+    toggle: (level: "none" | "structure" | "content") =>
+      level === "none" ? "Not protected: click to protect its structure" : level === "structure" ? "Structure protected: merging, splitting, renaming or deleting it needs your accept. Click to protect every change" : "Content protected: every change needs your accept. Click to lift the protection",
+    mark: (level: "structure" | "content") => (level === "structure" ? "Structure protected" : "Content protected"),
+  },
   /** The reader's stepper over a set of pages. */
   reader: { of: (i: number, n: number) => `${i} of ${n}`, prev: "Previous page", next: "Next page", nav: "Pages in this set" },
   /** A layer made by Expand. */

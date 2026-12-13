@@ -7,6 +7,8 @@ export interface Card {
   proposal_id: string;
   hunk: Hunk;
   klass: string;
+  /** the page's protection when this change needs the owner's own accept (meta/protect.json) */
+  protected?: "structure" | "content" | null;
   tier: "auto_apply" | "review" | "explicit";
   page_title: string;
   context_before: string;

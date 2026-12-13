@@ -1,4 +1,6 @@
 """Models of the page explorer: index, one page, full-text search, shortest paths, vault assets."""
+from pydantic import model_serializer
+
 from kb_distillery.server.models.base import ApiModel
 
 
@@ -52,7 +54,15 @@ class PageDetail(ApiModel):
     broken: list[str] = []
     suggested: list[SuggestedPage] = []
     kb: str | None = None                # the knowledge base the page is from
+    review_label: str | None = None           # a reviewed paper (`review:` in the frontmatter): the post tab's label, "<reviewer>'s Post" or "Post"
     read_only: bool | None = None             # true for a page of a knowledge base other than the server's own
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_label(self, handler):
+        data = handler(self)
+        if data.get("review_label") is None:        # only a reviewed paper carries the key: every other page's payload is as before
+            data.pop("review_label", None)
+        return data
 
 
 class SearchHit(ApiModel):

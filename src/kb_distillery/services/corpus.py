@@ -189,6 +189,14 @@ def build_preview(rel):
     return meta, None
 
 
+def build_transcript(full, rel):
+    """The stored transcript of a raw PDF as Markdown, `{path, available, markdown}`; `available` is false when the
+    `parsed-pdf` flag is off, the file is no PDF or its pages are not all in the parsed store."""
+    from kb_distillery.ingest.extract import transcript
+    text = transcript(full) or ""
+    return {"path": rel, "available": bool(text), "markdown": text}
+
+
 def run_action(action, rel):
     """Run easy-digest on one raw file (chat-digest for a chat clip: a chat is digested per conversation)."""
     err = validate_action(action, rel)

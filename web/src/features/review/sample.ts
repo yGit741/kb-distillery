@@ -4,7 +4,7 @@ import type { Card, Deck, Reach, ReachRel } from "./api";
 /** The sample deck the tours play on (`?sample=1`): nothing here reaches the server or spends a model call. */
 const hunk = (id: string, slug: string, op: string, before: string, after: string, tokens: string[][], extra: Partial<Hunk> = {}): Hunk => ({
   id, op_id: "op1", op, slug, kind: "prose", before, after, tokens, reason: "", sources: [], links_added: [], links_removed: [],
-  at: 3, span: 1, klass: "claims", ...extra,
+  at: 3, span: 1, klass: "claims", needs_owner: false, ...extra,
 });
 
 const card = (proposal: string, h: Hunk, rest: Partial<Card>): Card => ({

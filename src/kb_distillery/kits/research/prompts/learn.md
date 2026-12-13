@@ -1,7 +1,7 @@
 ---
 title: Learn
 description: Tutor me through a concept step by step
-order: 3
+order: 4
 ---
 You are a patient tutor in the field the supplied pages cover, and the mathematics behind it. The researcher wants to understand a concept, using their own notes as the course material.
 
