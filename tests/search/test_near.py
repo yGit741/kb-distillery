@@ -74,3 +74,22 @@ def test_on_the_route_serves_the_near_file(kbs):
         assert r.status_code == 200, r.text
         assert r.json()["pages"]["double-descent"][0]["slug"] == "learning-curves"
         assert c.get("/api/graph/near", params={"kb": "missing"}).status_code == 404
+
+
+def test_the_cheap_answer_names_the_kbs_that_compare_and_computes_nothing(kbs, monkeypatch):
+    assert near.neighbour_kbs("thesis") == {"productivity": {"name": "Productivity"}}
+    assert near.neighbour_kbs("nope") is None
+
+
+def test_a_name_with_a_toml_only_escape_still_answers(tmp_path):
+    root = tmp_path / "odd"
+    root.mkdir()
+    (root / "kb.toml").write_text('[kb]\nname = "Smile \\U0001F600"\n')
+    assert near.kb_info("odd", str(root))["name"].startswith("Smile")
+
+
+def test_many_pages_go_through_in_blocks(kbs, monkeypatch):
+    monkeypatch.setattr(near, "BLOCK", 1)
+    near._cache.clear()
+    data = near.near_file("thesis")
+    assert [h["slug"] for h in data["pages"]["double-descent"]] == ["learning-curves"]

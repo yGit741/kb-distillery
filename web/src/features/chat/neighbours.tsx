@@ -35,11 +35,13 @@ export const neighboursRequest = (scope?: string): { neighbours?: true } => {
 /** The checkbox under the composer. Renders nothing when this knowledge base has no neighbours (no page vectors). */
 export function NeighbourCheck({ scoped }: { scoped?: boolean }) {
   const flag = useFlag("graph.all-kbs");
-  const q = useApiQuery(["near", "home"], (d) => d.getNeighbours(), { staleTime: 300_000, retry: false, enabled: flag });
+  const q = useApiQuery(["near-kbs"], (d) => d.getNeighbours({ pages: false }), { staleTime: 300_000, retry: false, enabled: flag });
   const kbs = q.data ? Object.keys(q.data.kbs).length : 0;
   const available = flag && kbs > 0;
   const on = useChatNeighbours((s) => s.on);
-  useEffect(() => useChatNeighbours.setState({ available }), [available]);
+  useEffect(() => {
+    useChatNeighbours.setState({ available });
+  }, [available]);
   if (!available) return null;
   return (
     <>

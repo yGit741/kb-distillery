@@ -49,7 +49,8 @@ def get_graph(layer: str = Query("", description="`raw` adds the data layer; any
 
 @router.get("/api/graph/near", response_model=GraphNearFile, summary="Closest pages in the other knowledge bases, per page",
             responses={404: {"description": "flag off, unknown knowledge base, or no page vectors"}})
-def get_near(kb: str = Query("", description="the knowledge base whose pages are asked about; empty = the server's own")):
+def get_near(kb: str = Query("", description="the knowledge base whose pages are asked about; empty = the server's own"),
+             pages: bool = Query(True, description="false: only which knowledge bases compare (`kbs`), no similarity is computed")):
     if not _flag_on(cross_kb.FLAG):
         raise HTTPException(404, "not found")
     from kb_distillery.search import near
@@ -60,7 +61,11 @@ def get_near(kb: str = Query("", description="the knowledge base whose pages are
     known = near.roots()
     if view.id and os.path.isfile(os.path.join(view.root or "", near.VECTORS_REL)):
         known[view.id] = view.root                 # the server's own may live outside the bases dir
-    data = near.near_file(view.id, known=known) if view.id else None
+    if not pages:
+        kbs = near.neighbour_kbs(view.id, known=known) if view.id else None
+        data = None if kbs is None else {"kb": view.id, "k": near.K, "floor": near.FLOOR, "kbs": kbs, "pages": {}}
+    else:
+        data = near.near_file(view.id, known=known) if view.id else None
     if data is None:
         raise HTTPException(404, f"{view.name or 'this knowledge base'} has no page vectors: run `pixi run vectors-build`")
     return data

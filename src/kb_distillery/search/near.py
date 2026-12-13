@@ -57,7 +57,12 @@ def _type(root, slug):
 def kb_info(kb_id, root):
     """{"name"} of a knowledge base: its kb.toml name, else its id."""
     name = _NAME.search(_read(os.path.join(root, kbconfig.CONFIG_NAME)))
-    return {"name": json.loads(f'"{name.group(1)}"') if name else kb_id}
+    if not name:
+        return {"name": kb_id}
+    try:
+        return {"name": json.loads(f'"{name.group(1)}"')}
+    except ValueError:                 # a TOML escape JSON does not know: the name as written
+        return {"name": name.group(1)}
 
 
 def roots():
@@ -86,6 +91,25 @@ def stores(known=None):
     return _cache["stores"]
 
 
+BLOCK = 512
+
+
+def _comparable(kb_id, all_stores):
+    """(id, folder, Vectors) of the other knowledge bases whose vectors compare with `kb_id`'s (same model and width)."""
+    _root, mine = all_stores[kb_id]
+    return [(i, r, v) for i, (r, v) in sorted(all_stores.items())
+            if i != kb_id and v.model == mine.model and v.m.shape[1] == mine.m.shape[1]]
+
+
+def neighbour_kbs(kb_id, known=None):
+    """{id: {"name"}} of the knowledge bases whose pages can be neighbours of `kb_id`'s, or None when it has no
+    vectors. Cheap: no similarity is computed (the chat's checkbox asks this)."""
+    all_stores = stores(known)
+    if kb_id not in all_stores:
+        return None
+    return {i: kb_info(i, r) for i, r, _v in _comparable(kb_id, all_stores)}
+
+
 def near_file(kb_id, k=K, floor=FLOOR, known=None):
     """The near file of `kb_id` (module docstring), or None when it has no vectors."""
     all_stores = stores(known)
@@ -96,20 +120,24 @@ def near_file(kb_id, k=K, floor=FLOOR, known=None):
     if key in files:
         return files[key]
     _root, mine = all_stores[kb_id]
-    others = [(i, r, v) for i, (r, v) in sorted(all_stores.items())
-              if i != kb_id and v.model == mine.model and v.m.shape[1] == mine.m.shape[1]]
+    others = _comparable(kb_id, all_stores)
     out = {"kb": kb_id, "model": mine.model, "k": k, "floor": floor, "kbs": {}, "pages": {}}
     if others:
         owner = np.concatenate([np.full(len(v), n) for n, (_i, _r, v) in enumerate(others)])
         local = np.concatenate([np.arange(len(v)) for _i, _r, v in others])
-        sims = mine.m @ np.concatenate([v.m for _i, _r, v in others]).T        # pages of mine x pages of the others
-        take = min(k, sims.shape[1])
-        top = np.argsort(-sims, axis=1)[:, :take]
+        theirs = np.concatenate([v.m for _i, _r, v in others]).T
+        take = min(k, theirs.shape[1])
         meta = {}
         for row, slug in enumerate(mine.slugs):
+            if row % BLOCK == 0:            # row blocks, top k by partition: never the whole product at once
+                sims = mine.m[row:row + BLOCK] @ theirs
+                part = np.argpartition(-sims, take - 1, axis=1)[:, :take]
+                order = np.take_along_axis(sims, part, axis=1).argsort(axis=1)[:, ::-1]
+                top = np.take_along_axis(part, order, axis=1)
+            r = row % BLOCK
             hits = []
-            for col in top[row]:
-                sim = float(sims[row, col])
+            for col in top[r]:
+                sim = float(sims[r, col])
                 if sim < floor:
                     break
                 other_id, other_root, v = others[owner[col]]

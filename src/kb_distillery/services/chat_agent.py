@@ -328,16 +328,24 @@ def _readable(real, allow_dirs=False):
     return _other_readable(real, allow_dirs)
 
 
-# Neighbour knowledge bases (flag graph.all-kbs, a chat that ticked "neighbours"): the near lookup and the wiki pages
-# of the other knowledge bases it names, nothing else of theirs
+# Neighbour knowledge bases (flags graph.all-kbs and kb-view, a chat that ticked "neighbours"): the near lookup and the
+# top-level wiki pages of the other knowledge bases that have page vectors and load cleanly; never their raw/, think/,
+# meta/ or any other file
 NEAR_MODULE = "kb_distillery.search.near"
 
 
 def _neighbour_page(real):
-    """A wiki page of ANOTHER knowledge base in the bases dir that has page vectors: `<kb>/wiki/<slug>.md`."""
+    """A wiki page of ANOTHER knowledge base in the bases dir that has page vectors and loads: `<kb>/wiki/<slug>.md`."""
     from kb_distillery.search import near
+    from kb_distillery.services import kb as kb_svc
     here = os.path.realpath(ROOT)
-    for root in near.roots().values():
+    try:
+        loading = {r["id"] for r in kb_svc.listing().get("kbs", []) if not r.get("error")}
+    except Exception:                  # noqa: BLE001 — a list that cannot be read opens nothing
+        return False
+    for kb_id, root in near.roots().items():
+        if kb_id not in loading:
+            continue
         root = os.path.realpath(root)
         if root != here and os.path.dirname(real) == os.path.join(root, "wiki") and real.endswith(".md"):
             return True
@@ -1184,8 +1192,8 @@ NEIGHBOUR_WORKFLOW = """\
 Neighbour knowledge bases (this chat only): other knowledge bases sit beside this one. Once you have found the pages
 of this wiki that bear on the question, run `python3 -m kb_distillery.search.near pages <slug> [<slug> …]` on the two
 to four most relevant ones: it lists the closest pages of the other knowledge bases with their similarity, knowledge
-base id, slug and file path. Read the ones that bear on the question with Read on the printed path (nothing else of
-another knowledge base can be read) and use them to add to the answer or to check it. Keep the two apart: under a
+base id, slug and file path. Read the ones that bear on the question with Read on the printed path (only the wiki
+pages of the other knowledge bases can be read, nothing else of theirs) and use them to add to the answer or to check it. Keep the two apart: under a
 heading "From neighbour knowledge bases", name the knowledge base each claim comes from and cite the page as
 [Title](/app/pages/<slug>?kb=<kb id>) with the id and slug the command printed. A close page is a lead, not a fact:
 leave out the ones that do not bear on the question, and say so when none does."""

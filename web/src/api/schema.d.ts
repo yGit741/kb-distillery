@@ -9828,6 +9828,8 @@ export interface operations {
             query?: {
                 /** @description the knowledge base whose pages are asked about; empty = the server's own */
                 kb?: string;
+                /** @description false: only which knowledge bases compare (`kbs`), no similarity is computed */
+                pages?: boolean;
             };
             header?: never;
             path?: never;

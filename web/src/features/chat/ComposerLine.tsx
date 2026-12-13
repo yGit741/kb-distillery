@@ -120,10 +120,12 @@ interface Props {
   models: Model[];
   model: string;
   onModel: (id: string) => void;
+  /** a scoped chat: the neighbour box shows off and disabled (the request drops it anyway) */
+  scoped?: boolean;
 }
 
 /** Flag `agent-mode`: model, effort, who pays and the per-turn cap as one quiet line, the context ring at its end. */
-export function ComposerLine({ account, details, models, model, onModel }: Props) {
+export function ComposerLine({ account, details, models, model, onModel, scoped }: Props) {
   const prefs = useComposer((s) => s.prefs);
   const setPrefs = useComposer((s) => s.setPrefs);
   const capPrompt = useComposer((s) => s.capPrompt);
@@ -163,7 +165,7 @@ export function ComposerLine({ account, details, models, model, onModel }: Props
           options={CAP_CHOICES.map((c) => ({ value: String(c), label: capLabel(c) }))}
           onPick={(v) => setPrefs({ cap: Number(v) })}
         />
-        <NeighbourCheck />
+        <NeighbourCheck scoped={scoped} />
         <span className="ml-auto pl-2">
           <ContextRing used={used} max={max} />
         </span>

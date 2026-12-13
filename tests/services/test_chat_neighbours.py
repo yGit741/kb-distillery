@@ -17,7 +17,9 @@ def other(tmp_path, monkeypatch):
     (root / "wiki").mkdir(parents=True)
     (root / "wiki" / "page.md").write_text("# Page\n")
     (root / "notes.md").write_text("not a wiki page\n")
-    monkeypatch.setattr(near, "roots", lambda: {"other": str(root)})
+    from kb_distillery.services import kb as kb_svc
+    monkeypatch.setattr(near, "roots", lambda: {"other": str(root), "broken": str(root)})
+    monkeypatch.setattr(kb_svc, "listing", lambda: {"kbs": [{"id": "other", "error": ""}]})
     return root
 
 
@@ -46,5 +48,15 @@ def test_only_wiki_pages_of_another_kb_open_and_only_during_the_turn(other):
         chat_agent.NEIGHBOURS.set(True)
         assert chat_agent._readable(page)
         assert not chat_agent._readable(loose)
+    finally:
+        chat_agent.NEIGHBOURS.reset(token)
+
+
+def test_a_kb_that_does_not_load_opens_nothing(other, monkeypatch):
+    from kb_distillery.services import kb as kb_svc
+    monkeypatch.setattr(kb_svc, "listing", lambda: {"kbs": [{"id": "other", "error": "bad kb.toml"}]})
+    token = _with(True)
+    try:
+        assert not chat_agent._readable(os.path.realpath(other / "wiki" / "page.md"))
     finally:
         chat_agent.NEIGHBOURS.reset(token)

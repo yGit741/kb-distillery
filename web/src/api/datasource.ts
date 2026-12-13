@@ -46,7 +46,7 @@ export interface DataSource {
   /** `kbs`: other knowledge bases to show (read-only); several share one canvas with ids `<kb>:<slug>`. */
   getGraph(opts?: { raw?: boolean; kbs?: readonly string[] }): Promise<T.GraphSnapshot>;
   /** Local app only (flag graph.all-kbs): per page of a knowledge base (the server's own when absent), its closest pages in the others. */
-  getNeighbours(opts?: { kb?: string }): Promise<T.GraphNearFile>;
+  getNeighbours(opts?: { kb?: string; pages?: false }): Promise<T.GraphNearFile>;
   /** Vault nodes: layer, type, depth, status, areas. */
   getGraphNodes(): Promise<T.GraphNode[]>;
   getCitations(): Promise<T.CitationGraph>;
