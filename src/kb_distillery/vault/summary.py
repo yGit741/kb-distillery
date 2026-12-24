@@ -4,7 +4,7 @@ and its staleness hash. `generated: {by}` says who wrote it: `human:<id>` (never
 
 `summary_from` stores `summary_hash(text)` of the page the summary was written from. The hash covers only
 the parts that carry the page's point — the H1, the `**Problem:**` / `**Main result:**` lead lines and
-the `## Key claims` section — so link, typo and Connections edits never mark a summary stale.
+the `## Key claims` section, or the opening paragraph of a review-profile page — so link, typo and Connections edits never mark a summary stale.
 """
 import hashlib
 import re
@@ -36,6 +36,23 @@ def section(body, heading):
     return m.group(1).strip() if m else ""
 
 
+_REFERENCE_LAYOUT = re.compile(r"^## (?:Main references\b.*|Also mentioned in|Connected pages)[ \t]*$", re.M)
+
+
+def opening(text):
+    """The opening paragraph of a page the review profile wrote (kb_distillery.ingest.concept_pages): the text between
+    the title and the first section, without `> ` and "Also called" lines. "" for every other page, whose point is in
+    its own sections."""
+    body = body_of(text)
+    if not _REFERENCE_LAYOUT.search(body):
+        return ""
+    m = _H1.search(body)
+    lead = body[m.end():] if m else body
+    nxt = re.search(r"^## ", lead, re.M)
+    paras = (lead[:nxt.start()] if nxt else lead).split("\n\n")
+    return "\n\n".join(p.strip() for p in paras if p.strip() and not p.strip().startswith((">", "Also called:")))
+
+
 def _point_text(body):
     """The body minus fenced code and the user/link sections, where H1 and lead lines can't count."""
     body = re.sub(r"^```.*?^```", "", body, flags=re.M | re.S)
@@ -47,7 +64,7 @@ def _point_text(body):
 def summary_hash(text):
     """Short sha256 of the parts of a page a summary depends on (whitespace-normalised)."""
     body = _point_text(body_of(text))
-    parts = _H1.findall(body)[:1] + _LEAD.findall(body) + [section(body, "Key claims")]
+    parts = _H1.findall(body)[:1] + _LEAD.findall(body) + [section(body, "Key claims"), opening(text)]
     norm = "\n".join(" ".join(p.split()) for p in parts if p)
     return hashlib.sha256(norm.encode()).hexdigest()[:12]
 

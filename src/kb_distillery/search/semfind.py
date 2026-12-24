@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from kb_distillery.config import pages as page_conventions
 from kb_distillery.vault import links
+from kb_distillery.vault.summary import opening
 from kb_distillery.vault.graph import claim_text, extract_section, one_hop, outbound_links, score_pair
 from kb_distillery.lint.lint import parse_frontmatter
 from kb_distillery.vault.schema import SOURCE_TYPES
@@ -71,6 +72,9 @@ def _snippets(slug, pages):
     _rel, fm, text = pages[slug]
     t = fm.get("type", "")
     lines = [f"### {_ref(slug, pages)} ({t}, {fm.get('maturity', '')})"]
+    lead = opening(text)                         # a page of the review profile says its point in its opening paragraph
+    if lead:
+        return "\n".join([*lines, lead[:800]])
     if t in SOURCE_TYPES:
         for h in ("Problem", "Main result", page_conventions.takeaways_heading(), "Connections", "Links out"):
             block = extract_section(text, h)

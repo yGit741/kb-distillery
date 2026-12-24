@@ -209,6 +209,7 @@ def finalize(sha):
 
     promoted = []
     try:
+        _save_ledger(sha, session, plan)
         for fn in staged:
             src = os.path.join(staging, fn)
             dst_rel = f"wiki/{fn}"
@@ -265,6 +266,27 @@ def finalize(sha):
         print(f"finalize failed: {e}", file=sys.stderr)
         rollback(sha, "aborted")
         return 1
+
+
+def _save_ledger(sha, session, plan):
+    """The review profile's concept ledger as draft left it in the session → meta/concepts.jsonl, backed up like a page."""
+    from kb_distillery.vault import concepts
+    src = os.path.join(session_dir(sha), concepts.STAGED)
+    if "ledger_from" not in plan or not os.path.isfile(src):
+        return
+    if concepts.digest(ROOT) != plan["ledger_from"]:
+        raise RuntimeError(f"{concepts.LEDGER_REL} changed since this draft was made; run draft again")
+    rel, dst = concepts.LEDGER_REL, os.path.join(ROOT, concepts.LEDGER_REL)
+    if os.path.isfile(dst):
+        if rel not in session["backup_files"]:
+            shutil.copy2(dst, _backup_path(sha, rel))
+            session["backup_files"].append(rel)
+            session["modified_files"].append(rel)
+    elif rel not in session.setdefault("new_files", []):
+        session["new_files"].append(rel)
+    save_session(sha, session)
+    shutil.copyfile(src, dst + ".tmp")
+    os.replace(dst + ".tmp", dst)
 
 
 def _record_book_part(sha, session, plan):

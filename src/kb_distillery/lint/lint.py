@@ -34,7 +34,7 @@ from kb_distillery.vault.schema import (ASSET_NAME, ASSET_PREFIX, BARE_TYPES, BL
 from kb_distillery.vault.books import (DIGESTED, OVERVIEW_HEADING, OVERVIEW_MIN_CHARS, PARTITION_HEADING, SKIP,
                    book_status, coverage, coverage_line, find_row, overview_ok,
                    parse_partition, validate)
-from kb_distillery.vault import frontmatter, hubs, links
+from kb_distillery.vault import acronyms, concepts, frontmatter, hubs, links
 from kb_distillery.vault import pages as vault_pages
 from kb_distillery.vault import persons
 from kb_distillery.vault import scopes as scope_lib
@@ -380,6 +380,7 @@ def _coherence_only_main():
 def check_wiki():
     pages = {}
     no_summary = []
+    review_kb = _review_profile()
     for rel in wiki_page_files():
         parts = rel.split("/")
         text = open(os.path.join(ROOT, rel), encoding="utf-8").read()
@@ -468,6 +469,8 @@ def check_wiki():
                     err(rel, f"distilled-think page missing ## {heading}")
         if t == "question":
             check_question_page(rel, text)
+        if review_kb:
+            check_acronyms(rel, fm, text)
         if not check_summary(rel, fm, text):
             no_summary.append(rel)
         if t == "scope":
@@ -519,6 +522,29 @@ def check_question_page(rel, text):
         warn(rel, f"question title is {len(h1)} chars (> {QUESTION_TITLE_WARN}) — {hint}")
     if not has_section(text, QUESTION_HEADING):
         err(rel, f"question page missing `{QUESTION_HEADING}` — the formal statement of the question")
+
+
+def check_acronyms(rel, fm, text):
+    """A review kb's concept page explains the acronyms of its title in its first sentence (warning)."""
+    if fm.get("type") in concepts.TYPES:
+        lead = summary_lib.opening(text)
+        missing = acronyms.unexplained(page_h1(text), lead) if lead else []
+        if missing:
+            warn(rel, f"the first sentence does not spell out {', '.join(missing)} from the title: give the full name, "
+                      "or say what the name refers to")
+
+
+def check_concept_ledger(pages):
+    """meta/concepts.jsonl reads, and the reviews and concepts it names exist (a renamed page leaves its old name)."""
+    try:
+        led = concepts.load(ROOT)
+    except concepts.LedgerError as e:
+        err(concepts.LEDGER_REL, str(e))
+        return
+    for review in sorted({r for _c, r in led.mentions} - set(pages)):
+        warn(concepts.LEDGER_REL, f"mentions by {review}, which has no page")
+    for slug in sorted({c for c, _r in led.mentions} - set(led.concepts)):
+        err(concepts.LEDGER_REL, f"mentions of {slug}, which the file does not define")
 
 
 def check_summary(rel, fm, text):
@@ -973,8 +999,8 @@ def check_ingest_strict(pages, only_slugs=None):
 
 
 def _review_shaped(fm, text):
-    """A page in the review profile's layout: a review number, or its numbered `## 01 In short` section."""
-    return bool(fm.get("review")) or re.search(r"^## \d\d In short\s*$", text, re.M) is not None
+    """A page in the review profile's layout: a review number, or a section only that layout has (`## 01 In short` in its first version)."""
+    return bool(fm.get("review")) or re.search(r"^## (?:\d\d In short|How it works)\s*$", text, re.M) is not None
 
 
 def _review_profile():
@@ -1273,6 +1299,7 @@ def collect_snapshot(quiet=False):
     t_links = time.perf_counter()
     broken = check_links(pages)
     check_table_pipes(pages)
+    check_concept_ledger(pages)
     links_ms = (time.perf_counter() - t_links) * 1000
 
     if not ci:

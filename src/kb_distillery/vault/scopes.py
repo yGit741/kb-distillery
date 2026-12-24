@@ -31,7 +31,7 @@ WHY_HEADING = "## Why"
 MARKER = "<!-- generated: scopes — rewritten by lint; edit ## Why, never this section -->"
 COMPANIONS = ("asset:", "ink:", "dupe:")
 HOP1_MIN = 2
-HOP1_TYPES = ("idea", "question")
+HOP1_TYPES = ("idea", "question", "resource", "math-tool")
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
 

@@ -277,10 +277,8 @@ discussed_with: []
     return out
 
 
-def _write_question_stubs(plan, staging, slug, self_title, areas, concepts=()):
-    """q- stubs for the plan's new questions, each linking back to the page that raised it (and to `concepts`,
-    (slug, title) pairs of that page's concepts, when given)."""
-    more = "".join(f"\n- {links.link(c, t)}" for c, t in concepts)
+def _write_question_stubs(plan, staging, slug, self_title, areas):
+    """q- stubs for the plan's new questions, each linking back to the page that raised it."""
     for q in plan.get("question_updates", []):
         if q.get("action") != "create":
             continue
@@ -315,7 +313,7 @@ Spawned during ingest of {links.link(slug, self_title)}.
 -
 
 ## Papers / concepts to read
-- {links.link(slug, self_title)}{more}
+- {links.link(slug, self_title)}
 """
         with open(qpath, "w", encoding="utf-8") as f:
             f.write(qbody)
@@ -323,91 +321,98 @@ Spawned during ingest of {links.link(slug, self_title)}.
 
 
 def _draft_review(sha, session, sdir, claims, plan, rconf):
-    """The review profile's draft: the review page plus the idea pages its relations point at (kb_distillery.ingest.review)."""
-    from kb_distillery.ingest import review
+    """The review profile's draft (kb_distillery.ingest.review): the review page, the ledger with this review's
+    mentions, and the pages of the concepts it touches. A concept that now has enough reviews gets its page, and the
+    earlier reviews that named it get their link to it."""
+    from kb_distillery.ingest import concept_pages, review
+    from kb_distillery.vault import concepts as ledger_mod
     validate_claims(claims)
+    if "mentions" not in claims:
+        raise ValueError("claims.json was filled for an older page layout: run extract --fill again")
     slug = plan["wiki_slug"]
-    known = wiki_titles()
+    wiki_dir, staging = os.path.join(ROOT, "wiki"), os.path.join(sdir, "staging")
+    os.makedirs(staging, exist_ok=True)
     areas = _theme_areas([*(claims.get("areas") or []), *(plan.get("areas") or [])])
     plan["areas_resolved"] = areas
-    staging = os.path.join(sdir, "staging")
-    os.makedirs(staging, exist_ok=True)
-    body = review.render_paper(rconf, claims, plan, known)
-    existing_path = os.path.join(ROOT, "wiki", f"{slug}.md")
-    if os.path.isfile(existing_path):
-        with open(existing_path, encoding="utf-8") as f:
-            body = merge_frontmatter(f.read(), body)
+    title = review.page_title(rconf, claims)
+    titles = {**wiki_titles(), slug: title}
+    edge_kinds = review.edge_kinds()
+
+    led = ledger_mod.load(ROOT)
+    plan["ledger_from"] = ledger_mod.digest(ROOT)               # finalize refuses when another digest changed it since
+    have = review.concept_pages(wiki_dir)
+    for old, new in ledger_mod.aliases(ROOT).items():           # a concept renamed or merged by hand since
+        if old in led.concepts and old != new and new in have:
+            led.merge(old, new)
+    touched = led.drop_review(slug)
+    for cslug, row in claims["new_concepts"].items():
+        led.add_concept(cslug, row)
+    for m in claims["mentions"]:
+        cslug = m["concept"]
+        if cslug not in led.concepts:
+            led.add_concept(cslug, have[cslug])
+        led.add_mention(cslug, slug, {**{k: v for k, v in m.items() if k != "concept"},
+                                      "source": review.source_id(claims), "number": claims.get("review")})
+        touched.append(cslug)
+    touched = list(dict.fromkeys(touched))
+    needed = ledger_mod.min_reviews()
+    created = [c for c in touched if c not in titles and c in led.concepts and led.qualifies(c, needed)]
+    titles.update({c: concept_pages.concept_name(c, led.concepts[c]) for c in created})
+    led.prune(keep=have)
+
+    def read(page):
+        path = os.path.join(wiki_dir, f"{page}.md")
+        if not os.path.isfile(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def stage(page, text):
+        with open(os.path.join(staging, f"{page}.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    body = review.render_paper(rconf, claims, plan, titles)
+    existing = read(slug)
+    if existing is not None:
+        body = merge_frontmatter(existing, body)
         raws = plan.get("raws") or [claims["raw"]]
         raw_line = "raw: " + (raws[0] if len(raws) == 1 else "[" + ", ".join(raws) + "]")
-        body = re.sub(r"^raw:.*$", raw_line, body, count=1, flags=re.M)     # a catalog stub named only the paper
-    with open(os.path.join(staging, f"{slug}.md"), "w", encoding="utf-8") as f:
-        f.write(body)
+        body = re.sub(r"^raw:.*$", lambda _m: raw_line, body, count=1, flags=re.M)     # a catalog stub named only the paper
+        old_areas = (frontmatter.parse(existing)[0] or {}).get("area")
+        old_areas = [old_areas] if isinstance(old_areas, str) else list(old_areas or [])
+        if len(_theme_areas(old_areas)) < len(old_areas):       # the kb's areas changed: the old ones no longer exist
+            body = re.sub(r"^area:.*$", f"area: [{', '.join(areas)}]", body, count=1, flags=re.M)
+        if re.search(r"^## \d\d ", existing, re.M):             # the older layout wrote kinds this one does not
+            body = concept_pages.set_relations(body, review.OLD_KINDS, [])
+    body = concept_pages.refresh_review(body, led, slug, titles, edge_kinds)
+    stage(slug, body)
     with open(os.path.join(sdir, "draft.md"), "w", encoding="utf-8") as f:
         f.write(body)
 
-    paper_title = review.page_title(rconf, claims)
-    new_ideas = {i["slug"]: i for i in claims.get("new_ideas") or []}
-    findings = {}
-    for fd in claims.get("findings") or []:
-        findings.setdefault(fd["idea"], []).append(fd)
-    by_target = {}
-    for r in claims.get("relations") or []:
-        if r["kind"] != "addresses":
-            by_target.setdefault(r["to"], []).append(r)
-    for target in findings:                                 # a finding on an idea the paper has no relation to
-        by_target.setdefault(target, [])
-    wiki_dir = os.path.join(ROOT, "wiki")
-    titles = {**{k: (v.get("name") or k) for k, v in new_ideas.items()}, **known}    # a page's own title wins
-    has_theme = [a for a in areas if os.path.isfile(os.path.join(staging, f"{TOPIC_PREFIX}{a}.md"))
-                 or os.path.isfile(os.path.join(wiki_dir, f"{TOPIC_PREFIX}{a}.md"))]
-    home = {}                                           # a new idea's one area: the model's pick, else the paper's
-    for k, v in new_ideas.items():
-        picked = [a for a in _theme_areas([v.get("area") or ""])
-                  if os.path.isfile(os.path.join(wiki_dir, f"{TOPIC_PREFIX}{a}.md"))]
-        home[k] = (picked or has_theme or [None])[0]
-    touched, created = [], []
-    for target, rels in by_target.items():
-        staged = os.path.join(staging, f"{target}.md")
-        wiki_path = os.path.join(wiki_dir, f"{target}.md")
-        base = None
-        if os.path.isfile(staged):
-            with open(staged, encoding="utf-8") as f:
-                base = f.read()
-        elif os.path.isfile(wiki_path):
-            with open(wiki_path, encoding="utf-8") as f:
-                base = f.read()
-            if (frontmatter.parse(base)[0] or {}).get("type") != "idea":
-                continue                                   # a theme, question or person page is linked, not edited
-        if base is None and not rels:
-            continue                                       # a finding alone never creates a page
-        text = review.idea_page(target, new_ideas.get(target), areas, slug, paper_title, rels,
-                                findings.get(target, []), existing_text=base, known=titles,
-                                home_area=home.get(target) if base is None else None)
-        with open(staged, "w", encoding="utf-8") as f:
-            f.write(text)
-        touched.append(target)
-        if base is None:                                   # a new idea joins its area (and below, its broader idea)
-            created.append(target)
-            if home.get(target):
-                review.stage_lines(staging, wiki_dir, f"{TOPIC_PREFIX}{home[target]}", "Key concepts",
-                                   [f"- {links.link(target, titles[target])}"])
-    for target in created:                              # after the loop: a broader idea may be new in this paper too
-        broader = (new_ideas.get(target) or {}).get("broader") or ""
-        if broader and broader != target and broader in titles:
-            review.stage_lines(staging, wiki_dir, broader, "Narrower",
-                               [f"- {links.link(target, titles[target])}"], only_type="idea")
-    for r in claims.get("related") or []:               # both ends name each other, with the note
-        if not (isinstance(r, dict) and r.get("from") and r.get("to") and r.get("note")):
+    themed = [a for a in areas if f"{TOPIC_PREFIX}{a}" in titles]
+    bases = {led.concepts[c].get("variant_of") for c in created}
+    for c in dict.fromkeys([*touched, *(b for b in bases if b in have)]):
+        if c not in created and c not in have:
             continue
-        for a, b in ((r["from"], r["to"]), (r["to"], r["from"])):
-            if b in titles:
-                review.stage_lines(staging, wiki_dir, a, "Related",
-                                   [f"- {links.link(b, titles[b])} — {r['note']} ({links.link(slug, paper_title)})"],
-                                   only_type="idea")
-    concepts = [(t, titles.get(t, t)) for t in dict.fromkeys(touched)]
-    _write_question_stubs(plan, staging, slug, paper_title, areas, concepts=concepts)
+        own = [a for a in _theme_areas([led.concepts[c].get("area") or ""]) if f"{TOPIC_PREFIX}{a}" in titles]
+        area = (own or themed or [None])[0]
+        old = read(c)
+        text = concept_pages.concept_page(c, led, titles, edge_kinds, area=area, existing=old)
+        if text != old:
+            stage(c, text)
+        if c in created and area:
+            review.stage_lines(staging, wiki_dir, f"{TOPIC_PREFIX}{area}", "Key concepts", [f"- {links.link(c, titles[c])}"])
+    earlier = dict.fromkeys(m["review"] for c in created for m in led.of(c) if m["review"] != slug)
+    for r in earlier:
+        old = read(r)
+        text = old and concept_pages.refresh_review(old, led, r, titles, edge_kinds)
+        if text and text != old:
+            stage(r, text)
+    with open(os.path.join(sdir, ledger_mod.STAGED), "w", encoding="utf-8") as f:
+        f.write(led.dump())
     with open(os.path.join(sdir, "plan.json"), "w", encoding="utf-8") as f:
         json.dump(plan, f, indent=2)
         f.write("\n")
-    print(f"draft → staging/{slug}.md + {len(set(touched))} idea page(s)")
+    waiting = sum(c not in have and c not in created for c in {m["concept"] for m in claims["mentions"]})
+    print(f"draft → staging/{slug}.md; {len(created)} new concept page(s), {waiting} concept(s) waiting for more reviews")
     return os.path.join(staging, f"{slug}.md")

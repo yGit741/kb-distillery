@@ -1,0 +1,199 @@
+"""The concept ledger of a kb with the review digest profile: `meta/concepts.jsonl`.
+
+Every concept a review names is recorded here, with what each review says about it. A concept gets a wiki page only
+when enough reviews share it (`bar`); until then it is a waiting name. A page's references and a review's
+"Connected pages" are rendered from this file, so digesting a review again replaces its rows and never repeats them.
+
+One JSON object per line, sorted, so a digest changes only the lines of its own review:
+
+    {"concept": "clip", "type": "resource", "name": "CLIP", "also": [...], "definition": "...", "area": "..."}
+    {"mention": "clip", "review": "paper-2024-x", "source": "arxiv:2410.02746", "role": "main", "kind": "uses", ...}
+
+Whether a concept has a page is not stored: the wiki says so.
+"""
+import hashlib
+import json
+import os
+import re
+import unicodedata
+
+LEDGER_REL = "meta/concepts.jsonl"
+STAGED = "concepts.jsonl"                                      # its name in an ingest session, until finalize saves it
+TYPES = ("idea", "question", "resource", "math-tool")         # the concept types a review may name, in display order
+KINDS = ("introduces", "uses", "addresses")                    # what a review's paper does with a concept
+KIND_LABELS = {"introduces": "Introduces", "uses": "Uses", "addresses": "Helps answer"}
+DEFAULT_MIN_REVIEWS = 2
+MATH_TOOL_USES = 2                                             # a math tool needs this many papers that really use it
+CONCEPT_KEYS = ("type", "name", "also", "definition", "area", "variant_of", "formula", "scoring", "example", "from")
+
+
+class LedgerError(ValueError):
+    """meta/concepts.jsonl holds a line that is not a concept or a mention; the message names the line."""
+
+
+def name_key(name):
+    """What two spellings of one name share: `Chain-of-Thought` and `chain of thought` are the same key."""
+    s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "", s)
+
+
+def min_reviews(cfg=None):
+    """`[digest.review] min_reviews` of the kb: how many reviews of different papers a concept needs for a page."""
+    if cfg is None:
+        from kb_distillery.config import kb as kbconfig
+        cfg = kbconfig.current()
+    r = (cfg.section("digest") if cfg else {}).get("review")
+    value = (r if isinstance(r, dict) else {}).get("min_reviews", DEFAULT_MIN_REVIEWS)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"kb.toml [digest.review] min_reviews must be a whole number of 1 or more, not {value!r}")
+    return value
+
+
+def declared_types(cfg=None):
+    """The TYPES the kb declares under `[types.concept]`, the only ones a digest may use."""
+    from kb_distillery.vault import kbtypes
+    have = kbtypes.load(cfg).concept_types
+    return [t for t in TYPES if t in have]
+
+
+class Ledger:
+    def __init__(self, concepts=None, mentions=None):
+        self.concepts = dict(concepts or {})                   # slug -> {type, name, ...}
+        self.mentions = dict(mentions or {})                   # (concept slug, review slug) -> {role, kind, says, ...}
+
+    # ---- reading ----
+
+    def of(self, slug):
+        """The mentions of a concept, main ones first, then by review number and page slug."""
+        rows = [dict(m, review=r) for (c, r), m in self.mentions.items() if c == slug]
+        return sorted(rows, key=lambda m: (m.get("role") != "main", m.get("number") or 10**9, m["review"]))
+
+    def by_review(self, review):
+        return {c: m for (c, r), m in self.mentions.items() if r == review}
+
+    def find(self, name, ctype=None):
+        """The slug of a concept known by this name or another of its names; None when no concept, or more than one,
+        fits. `ctype` narrows the search: the same name may stand for a method and for a benchmark."""
+        key = name_key(name)
+        hits = [s for s, c in self.concepts.items()
+                if key and key in {name_key(n) for n in (c.get("name"), *(c.get("also") or []))}
+                and (ctype is None or c.get("type") == ctype)]
+        return hits[0] if len(hits) == 1 else None
+
+    def qualifies(self, slug, needed=DEFAULT_MIN_REVIEWS):
+        """Does this concept have enough reviews for a page? Two reviews of one paper count once."""
+        rows = self.of(slug)
+
+        def paper(m):
+            return m.get("source") or m["review"]
+
+        if len({paper(m) for m in rows}) < needed:
+            return False
+        ctype = (self.concepts.get(slug) or {}).get("type")
+        if ctype in ("idea", "question"):
+            return any(m.get("about") for m in rows)
+        if ctype == "math-tool":
+            return len({paper(m) for m in rows if m.get("role") == "main"}) >= MATH_TOOL_USES
+        return True
+
+    # ---- writing ----
+
+    def drop_review(self, review):
+        """Forget what a review said (it is digested again, or gone) -> the slugs it had named."""
+        gone = [c for c, r in self.mentions if r == review]
+        for c in gone:
+            del self.mentions[(c, review)]
+        return gone
+
+    def prune(self, keep=()):
+        """Drop the concepts no review names any more, except those in `keep` (they have a page)."""
+        named = {c for c, _r in self.mentions}
+        for slug in [s for s in self.concepts if s not in named and s not in keep]:
+            del self.concepts[slug]
+
+    def add_concept(self, slug, row):
+        """Record a new concept; a known one keeps what it has and takes only what it lacks, and new other names."""
+        row = {k: row[k] for k in CONCEPT_KEYS if row.get(k)}
+        have = self.concepts.setdefault(slug, {})
+        for k, v in row.items():
+            if k != "also" and not have.get(k):
+                have[k] = v
+        taken = {name_key(have.get("name"))}
+        also = []
+        for n in [*(have.get("also") or []), *([row["name"]] if row.get("name") else []), *(row.get("also") or [])]:
+            if name_key(n) and name_key(n) not in taken:
+                taken.add(name_key(n))
+                also.append(n)
+        if also:
+            have["also"] = also
+
+    def add_mention(self, slug, review, row):
+        self.mentions[(slug, review)] = {k: v for k, v in row.items() if v not in (None, "", [], False)}
+
+    def merge(self, old, new):
+        """Concept `old` is the same as `new`: its mentions and names move there. A review that named both keeps its
+        main mention."""
+        gone = self.concepts.pop(old, {})
+        self.add_concept(new, {k: v for k, v in gone.items() if k != "variant_of"})
+        for (c, r) in [k for k in self.mentions if k[0] == old]:
+            m = self.mentions.pop((c, r))
+            have = self.mentions.get((new, r))
+            if have is None or (have.get("role") != "main" and m.get("role") == "main"):
+                self.mentions[(new, r)] = m
+        for c in self.concepts.values():
+            if c.get("variant_of") == old:
+                c["variant_of"] = new
+        if (self.concepts.get(new) or {}).get("variant_of") == new:
+            del self.concepts[new]["variant_of"]
+
+    def dump(self):
+        rows = [{"concept": s, **c} for s, c in sorted(self.concepts.items())]
+        rows += [{"mention": c, "review": r, **m} for (c, r), m in sorted(self.mentions.items())]
+        return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+
+
+def parse(text):
+    led = Ledger()
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError as e:
+            raise LedgerError(f"{LEDGER_REL} line {n}: not JSON ({e})") from None
+        if isinstance(row, dict) and isinstance(row.get("concept"), str):
+            led.concepts[row.pop("concept")] = row
+        elif isinstance(row, dict) and isinstance(row.get("mention"), str) and isinstance(row.get("review"), str):
+            led.mentions[(row.pop("mention"), row.pop("review"))] = row
+        else:
+            raise LedgerError(f"{LEDGER_REL} line {n}: neither a concept nor a mention")
+    return led
+
+
+def load(root):
+    path = os.path.join(root, LEDGER_REL)
+    if not os.path.isfile(path):
+        return Ledger()
+    with open(path, encoding="utf-8") as f:
+        return parse(f.read())
+
+
+def digest(root):
+    """sha1 of the ledger file as it is now, "" when there is none."""
+    path = os.path.join(root, LEDGER_REL)
+    if not os.path.isfile(path):
+        return ""
+    with open(path, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()
+
+
+def aliases(root):
+    """{old slug or name, lower case: slug} of meta/aliases.tsv: a merged or renamed concept keeps its old name there."""
+    path, out = os.path.join(root, "meta", "aliases.tsv"), {}
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                parts = line.strip().split("\t")
+                if len(parts) >= 2 and not line.startswith("#"):
+                    out[parts[0].strip().lower()] = parts[1].strip()
+    return out

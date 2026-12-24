@@ -9,25 +9,35 @@ A knowledge base opts in with kb.toml
     title = "{reviewer} #{review} – {title}"   # optional; this is the default
 
 A row of the series holds the paper first and the post second (`raws`). `extract` reads both, `fill` writes a
-review-shaped claims.json (the reviewer's take, a practitioner summary, strict paper→concept relations), every
-relation's quote is checked against the paper's text and dropped when it is not there, and `draft` writes the page
-plus the idea pages its relations point at. No new LLM call: the concept choice happens in the same fill.
+review-shaped claims.json (a summary, the reviewer's take, what the paper has to do with which concepts), and `check`
+keeps only what the paper's text supports. `draft` records the mentions in the kb's concept ledger
+(kb_distillery.vault.concepts) and writes the review page and the pages of the concepts that enough reviews share
+(kb_distillery.ingest.concept_pages). No extra LLM call: the concepts are chosen in the same fill.
 """
 import os
 import re
 import unicodedata
 
-from kb_distillery.vault import links
+from kb_distillery.vault import acronyms, links
+from kb_distillery.vault import concepts as ledger_mod
 
 DEFAULT_TITLE = "{reviewer} #{review} – {title}"
-# paper→concept kinds, in display order; a kb's [edges] types must declare the ones it uses
-KINDS = ("introduces", "extends", "uses", "evaluated-on", "addresses", "contradicts", "example-of")
-KIND_LABELS = {"introduces": "Introduces", "extends": "Extends", "uses": "Uses", "evaluated-on": "Evaluated on",
-               "addresses": "Addresses", "contradicts": "Contradicts", "example-of": "Example of"}
+KINDS = ledger_mod.KINDS
+# relation kinds the profile's first page layout wrote; a review page of that layout loses them when digested again
+OLD_KINDS = {"introduces", "extends", "uses", "evaluated-on", "addresses", "contradicts", "example-of"}
+TYPE_HELP = {
+    "idea": "a method, architecture, phenomenon or theory; reviews explain how it works",
+    "question": "an open question or known problem that several papers answer in part or differently",
+    "resource": "a named model, dataset or benchmark that papers use as it is",
+    "math-tool": "a formula or result from mathematics that papers use to build or prove something else",
+}
+LINK_KINDS = ("code", "dataset", "model", "project page")
 MAX_INTRODUCES = 2
-MAX_QUESTIONS = 1            # question pages one paper may open (an `addresses` question counts)
-MAX_RELATED = 3
-MAX_CONTEXT_IDEAS = 150
+MAX_QUESTIONS = 1            # questions one paper may help answer
+MAX_ABOUT = 3
+MAX_MENTIONS = 25
+MAX_LINKS = 5
+MAX_CONTEXT_CONCEPTS = 200
 MIN_QUOTE_WORDS = 4
 PROMPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_prompt.md")
 ARXIV_ID = re.compile(r"(?:arxiv\.org/(?:abs|pdf)/|arxiv:\s*)(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Z]{2})?/\d{7})", re.I)
@@ -50,13 +60,10 @@ def conf(cfg=None):
     return {"reviewer": str(r.get("reviewer") or "").strip(), "title": str(r.get("title") or DEFAULT_TITLE)}
 
 
-def allowed_kinds(cfg=None):
-    """KINDS the kb's [edges] types declare (all of them when the kb declares no edges)."""
-    if cfg is None:
-        from kb_distillery.config import kb as kbconfig
-        cfg = kbconfig.current()
-    declared = set((cfg.section("edges") if cfg else {}).get("types") or [])
-    return [k for k in KINDS if not declared or k in declared]
+def edge_kinds(cfg=None):
+    """The relation kinds a page of this kb may state: its `[edges] types`."""
+    from kb_distillery.graph.model import edge_config
+    return set(edge_config(cfg)["types"])
 
 
 def areas(cfg=None):
@@ -127,38 +134,49 @@ def source_text(pages, post_text, reviewer):
             if post_text else paper)
 
 
-def context_block(rconf, cfg=None, wiki_dir=None, paper_text=""):
-    """The kb's areas and its existing ideas (slug, title, one line), most relevant first, for the fill prompt."""
-    if wiki_dir is None:
-        from kb_distillery.config.paths import vault_root
-        wiki_dir = os.path.join(vault_root(), "wiki")
-    ideas = existing_ideas(wiki_dir)
-    words = set(_words(paper_text[:6000]))
-    ideas.sort(key=lambda t: -len(words & set(_words(t[1] + " " + t[2]))))
-    lines = [f"- {slug}: {title}" + (f" — {desc}" if desc else "") for slug, title, desc in ideas[:MAX_CONTEXT_IDEAS]]
-    a = areas(cfg)
-    return ("Areas of this knowledge base (pick one to three for `areas`): " + (", ".join(a) or "none declared")
-            + "\n\nIdeas already in this knowledge base (reuse a slug when the paper means that idea):\n"
-            + ("\n".join(lines) if lines else "(none yet)"))
-
-
-def existing_ideas(wiki_dir):
-    """[(slug, title, description)] of the idea pages."""
+def concept_pages(wiki_dir, types=ledger_mod.TYPES):
+    """{slug: {type, name, definition}} of the kb's pages of these concept types."""
     from kb_distillery.vault import frontmatter
-    out = []
-    if not os.path.isdir(wiki_dir):
-        return out
-    for fn in sorted(os.listdir(wiki_dir)):
+    out = {}
+    for fn in sorted(os.listdir(wiki_dir)) if os.path.isdir(wiki_dir) else []:
         if not fn.endswith(".md"):
             continue
         with open(os.path.join(wiki_dir, fn), encoding="utf-8") as f:
             text = f.read()
         fm = frontmatter.parse(text)[0] or {}
-        if fm.get("type") != "idea":
-            continue
-        slug = fn[:-3]
-        out.append((slug, links.title_of(text, slug), str(fm.get("description") or "").strip()))
+        if fm.get("type") in types:
+            out[fn[:-3]] = {"type": fm["type"], "name": links.title_of(text, fn[:-3]),
+                            "definition": frontmatter.unquote(fm.get("description")) or ""}
     return out
+
+
+def context_block(cfg=None, paper_text="", pages=None, led=None, figures=()):
+    """What the fill prompt shows of the kb: its areas, the concepts that have a page or wait for one (those the paper
+    names first), and the paper's figures."""
+    pages, led = pages or {}, led or ledger_mod.Ledger()
+    text = norm(paper_text)
+    words = set(_words(paper_text[:6000]))
+    rows = []
+    for slug in sorted({*pages, *led.concepts}):
+        c = {**led.concepts.get(slug, {}), **{k: v for k, v in pages.get(slug, {}).items() if v}}
+        names = [c.get("name") or slug, *(c.get("also") or [])]
+        definition = led.concepts.get(slug, {}).get("definition") or c.get("definition") or ""
+        score = 100 * _named(names, text) + len(words & set(_words(" ".join([*names, definition]))))
+        also = f" (also: {', '.join(names[1:])})" if names[1:] else ""
+        rows.append((-score, slug, f"- {slug} [{c.get('type')}, {'page' if slug in pages else 'waiting'}]: {names[0]}{also}"
+                                   + (f": {definition}" if definition else "")))
+    rows = [line for _score, _slug, line in sorted(rows)[:MAX_CONTEXT_CONCEPTS]]
+    figs = [f"- {f['ref']}: {f.get('label') or 'Figure'}, page {f.get('page')}. {' '.join((f.get('caption') or '').split())[:300]}"
+            for f in figures]
+    return ("Areas of this knowledge base (pick one to three for `areas`): " + (", ".join(areas(cfg)) or "none declared")
+            + "\n\nConcepts this knowledge base knows (use the slug when the paper means that concept):\n"
+            + ("\n".join(rows) if rows else "(none yet)")
+            + "\n\nFigures of the paper:\n" + ("\n".join(figs) if figs else "(none)"))
+
+
+def _named(names, normed_text):
+    """Does the text (already through norm()) hold one of these names as whole words?"""
+    return any(n and re.search(rf"(?<!\w){re.escape(n)}(?:s|es)?(?!\w)", normed_text) for n in map(norm, names))
 
 
 def _words(s):
@@ -171,29 +189,29 @@ def template(raw_rel, raws):
     return {
         "raw": raw_rel,
         "raws": list(raws),
-        "title": "", "authors": [], "year": None, "url": "", "citekey": "",
+        "title": "", "authors": [], "organizations": [], "year": None, "url": "", "citekey": "",
         "review": None, "review_date": "", "co_reviewers": [],
         "take": {"verdict": "", "liked": [], "doubts": [], "own_work": []},
-        "in_short": "", "problem": "", "method": "",
-        "results": [], "results_table": [{"benchmark": "", "setup": "", "base": "", "result": ""}],
-        "drivers": [], "limitations": [], "recommendations": [],
+        "summary": "", "method": "",
+        "results_table": [{"benchmark": "", "setup": "", "base": "", "result": ""}], "results": [],
+        "figure": "", "limitations": [],
+        "links": [{"url": "", "what": ""}],
         "areas": [],
-        "relations": [{"kind": "", "to": "", "quote": "", "note": ""}],
-        "new_ideas": [{"slug": "", "name": "", "definition": "", "broader": "", "area": ""}],
-        "related": [{"from": "", "to": "", "note": ""}],
-        "findings": [{"idea": "", "finding": "", "stance": "supports", "quote": ""}],
-        "open_questions": [],
+        "mentions": [{"concept": "", "role": "", "kind": "", "about": False, "says": "", "quote": ""}],
+        "new_concepts": [{"slug": "", "name": "", "type": "", "also_called": [], "definition": "", "area": "",
+                          "variant_of": "", "formula": None, "example": "", "scoring": ""}],
         "concepts": [],
     }
 
 
-def prompt_instructions(rconf, kinds, context):
+def prompt_instructions(rconf, types, context):
     with open(PROMPT_FILE, encoding="utf-8") as f:
         text = f.read()
-    who = rconf.get("reviewer") or "the reviewer"
-    return (text.replace("{reviewer}", who).replace("{kinds}", ", ".join(kinds))
-            .replace("{max_introduces}", str(MAX_INTRODUCES)).replace("{max_questions}", str(MAX_QUESTIONS))
-            + "\n\n" + context)
+    for key, value in (("reviewer", rconf.get("reviewer") or "the reviewer"),
+                       ("types", "\n".join(f"- `{t}`: {TYPE_HELP[t]}" for t in types)), ("type_ids", ", ".join(types)),
+                       ("max_introduces", MAX_INTRODUCES), ("max_about", MAX_ABOUT), ("max_mentions", MAX_MENTIONS)):
+        text = text.replace("{" + key + "}", str(value))
+    return text + "\n\n" + context
 
 
 # ---------- checking the model's relations against the paper ----------
@@ -230,120 +248,170 @@ def find_page(quote, pages, normed=None):
     return None
 
 
-def check(claims, pages, kinds, known=None):
-    """Keep the relations and findings whose quote the paper holds (page set from where it was found); cap introduces
-    and questions; a contradicts without a note is dropped. `known`: the kb's page slugs — when given, a relation
-    target must be one of them or a new idea with a definition, and a finding's idea must be a kept target or known.
-    Returns (claims, dropped) — dropped: [reason]."""
-    dropped = []
-    kept = []
-    seen = set()
-    introduces = 0
+def printed_url(url, pages):
+    """Is this address printed in the paper? A line break inside it does not count, a longer address does not match."""
+    bare = re.sub(r"^https?://(?:www\.)?", "", str(url or "").strip(), flags=re.I).rstrip("/.,;)")
+    if "." not in bare or "/" not in bare or re.search(r"\s", bare):
+        return False
+    pat = re.compile(r"\s*".join(map(re.escape, bare)) + r"(?![\w-])", re.I)
+    return any(pat.search(p.replace("\\", "")) for p in pages)
+
+
+def _str(v):
+    return " ".join(v.split()) if isinstance(v, str) else ""
+
+
+def _strs(v, limit=None):
+    return [x for x in map(_str, v if isinstance(v, list) else []) if x][:limit]
+
+
+def _type(have, slug):
+    return (have.get(slug) or {}).get("type") or ""
+
+
+def _new_concepts(claims, types, have, taken, aliases, find, dropped):
+    """({the model's slug: the slug to use}, {slug: ledger row}) of the concepts the claims define."""
+    slugs, rows = {}, {}
+    for item in claims.get("new_concepts") or []:
+        if not isinstance(item, dict):
+            continue
+        name, t = _str(item.get("name")), _str(item.get("type")).lower().replace(" ", "-").replace("_", "-")
+        given = slugify(item.get("slug") or name)
+        definition = _str(item.get("definition"))
+        if not name or not given or not definition:
+            if name or given:
+                dropped.append(f"{name or given}: a new concept needs a name and a definition")
+            continue
+        if t not in types:
+            dropped.append(f"{name}: type {t or 'missing'} is not one this kb declares ({', '.join(types)})")
+            continue
+        if t == "question" and not name.endswith("?"):
+            dropped.append(f"{name}: a question ends in a question mark")
+            continue
+        slug = question_slug(name) if t == "question" else concept_slug(item.get("slug") or name)
+        slug = aliases.get(slug, aliases.get(name.lower(), slug))
+        if _type(have, slug) != t:
+            slug = find(name, t) or slug
+        if not slug or slug == "q-":
+            dropped.append(f"{name}: no English name to make a page of")
+            continue
+        if slug in taken or _type(have, slug) not in ("", t):       # the same name for another thing
+            slug = f"{slug}-{t}"
+        slugs[given] = slugs[slugify(name)] = slug
+        if _type(have, slug) == t:
+            continue
+        f = item.get("formula") if isinstance(item.get("formula"), dict) else {}
+        symbols = f.get("symbols") if isinstance(f.get("symbols"), dict) else {}
+        latex = str(f.get("latex") or "").strip().strip("$").strip()
+        rows[slug] = {"type": t, "name": name, "also": _strs(item.get("also_called"), 4), "definition": definition,
+                      "area": _str(item.get("area")), "variant_of": slugify(item.get("variant_of") or ""),
+                      "formula": {"latex": latex, "symbols": {str(k): _str(v) for k, v in symbols.items()}} if latex else None,
+                      "example": _str(item.get("example")), "scoring": _str(item.get("scoring"))}
+        if acronyms.unexplained(name, definition):
+            dropped.append(f"note: the definition of {name} does not spell out its acronym")
+    for slug, row in rows.items():
+        base = slugs.get(row["variant_of"], aliases.get(row["variant_of"], row["variant_of"]))
+        row["variant_of"] = base if base != slug and (base in have or base in rows) else ""
+    for slug, row in rows.items():                          # two new ones that each call the other the base: keep one
+        base = row["variant_of"]
+        if base in rows and rows[base]["variant_of"] == slug:
+            rows[base]["variant_of"] = ""
+    return slugs, rows
+
+
+def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, post="", figures=()):
+    """Keep what the paper's text supports. `have`: {slug: {type, name, also}} of the concepts the kb knows;
+    `taken`: slugs of its other pages; `find(name, type)`: the slug of a known concept of that name; `post`: the reviewer's text.
+
+    A main mention needs a quote the paper holds; without one it becomes a passing mention, which only needs the
+    concept to be named in the paper or the post. Sets `mentions` ([{concept, role, kind, about, says, quote, page}]),
+    `new_concepts` ({slug: ledger row}, only those mentioned) -> (claims, dropped: [reason])."""
+    have, aliases, dropped = dict(have or {}), aliases or {}, []
+    find = find or (lambda _name, _type: None)
     normed = [norm(p) for p in pages]
-    new_ideas = {}
-    for i in claims.get("new_ideas") or []:
-        if isinstance(i, dict) and isinstance(i.get("definition"), str) and i["definition"].strip():
-            sl = concept_slug(i.get("slug") or i.get("name") or "")
-            if sl:
-                new_ideas[sl] = dict(i, broader=ref_slug(i.get("broader") or "", known) if i.get("broader") else "")
-    for sl, i in new_ideas.items():                         # an idea is never its own broader, nor its broader's
-        b = i["broader"]
-        if b == sl or (b in new_ideas and new_ideas[b]["broader"] == sl and b < sl):
-            i["broader"] = ""
-    for r in claims.get("relations") or []:
-        if not isinstance(r, dict) or not isinstance(r.get("kind"), str) or not isinstance(r.get("to"), str):
+    everything = " ".join([*normed, norm(post)])
+    slugs, new = _new_concepts(claims, types, have, set(taken), aliases, find, dropped)
+    kept, counts = {}, {"introduces": 0, "about": 0, "addresses": 0}
+    given = [m for m in claims.get("mentions") or [] if isinstance(m, dict)]
+    for m in sorted(given, key=lambda m: m.get("role") != "main"):            # main ones first: they win a repeated concept
+        ref = slugify(m.get("concept") or "")
+        slug = slugs.get(ref) or (ref if ref in have else aliases.get(ref, ref))
+        concept = have.get(slug) or new.get(slug) or {}
+        t = concept.get("type")
+        says = _str(m.get("says"))
+        if not ref:
             continue
-        kind = r["kind"].strip()
-        to = question_slug(r["to"]) if kind == "addresses" else ref_slug(r["to"], known)
-        if not to or to == "q-":
-            dropped.append(f"{kind} {r['to']!r}: no English name to make a page of")
+        if t not in types:
+            dropped.append(f"{ref}: neither known to the kb nor defined as a new concept")
             continue
-        if kind not in kinds:
-            dropped.append(f"{kind} {to}: kind not allowed")
+        if not says:
+            dropped.append(f"{slug}: nothing said about it")
             continue
-        if kind == "contradicts" and not (r.get("note") or "").strip():
-            dropped.append(f"contradicts {to}: no reason given")
+        if slug in kept:
             continue
-        if known is not None and kind != "addresses" and to not in known and to not in new_ideas:
-            dropped.append(f"{kind} {to}: neither in the kb nor defined as a new idea")
+        kind = "addresses" if t == "question" else _str(m.get("kind"))
+        if kind not in KINDS or (kind == "addresses") != (t == "question"):
+            kind = "uses"
+        page = find_page(m.get("quote") if isinstance(m.get("quote"), str) else "", pages, normed)
+        main = m.get("role") == "main" and page is not None
+        if m.get("role") == "main" and not main:
+            dropped.append(f"{slug}: quote not found in the paper" + ("" if t == "question" else ", kept as a passing mention"))
+        if t == "question" and (not main or counts["addresses"] >= MAX_QUESTIONS):
+            if main:
+                dropped.append(f"{slug}: over {MAX_QUESTIONS} question per paper")
             continue
-        page = find_page(r.get("quote") or "", pages, normed)
-        if page is None:
-            dropped.append(f"{kind} {to}: quote not found in the paper")
-            continue
-        if (kind, to) in seen:
-            continue
-        if kind == "addresses" and any(k["kind"] == "addresses" for k in kept):
-            dropped.append(f"addresses {to}: over {MAX_QUESTIONS} per paper")
-            continue
-        if kind == "introduces":
-            if introduces >= MAX_INTRODUCES:
-                dropped.append(f"introduces {to}: over {MAX_INTRODUCES}")
+        if not main:
+            names = [concept.get("name") or slug.replace("-", " "), *(concept.get("also") or [])]
+            if not _named(names, everything):
+                dropped.append(f"{slug}: named neither in the paper nor in the post")
                 continue
-            introduces += 1
-        seen.add((kind, to))
-        kept.append({"kind": kind, "to": to, "quote": r["quote"].strip(), "page": page,
-                     **({"note": r["note"].strip()} if (r.get("note") or "").strip() else {}),
-                     **({"question": r["to"].strip()} if kind == "addresses" else {})})
-    claims["relations"] = kept
-    targets = {r["to"] for r in kept}
-    claims["new_ideas"] = [dict(i, slug=sl) for sl, i in new_ideas.items() if sl in targets]
-    findings = []
-    for f in claims.get("findings") or []:
-        if not isinstance(f, dict) or not isinstance(f.get("finding"), str) or not f["finding"].strip() \
-                or not isinstance(f.get("idea"), str) or not ref_slug(f["idea"], known):
+            kept[slug] = {"concept": slug, "role": "passing", "kind": "", "about": False, "says": says, "quote": "", "page": None}
             continue
-        idea = ref_slug(f["idea"], known)
-        if known is not None and idea not in targets and idea not in known:
-            dropped.append(f"finding on {f['idea']}: no such idea")
+        if kind == "introduces" and counts["introduces"] >= MAX_INTRODUCES:
+            dropped.append(f"{slug}: over {MAX_INTRODUCES} introduced, kept as used")
+            kind = "uses"
+        about = m.get("about") is True and counts["about"] < MAX_ABOUT
+        counts["about"] += about
+        counts[kind] = counts.get(kind, 0) + 1
+        kept[slug] = {"concept": slug, "role": "main", "kind": kind, "about": about, "says": says,
+                      "quote": _str(m["quote"]), "page": page}
+    claims["mentions"] = list(kept.values())[:MAX_MENTIONS]
+    named = {m["concept"] for m in claims["mentions"]}
+    claims["new_concepts"] = {s: row for s, row in new.items() if s in named}
+    for row in claims["new_concepts"].values():
+        if row["variant_of"] not in have and row["variant_of"] not in claims["new_concepts"]:
+            row["variant_of"] = ""
+    printed = []
+    for x in claims.get("links") if isinstance(claims.get("links"), list) else []:
+        url = _str(x.get("url")) if isinstance(x, dict) else ""
+        if not url or url in [y["url"] for y in printed] or len(printed) >= MAX_LINKS:
             continue
-        page = find_page(f.get("quote") or "", pages, normed)
-        if page is None:
-            dropped.append(f"finding on {f['idea']}: quote not found in the paper")
-            continue
-        findings.append({"idea": idea, "finding": f["finding"].strip(), "page": page,
-                         "stance": "contradicts" if f.get("stance") == "contradicts" else "supports",
-                         "quote": f["quote"].strip()})
-    claims["findings"] = findings
-    asked = [r["question"] for r in kept if r["kind"] == "addresses"]
-    raised = [q for q in claims.get("open_questions") or [] if isinstance(q, str) and q.strip()][:MAX_QUESTIONS]
-    claims["open_questions"] = (asked or raised)[:MAX_QUESTIONS]          # map links or creates their q- pages
-    related, pairs = [], set()
-    concepts = {k["to"] for k in kept if k["kind"] != "addresses"}
-    for r in claims.get("related") or []:
-        if not isinstance(r, dict) or not all(isinstance(r.get(k), str) for k in ("from", "to", "note")):
-            continue
-        a, b, note = ref_slug(r["from"], known), ref_slug(r["to"], known), " ".join(r["note"].split())
-        if not a or not b or a == b or not note or frozenset((a, b)) in pairs:
-            continue
-        if a not in concepts or (b not in concepts and (known is None or b not in known)):
-            dropped.append(f"related {a} – {b}: an end is neither this paper's concept nor in the kb")
-            continue
-        if len(related) >= MAX_RELATED:
-            break
-        pairs.add(frozenset((a, b)))
-        related.append({"from": a, "to": b, "note": note})
-    claims["related"] = related
+        if printed_url(url, pages):
+            what = _str(x.get("what")).lower()
+            printed.append({"url": url if "://" in url else "https://" + url, "what": what if what in LINK_KINDS else "project page"})
+        else:
+            dropped.append(f"link {url}: not printed in the paper")
+    claims["links"] = printed
+    known_figs = {f["ref"]: f for f in figures}
+    fig = known_figs.get(claims.get("figure") if isinstance(claims.get("figure"), str) else "")
+    claims["figure"] = {k: fig.get(k) or "" for k in ("ref", "label", "caption", "page")} if fig else None
     claims["results_table"] = [row for row in claims.get("results_table") or []
-                               if isinstance(row, dict) and (row.get("benchmark") or "").strip()]
-    # map turns `concepts` into links / new pages: the relation targets, then the areas
-    claims["concepts"] = list(dict.fromkeys([*(claims.get("areas") or []),
-                                             *[r["to"] for r in kept if r["kind"] != "addresses"]]))
-    if not claims.get("results"):
-        claims["results"] = [claims.get("in_short") or claims.get("problem") or claims.get("title") or "—"]
-    claims["method"] = claims.get("method") or ""
+                               if isinstance(row, dict) and _str(row.get("benchmark"))]
+    for key in ("authors", "organizations", "co_reviewers", "results", "limitations", "areas"):
+        claims[key] = _strs(claims.get(key))
+    for key in ("title", "summary"):
+        claims[key] = _str(claims.get(key))
+    claims["problem"] = claims["summary"]
+    claims["results"] = claims["results"] or [claims["summary"] or claims["title"] or "-"]
+    claims["method"] = claims.get("method") if isinstance(claims.get("method"), str) else ""
+    claims["concepts"] = list(claims["areas"])                # map adds the review to its topics; concepts go by the ledger
+    claims["checked"] = True
     return claims, dropped
 
 
 def question_slug(text):
     """The q- slug map gives a question (kb_distillery.ingest.map._match_questions)."""
     return "q-" + re.sub(r"[^a-z0-9]+", "-", str(text).lower().strip()).strip("-")[:60].rstrip("-")
-
-
-def ref_slug(s, known=None):
-    """A slug the model wrote for a page: an existing page's slug as it is, else a new concept's `concept_slug`."""
-    sl = slugify(s)
-    return sl if known is not None and sl in known else concept_slug(s)
 
 
 def concept_slug(s):
@@ -378,28 +446,23 @@ def _ul(items):
     return "\n".join(f"- {x}" for x in items if str(x).strip())
 
 
-def _relations_yaml(relations):
-    if not relations:
-        return ""
-    rows = []
-    for r in relations:
-        note = r.get("note") or ""
-        rows.append("  - {to: %s, kind: %s%s}" % (r["to"], r["kind"], f", note: {_yaml_str(note)}" if note else ""))
-    return "relations:\n" + "\n".join(rows) + "\n"
-
-
-def render_paper(rconf, claims, plan, known, figures_md=""):
-    """The review page: frontmatter, the reviewer's take, a divider, the paper in practitioner sections."""
+def render_paper(rconf, claims, plan, known):
+    """The review page without its connected pages, which kb_distillery.ingest.concept_pages.refresh_review adds:
+    frontmatter, a summary, the reviewer's take, how it works, what it found (one table, one figure), limits, links."""
+    from kb_distillery.vault import frontmatter
     title = page_title(rconf, claims)
     reviewer = rconf.get("reviewer") or "Reviewer"
     raws = plan.get("raws") or [claims["raw"]]
     hub = plan.get("hub")
-    authors = claims.get("authors") or []
     src = source_id(claims)
     fm = ["type: paper", "layer: source"]
+    title_yaml = frontmatter.title_line(title)
+    if title_yaml:
+        fm.append(title_yaml)
     if hub:
         fm.append(f"{'series' if hub.startswith('series-') else 'course'}: {hub}")
-    fm += [f"authors: [{', '.join(_flow_item(a) for a in authors)}]",
+    fm += [f"authors: [{', '.join(_flow_item(a) for a in claims.get('authors') or [])}]",
+           f"organizations: [{', '.join(_flow_item(a) for a in claims.get('organizations') or [])}]",
            f"year: {claims.get('year') or ''}",
            f"area: [{', '.join(plan.get('areas_resolved') or [])}]",
            "maturity: digested", f"depth: {plan.get('depth') or 'full'}",
@@ -413,110 +476,33 @@ def render_paper(rconf, claims, plan, known, figures_md=""):
     if src:
         fm.append(f"source: {src}")
     fm += [f"citekey: {claims.get('citekey') or ''}", f"url: {claims.get('url') or ''}"]
-    head = "---\n" + "\n".join(fm) + "\n" + _relations_yaml(claims.get("relations")) + "---\n"
 
     take = claims.get("take") or {}
-    t = [f"## {reviewer}'s Take", ""]
-    if take.get("verdict"):
-        t += [take["verdict"], ""]
+    said = [take["verdict"]] if take.get("verdict") else []
     for label, key in (("Liked", "liked"), ("Doubts", "doubts"), ("From their own work", "own_work")):
         if take.get(key):
-            t += [f"**{label}**", "", _ul(take[key]), ""]
-    hub_line = (f"> Row {plan.get('hub_row')} of {links.page_link(hub, known)}\n\n" if hub else "")
-
-    sec = []
-    n = 0
-
-    def add(heading, body):
-        nonlocal n
-        if body and body.strip():
-            n += 1
-            sec.append(f"## {n:02d} {heading}\n\n{body.strip()}\n")
-
-    add("In short", claims.get("in_short") or "")
-    add("Problem", claims.get("problem") or "")
-    add("Core idea", claims.get("method") or "")
+            said.append(f"**{label}**\n\n{_ul(take[key])}")
     table = claims.get("results_table") or []
-    res = ""
+    found = []
     if table:
-        res = "| Benchmark | Setup | Base | Result |\n|---|---|---|---|\n" + "\n".join(
+        found.append("| Benchmark | Setup | Base | Result |\n|---|---|---|---|\n" + "\n".join(
             "| " + " | ".join(str(row.get(k) or "–").replace("|", "/") for k in ("benchmark", "setup", "base", "result")) + " |"
-            for row in table)
-    extra = [r for r in claims.get("results") or [] if r and r != claims.get("in_short")]
-    if extra:
-        res = (res + "\n\n" if res else "") + _ul(extra)
-    add("Results", res)
-    add("What drives the gain", _ul(claims.get("drivers") or []))
-    add("Limitations", _ul(claims.get("limitations") or []))
-    add("Reference and Recommendations", _ul(claims.get("recommendations") or []))
-    add("Concepts", concepts_block(claims.get("relations") or [], known, plan))
-    add("Open questions", _ul(questions_links(plan, known)))
-    body = (f"{head}\n# {title}\n\n{hub_line}" + "\n".join(t).rstrip() + "\n\n---\n\n" + "\n".join(sec) + figures_md)
-    return body
-
-
-def concepts_block(relations, known, plan):
-    created = {c["slug"]: c.get("mention") or c["slug"] for c in plan.get("create_concepts") or []}
-    rows = []
-    for kind in KINDS:
-        rs = [r for r in relations if r["kind"] == kind]
-        if not rs:
-            continue
-        items = []
-        for r in rs:
-            label = known.get(r["to"]) or created.get(r["to"]) or r["to"]
-            note = f" — {r['note']}" if r.get("note") else ""
-            items.append(f"{links.link(r['to'], label)}{note} · “{r['quote']}” (p. {r['page']})")
-        rows.append(f"**{KIND_LABELS[kind]}:** " + "; ".join(items))
-    return "\n\n".join(rows)
-
-
-def questions_links(plan, known):
-    out = []
-    for q in plan.get("question_updates") or []:
-        slug = q.get("slug")
-        if slug:
-            out.append(links.link(slug, known.get(slug) or q.get("text") or slug))
-    return out
-
-
-def idea_page(slug, idea, area_slugs, paper_slug, paper_title, relations, findings, existing_text=None, known=None,
-              home_area=None):
-    """A new idea page, or the existing one with this paper's lines added under ## Papers (and its findings).
-    `relations`: this paper's relations to the idea (one or several kinds)."""
-    known = known or {}
-    if isinstance(relations, dict):
-        relations = [relations]
-    plines = [f"- {KIND_LABELS[r['kind']]}: {links.link(paper_slug, paper_title)} — “{r['quote']}” (p. {r['page']})"
-              for r in relations]
-    flines = [f"- {f['finding']} — {links.link(paper_slug, paper_title)} {f['stance']}: “{f['quote']}” (p. {f['page']})"
-              for f in findings]
-    if existing_text is not None:
-        text = _add_lines(existing_text, "Papers", plines) if plines else existing_text
-        if flines:
-            text = _add_lines(text, "What papers found", flines)
-        return text
-    name = (idea or {}).get("name") or slug.replace("-", " ").capitalize()
-    definition = ((idea or {}).get("definition") or "").strip()
-    broader = (idea or {}).get("broader") or ""
-    broader = "" if broader == slug else broader
-    areas_fm = [home_area] if home_area else area_slugs[:3]
-    fm = ["type: idea", "layer: concept", f"area: [{', '.join(areas_fm)}]", "maturity: seed"]
-    if broader and broader in known:
-        fm.append(f"broader: [{broader}]")
-    out = "---\n" + "\n".join(fm) + "\n---\n\n" + f"# {name}\n\n"
-    if definition:
-        out += f"**One-liner:** {definition}\n\n"
-    if broader and broader in known:
-        out += f"Part of {links.link(broader, known[broader])}.\n\n"
-    if home_area:
-        from kb_distillery.vault.schema import TOPIC_PREFIX
-        theme = f"{TOPIC_PREFIX}{home_area}"
-        out += f"Area: {links.link(theme, known.get(theme) or home_area.replace('-', ' ').capitalize())}\n\n"
-    out += "## Papers\n\n" + "\n".join(plines) + "\n"
-    if flines:
-        out += "\n## What papers found\n\n" + "\n".join(flines) + "\n"
-    return out
+            for row in table))
+    found.append(_ul(r for r in claims.get("results") or [] if r != claims.get("summary")))
+    fig = claims.get("figure") or {}
+    if fig.get("ref"):
+        label = re.sub(r"[\[\]]", " ", fig.get("label") or "Figure").strip()
+        found.append(f"![{label}]({fig['ref']})" + (f"\n\n{_str(fig['caption'])}" if fig.get("caption") else ""))
+    out = [f"> Row {plan.get('hub_row')} of {links.page_link(hub, known)}"] if hub else []
+    out.append(claims.get("summary") or "")
+    paper = [f"- [Paper]({claims['url']})"] if str(claims.get("url") or "").startswith("http") else []
+    more = [f"- [{x['what'][:1].upper() + x['what'][1:]}]({x['url']}), linked in the paper" for x in claims.get("links") or []]
+    for heading, body in ((f"{reviewer}'s take", "\n\n".join(said)), ("How it works", claims.get("method") or ""),
+                          ("What it found", "\n\n".join(x for x in found if x)), ("Limits", _ul(claims.get("limitations") or [])),
+                          ("External links", "\n".join(paper + more))):
+        if body.strip():
+            out.append(f"## {heading}\n\n{body.strip()}")
+    return "---\n" + "\n".join(fm) + f"\n---\n\n# {title}\n\n" + "\n\n".join(x for x in out if x) + "\n"
 
 
 def stage_lines(staging, wiki_dir, slug, heading, lines, only_type=None):
@@ -593,6 +579,12 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
         with open(claims_path, encoding="utf-8") as f:
             claims = json.load(f)
         if not extract.is_template(claims):
+            if "mentions" not in claims:
+                print("claims.json was filled for an older page layout; delete it and run extract --fill again", file=sys.stderr)
+                return 1
+            if not claims.get("checked"):               # filled by hand or by an agent: the same checks as a fill
+                claims, dropped = _checked(claims, pages, post, raw_path, root)
+                _write_checked(sdir, claims, dropped)
             validate_claims(claims)
             print(f"claims.json valid ({claims.get('title', '?')})")
             return 0
@@ -606,8 +598,10 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
         print("fill: the paper has no text — no transcript and no text layer", file=sys.stderr)
         return 1
     from kb_distillery import llm
-    kinds = allowed_kinds()
-    instructions = prompt_instructions(rconf, kinds, context_block(rconf, paper_text=text))
+    types = ledger_mod.declared_types()
+    context = context_block(paper_text=text, pages=concept_pages(os.path.join(root, "wiki")), led=ledger_mod.load(root),
+                            figures=extract.transcript_figures(raw_path))
+    instructions = prompt_instructions(rconf, types, context)
     prompt = extract.FILL_PROMPT.format(instructions=instructions, template=json.dumps(tpl, indent=2, ensure_ascii=False),
                                         text=text.replace("</source", "‹/source"))
     r = llm.ask(prompt, backend=backend, model=model, effort=effort, max_tokens=max_tokens)
@@ -620,8 +614,7 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
         print(f"fill failed ({where}): {r.error or 'the reply holds no JSON object'} — draft at {draft}", file=sys.stderr)
         return 1
     claims = {**got, "raw": session["raw"], "raws": raws}
-    from kb_distillery.ingest.paths import wiki_slugs
-    claims, dropped = check(claims, pages, kinds, known=wiki_slugs())
+    claims, dropped = _checked(claims, pages, post, raw_path, root)
     try:
         validate_claims(claims)
     except ValueError as e:
@@ -630,12 +623,29 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
             json.dump(claims, f, indent=2, ensure_ascii=False)
         print(f"fill rejected ({where}): {e} — draft at {draft}", file=sys.stderr)
         return 1
-    with open(claims_path, "w", encoding="utf-8") as f:
-        json.dump(claims, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    with open(os.path.join(sdir, "relations.dropped.json"), "w", encoding="utf-8") as f:
-        json.dump(dropped, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    print(f"claims.json filled ({where}): {claims['title']} — {len(claims['relations'])} relation(s) kept, "
-          f"{len(dropped)} dropped, {len(claims['findings'])} finding(s)")
+    _write_checked(sdir, claims, dropped)
+    main = sum(m["role"] == "main" for m in claims["mentions"])
+    print(f"claims.json filled ({where}): {claims['title']}: {main} main and {len(claims['mentions']) - main} passing "
+          f"mention(s), {len(claims['new_concepts'])} new concept(s), {len(dropped)} note(s) in mentions.dropped.json")
     return 0
+
+
+def _checked(claims, pages, post, raw_path, root):
+    """`check` against this kb: its concept pages, its ledger, its other pages' slugs."""
+    from kb_distillery.ingest import extract
+    led = ledger_mod.load(root)
+    wiki = os.path.join(root, "wiki")
+    have = {**led.concepts, **{s: {**led.concepts.get(s, {}), **c} for s, c in concept_pages(wiki).items()}}
+    every = ledger_mod.Ledger(have)
+    taken = {fn[:-3] for fn in os.listdir(wiki) if fn.endswith(".md")} - set(have) if os.path.isdir(wiki) else set()
+    claims["areas"] = [a for a in _strs(claims.get("areas")) if not areas() or a in areas()]
+    return check(claims, pages, ledger_mod.declared_types(), have=have, taken=taken, aliases=ledger_mod.aliases(root),
+                 find=every.find, post=post, figures=extract.transcript_figures(raw_path))
+
+
+def _write_checked(sdir, claims, dropped):
+    import json
+    for name, data in (("claims.json", claims), ("mentions.dropped.json", dropped)):
+        with open(os.path.join(sdir, name), "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")

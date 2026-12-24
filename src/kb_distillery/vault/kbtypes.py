@@ -10,6 +10,7 @@ constant names; this module only knows kb.toml and the defaults.
     areas = ["statistics", ...]           # the `area:` whitelist (topic pages are theme-<area>)
     deprecated_areas = [...]
     source_fields = ["authors", "venue"]  # extra frontmatter fields on source pages
+    labels = { paper = "Review" }         # another display name for a type of the kit, whose tables a kb cannot edit
 
     [types.source.paper]                  # a layer table given in kb.toml replaces that layer's defaults
     label = "Paper"                       # required
@@ -138,6 +139,10 @@ def build(section: dict | None) -> Types:
                 color[name] = str(t["color"])
             if t.get("yeared"):
                 yeared.add(name)
+    renamed = section.get("labels") or {}
+    if not isinstance(renamed, dict) or not all(n in seen and isinstance(v, str) and v for n, v in renamed.items()):
+        raise TypesError(f"[types] labels must map types of this kb to names, got {renamed!r}")
+    label.update(renamed)
     for name in AUX_LAYER:
         status[name], prefix[name], label[name], color[name] = AUX_STATUS[name], AUX_PREFIX[name], AUX_LABEL[name], AUX_COLOR[name]
     used = set(color.values())
