@@ -37,7 +37,7 @@ const discovered = new Set(tabs);
 if (!opts.tabs || !opts.tabs.length) tabs = [...tabs, ...EXPECTED.filter((t) => !tabs.includes(t))];
 out.tabs = tabs;
 const navLink = (href) => page.locator(`header nav a[href="${href}"]`).first();
-// The graph folds the app bar away (flag header-fold) behind a chevron; a user opens it first, so the bench does too.
+// The graph folds the app bar away behind a chevron; a user opens it first, so the bench does too.
 const openBar = async () => {
   if (!(await page.locator("header[data-folded]").count())) return;
   await page.getByRole("button", { name: "Show the app bar" }).first().click({ timeout: 10000 });

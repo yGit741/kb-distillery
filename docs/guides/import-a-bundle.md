@@ -36,7 +36,7 @@ distill kb inbox list [--status pending|imported|failed|all] [--json]
 distill kb inbox pull [--dir PARENT] [--dry-run]     # import each pending item as a new kb, then mark it imported (with the kb id) or failed (with the error)
 ```
 
-`pull` talks to the site with an inbox token (`$KB_INBOX_TOKEN`, or the macOS keychain item `kb-inbox-token`; it is never printed) and does not follow redirects. The site is `$KB_INBOX_URL`, or else the url of the configured publisher's last deploy. To run it every night, turn on the flag `inbox-pickup` on the Mac (off by default; `daily-sync` then calls `pull` after the sync, and a site that is down never fails the sync). It is a runtime flag read from this Mac's override (the app's System > Flags tab, or `meta/.ops/flags.json`); the copy of the flag list on the site does nothing for the Mac.
+`pull` talks to the site with an inbox token (`$KB_INBOX_TOKEN`, or the macOS keychain item `kb-inbox-token`; it is never printed) and does not follow redirects. The site is `$KB_INBOX_URL`, or else the url of the configured publisher's last deploy. It runs only when you call it: the nightly sync does not pull the inbox.
 
 ### One-time set-up (the owner, on their own account)
 

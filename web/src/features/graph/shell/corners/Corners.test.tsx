@@ -8,6 +8,8 @@ import { sampleNodes, sampleSnapshot } from "../../fixtures";
 import { parseSchema } from "../../schema";
 import { assignAreaColors, colorKey, effectiveColorBy } from "../../style";
 import { DEFAULT_PREFS, useGraphUi } from "../../store";
+import { EMPTY_STACK, makeLayer } from "../../layers/model";
+import { useLayers } from "../../layers/store";
 import { useChatDock } from "../../tools/chatDockStore";
 import { useSparkPanel } from "../sparkPanelStore";
 import { Corners, type CornersProps } from "./Corners";
@@ -84,6 +86,9 @@ function mount(server = fakeServer(), props: Partial<CornersProps> = {}, ds: Par
     </DataSourceProvider>,
   );
 }
+
+// the first mount of a page load spreads both legends: spend that here, so no test depends on running first
+beforeAll(() => useCorners.getState().openLegendsOnce());
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -170,7 +175,109 @@ describe("open and close rules", () => {
   });
 });
 
-describe("Think and Agent fans", () => {
+describe("naming a pinned view", () => {
+  /** What /pin in the search line does: the pinned corner opens with its name field. */
+  const nameIt = async (name: string) => {
+    act(() => {
+      useCorners.getState().toggle("pins");
+      useCorners.getState().startEdit({ kind: "pin" });
+    });
+    const input = await screen.findByRole("textbox", { name: "Name for the pinned view" });
+    await userEvent.clear(input);
+    await userEvent.type(input, `${name}{Enter}`);
+  };
+
+  it("pins the current view under the typed name (POST /api/views {name, spec}) and shows its card", async () => {
+    const server = fakeServer();
+    useGraphUi.setState({ colorBy: "depth" });
+    mount(server);
+    await nameIt("My dive");
+    await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
+    expect(server.calls.find((c) => c.method === "POST")!.body).toMatchObject({ name: "My dive", spec: { v: 1, colorBy: "depth" } });
+    expect(await screen.findByText('Pinned "My dive"')).toBeInTheDocument();
+    expect(useCorners.getState().activeView).toBe("my-dive");
+    expect(await screen.findByRole("button", { name: /^My dive/ })).toBeInTheDocument();
+  });
+
+  it("with layers on the graph the pin keeps the whole stack", async () => {
+    const server = fakeServer();
+    useLayers.setState({ stack: { v: 2, layers: [makeLayer("show", "nodes", { nodes: [{ t: "degree", op: ">=", n: 8 }] }, "Hubs")] } });
+    try {
+      mount(server);
+      await nameIt("Stack");
+      await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
+      expect(server.calls.find((c) => c.method === "POST")!.body).toMatchObject({ name: "Stack", spec: { v: 2, text: "Hubs", layers: [{ kind: "show", text: "Hubs" }] } });
+    } finally {
+      act(() => useLayers.setState({ stack: EMPTY_STACK }));
+    }
+  });
+
+  it("'...' renames the opened view and unpins it (PATCH, DELETE)", async () => {
+    const server = fakeServer({ views: [{ id: "alpha", name: "Alpha view" }] });
+    mount(server);
+    await userEvent.click(pins());
+    act(() => useCorners.getState().setActive("alpha"));
+    await userEvent.click(screen.getByRole("button", { name: "Pinned view options" }));
+    const renameBtn = screen.getByRole("button", { name: "Rename" });
+    await waitFor(() => expect(renameBtn).toBeEnabled());
+    await userEvent.click(renameBtn);
+    const input = screen.getByRole("textbox", { name: "New name for the pinned view" });
+    expect(input).toHaveValue("Alpha view");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Renamed{Enter}");
+    await waitFor(() => expect(server.calls.find((c) => c.method === "PATCH")).toMatchObject({ url: "/api/views/alpha", body: { name: "Renamed" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Pinned view options" }));
+    await userEvent.click(screen.getByRole("button", { name: "Unpin" }));
+    await waitFor(() => expect(server.calls.some((c) => c.method === "DELETE" && c.url === "/api/views/alpha")).toBe(true));
+    expect(useCorners.getState().activeView).toBeNull();
+  });
+});
+
+describe("Think and Agent lists", () => {
+  const browserChat = () =>
+    sessionStorage.setItem("kbchat.chat", JSON.stringify({ id: "kb-chat:1", session: null, messages: [{ role: "user", content: "Is parity hard?", sources: [] }, { role: "assistant", content: "Yes." }] }));
+
+  it("Think lists the notes newest first; a click opens the note like the Think screen", async () => {
+    mount();
+    await userEvent.click(think());
+    await screen.findByRole("option", { name: /c-note/ });
+    expect(within(screen.getByRole("listbox", { name: "Think notes" })).getAllByRole("option").map((o) => o.textContent)).toEqual([expect.stringContaining("c-note"), expect.stringContaining("b-note"), expect.stringContaining("a-note")]);
+    await userEvent.click(screen.getByRole("option", { name: /c-note/ }));
+    expect(host.go).toHaveBeenCalledWith("/think", { note: "c-note.md" });
+    expect(expanded(think())).toBe(false);
+  });
+
+  it("a server without saved chats (404) falls back to the browser's chat, and a click resumes it in the dock", () =>
+    withFlag("spark-chat", false, async () => {
+      browserChat();
+      mount();
+      await userEvent.click(agent());
+      await userEvent.click(await screen.findByRole("option", { name: /Is parity hard/ }));
+      expect(useChatDock.getState().open).toBe(true);
+    }));
+
+  it("flag spark-chat on: a chat opens the left panel, not the right dock", () =>
+    withFlag("spark-chat", true, async () => {
+      browserChat();
+      mount();
+      await userEvent.click(agent());
+      await userEvent.click(await screen.findByRole("option", { name: /Is parity hard/ }));
+      expect(useSparkPanel.getState().open).toBe(true);
+      expect(useChatDock.getState().open).toBe(false);
+    }));
+
+  it("lists the server's saved chats and resumes one by loading its document", () =>
+    withFlag("spark-chat", false, async () => {
+      const server = fakeServer({ sessions: [{ id: "s1", title: "Parity chat", updated: new Date().toISOString() }] });
+      const f = vi.fn(async (u: RequestInfo | URL, i?: RequestInit) =>
+        String(u) === "/api/sessions/s1" ? new Response(JSON.stringify({ id: "s1", messages: [{ role: "user", content: "hi", sources: [] }] })) : server.f(u, i),
+      );
+      mount({ ...server, f: f as unknown as typeof fetch });
+      await userEvent.click(agent());
+      await userEvent.click(await screen.findByRole("option", { name: /Parity chat/ }));
+      await waitFor(() => expect(useChatDock.getState().open).toBe(true));
+      expect(JSON.parse(sessionStorage.getItem("kbchat.chat")!)).toMatchObject({ id: "kb-chat:s1" });
+    }));
 
   it("'...' beside each fan offers New and Open full screen", async () => {
     await withFlag("spark-chat", false, async () => {
@@ -405,6 +512,33 @@ describe("legends", () => {
     expect(useCorners.getState().order).toContain("legend");
     await userEvent.click(think());
     expect(useCorners.getState().order).not.toContain("legend");
+  });
+
+  it("the colour dots make room while Think is open and go back when it closes", async () => {
+    mount();
+    const legend = screen.getByRole("group", { name: /colour legend/i });
+    expect(legend).toHaveAttribute("data-shifted", "false");
+    await userEvent.click(think());
+    expect(legend).toHaveAttribute("data-shifted", "true");
+    await userEvent.click(think());
+    expect(legend).toHaveAttribute("data-shifted", "false");
+  });
+
+  it("beside a long colour key, the more notes Think lists the lower the dots sit", async () => {
+    // thirty themes: centred, a key this long would start above the end of the notes
+    const long = Array.from({ length: 30 }, (_, i) => ({ ...sampleNodes[0]!, id: `long-${i}`, areas: [`long-theme-${i}`] }));
+    assignAreaColors(long);
+    const topWith = async (n: number) => {
+      const many = Array.from({ length: n }, (_, i) => ({ name: `n${i}.md`, mtime: 1_700_000_000 + i, size: 10 }));
+      const view = mount(fakeServer(), { nodes: long, visible: new Set(long.map((x) => x.id)) }, { listThink: async () => ({ capture_note: "inbox.md", notes: many }) });
+      await userEvent.click(think());
+      await screen.findByRole("option", { name: /^n0/ });
+      const top = parseFloat(screen.getByRole("group", { name: /colour legend/i }).style.top);
+      view.unmount();
+      resetCorners();
+      return top;
+    };
+    expect(await topWith(4)).toBeGreaterThan(await topWith(1));
   });
 
   it("keeps the old stats line for assistive tech", () => {

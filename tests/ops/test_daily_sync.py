@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from kb_distillery.config.paths import vault_root
 ROOT = vault_root()
 
@@ -149,3 +151,14 @@ def test_unwritable_launcher_never_raises(tmp_path, monkeypatch):
 if __name__ == "__main__":
     unittest.main()
 
+
+@pytest.mark.parametrize("argv, push, dry_run", [([], True, False), (["--no-push"], False, False), (["--dry-run"], True, True)])
+def test_main_hands_its_flags_and_exit_code_to_the_sync(monkeypatch, argv, push, dry_run):
+    from kb_distillery.ops import core, daily_sync
+    calls = []
+    monkeypatch.setenv("KB_NIGHTLY", "")          # main sets it: put back after the test
+    monkeypatch.setattr(daily_sync, "ensure_distill_on_path", lambda: None)
+    monkeypatch.setattr(core, "sync", lambda **k: calls.append(k) or 3)
+    assert daily_sync.main(argv) == 3
+    assert calls == [{"push": push, "dry_run": dry_run}]
+    assert os.environ["KB_NIGHTLY"] == ("" if dry_run else "1")

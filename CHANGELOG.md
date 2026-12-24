@@ -4,7 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
-Nothing yet.
+### Removed
+
+- The `inbox-pickup` flag and the nightly inbox pull it turned on (it was off by default). Run `distill kb inbox pull` to import what the site's inbox holds.
+- Ten graph flags that were on everywhere (`graph-shell`, `header-fold`, `views-panel`, `pin-fan`, `legend-counts`, `calm-graph`, `graph-intent`, `graph-corners`, `graph-algos`, `edge-select`). Their features stay on; an override that still names one is ignored.
 
 ## [0.1.0]
 

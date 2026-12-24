@@ -36,7 +36,7 @@ const RAIL_ICON: Record<string, LucideIcon> = { home: House, ingest: Inbox, syst
  * (design contract N1). The parts of a place are the tab row on top of its screens (N2): Knowledge is active on
  * Graph, Pages and Think, which get KnowledgeTabs; Ingest and System have theirs. Icons carry no words: each
  * names itself after 0.6 seconds of hover (N9), and keeps its name for a screen reader.
- * On the graph the rail folds away with the bar (flag header-fold), so the graph keeps the whole screen.
+ * On the graph the rail folds away with the bar, so the graph keeps the whole screen.
  */
 function Rail({ pathname, folded }: { pathname: string; folded: boolean }) {
   const knowledge = inKnowledge(pathname);
@@ -97,7 +97,7 @@ function KnowledgeTabs() {
   );
 }
 
-/** One top nav, ONE theme toggle, ONE command palette, one share chip. Screens render in <Outlet/>. */
+/** One top nav, ONE theme toggle, ONE command palette. Screens render in <Outlet/>. */
 export function AppShell() {
   const { theme, toggle } = useTheme();
   const embed = useEmbed();
