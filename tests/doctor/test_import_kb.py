@@ -208,7 +208,7 @@ def test_kit_lint_findings_warn_but_only_okf_blocks(world, tmp_path):
     rep = import_kb.validate_bundle(src)                 # passes okf_check, the kit lint finds the type
     assert rep.ok
     assert any("not-a-kit-type" in w for w in rep.warnings)
-    assert any("ops` commits in this kb are refused" in w for w in rep.warnings)   # the consequence is said up front
+    assert any("refused only for a finding they add" in w for w in rep.warnings)   # the consequence is said up front
     target = import_kb.import_bundle(src)
     with open(os.path.join(target, "wiki", "a.md"), encoding="utf-8") as f:
         assert "type: not-a-kit-type" in f.read()        # imported as written
@@ -236,6 +236,26 @@ def test_bundle_root_links_are_rewritten_relative(world, tmp_path):
 
     broken = make_bundle(tmp_path / "broken", {"alpha.md": PAGE.replace("[beta](beta.md)", "[gone](/gone.md)"), "beta.md": BETA})
     assert any("unresolved: /gone.md" in e for e in import_kb.validate_bundle(broken).errors)
+
+
+def test_findings_it_came_in_with_never_refuse_a_later_step_but_a_new_one_does(world, tmp_path):
+    from kb_distillery.ops import core as ops
+    clean = import_kb.import_bundle(make_bundle(tmp_path / "clean"), kb_id="clean-notes")
+    assert ops.lint_baseline(clean) is None          # nothing to excuse: any finding refuses a step
+    src = make_bundle(tmp_path / "b", {"a.md": "---\ntype: not-a-kit-type\n---\n# A\n\nhi\n"})
+    target = import_kb.import_bundle(src, kb_id="baseline-notes")
+    base = os.path.join(target, "meta", ".ops", ops.LINT_BASELINE)
+    known = ops.lint_baseline(target)
+    assert known and all(l.startswith("ERROR ") for l in known)
+    ops.run_lint(target)                  # the same findings: the step goes through
+    with open(base, "w", encoding="utf-8") as f:
+        f.write("ERROR nothing matches this\n")
+    try:
+        ops.run_lint(target)
+    except ops.OpsError as e:
+        assert "lint failed" in str(e)
+    else:
+        raise AssertionError("a finding outside the baseline must refuse the step")
 
 
 def test_raw_and_sibling_folders_come_with_the_bundle(world, tmp_path):

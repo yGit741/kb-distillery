@@ -366,8 +366,15 @@ def _build(bundle: str, rep: Report, kit: str | None, parent: str, name: str | N
         # OKF bundle from elsewhere rarely meets it, so its findings are warnings: the pages import as written.
         lint_findings = _lint(target)
         if lint_findings:
+            errors = [f for f in lint_findings if f.startswith("ERROR ")]
+            if errors:
+                # the findings it came in with: later `distill ops` steps are refused only for one they add
+                from kb_distillery.ops.core import LINT_BASELINE
+                os.makedirs(os.path.join(target, "meta", ".ops"), exist_ok=True)
+                with open(os.path.join(target, "meta", ".ops", LINT_BASELINE), "w", encoding="utf-8") as f:
+                    f.write("\n".join(errors) + "\n")
             rep.warnings.append(f"{len(lint_findings)} page finding(s) from the engine lint: the pages import as written and show "
-                                "on the graph, but `distill ops` commits in this kb are refused until they are fixed")
+                                "on the graph; later `distill ops` steps in this kb are refused only for a finding they add")
             rep.warnings.extend(lint_findings)
     except BaseException:
         shutil.rmtree(target, ignore_errors=True)
