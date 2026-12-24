@@ -320,6 +320,12 @@ Spawned during ingest of {links.link(slug, self_title)}.
         q["staging_file"] = qfile
 
 
+def _write_plan(sdir, plan):
+    with open(os.path.join(sdir, "plan.json"), "w", encoding="utf-8") as f:
+        json.dump(plan, f, indent=2)
+        f.write("\n")
+
+
 def _draft_review(sha, session, sdir, claims, plan, rconf):
     """The review profile's draft (kb_distillery.ingest.review): the review page, the ledger with this review's
     mentions, and the pages of the concepts it touches. A concept that now has enough reviews gets its page, and the
@@ -347,18 +353,22 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
 
     led, before = ledger_mod.load(ROOT), ledger_mod.load(ROOT)
     plan["ledger_from"] = ledger_mod.digest(ROOT)               # finalize refuses when another digest changed it since
+    _write_plan(sdir, plan)                                     # and when this draft stops before it is done
     have = review.concept_pages(wiki_dir)
-    renamed, moved = ledger_mod.aliases(ROOT), []
+    renamed, moved, merged = ledger_mod.aliases(ROOT), [], []
     for old, new in renamed.items():                            # a page renamed or merged by hand since
         if old in led.concepts and old != new and new in have:
+            merged += [new, led.concepts[old].get("variant_of")]
             led.merge(old, new)
             before.also_as(old, new)
         elif old not in titles and new in titles and led.by_review(old):
             led.rename_review(old, new)
             before.rename_review(old, new)
             moved.append(new)
-    touched = led.drop_review(slug) + [c for r in moved for c in led.by_review(r)]
+    touched = [c for c in merged if c in have] + led.drop_review(slug) + [c for r in moved for c in led.by_review(r)]
     for cslug, row in claims["new_concepts"].items():
+        if row.get("formula"):
+            row["formula"]["review"] = slug                     # the page says which paper it is from
         led.add_concept(cslug, row)
     for m in claims["mentions"]:
         cslug = m["concept"]
@@ -405,36 +415,18 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
         f.write(body)
 
     themed = [a for a in areas if f"{TOPIC_PREFIX}{a}" in titles]
-    related = {led.concepts[c].get("variant_of") for c in created}
-    related |= {c for c, row in led.concepts.items() if row.get("variant_of") in created}
-    for c in sorted(b for b in related if b in have):
-        led.add_concept(c, have[c])
-        touched.append(c)
-    for c in dict.fromkeys(touched):
-        if c not in created and c not in have:
-            continue
-        if c not in led.concepts:                               # its last mention is gone, its page stays
-            led.add_concept(c, have[c])
+
+    def area_of(c):
         own = [a for a in _theme_areas([led.concepts[c].get("area") or ""]) if f"{TOPIC_PREFIX}{a}" in titles]
-        area = (own or themed or [None])[0]
-        old = read(c)
-        text = concept_pages.concept_page(c, led, titles, edge_kinds, area=area, existing=old, before=before)
-        if text != old:
-            stage(c, text)
-        if c in created and area:
-            review.stage_lines(staging, wiki_dir, f"{TOPIC_PREFIX}{area}", "Key concepts", [f"- {links.link(c, titles[c])}"])
-    earlier = dict.fromkeys([*moved, *(m["review"] for c in created for m in led.of(c))])
-    earlier.pop(slug, None)
-    for r in earlier:
-        old = read(r)
-        text = old and concept_pages.refresh_review(old, led, r, titles, edge_kinds, before)
-        if text and text != old:
-            stage(r, text)
+        return (own or themed or [None])[0]
+    for page, text in concept_pages.updated(led, before, touched, created, have, titles, edge_kinds, read, area_of, moved, skip=slug):
+        stage(page, text)
+    for c in created:
+        if area_of(c):
+            review.stage_lines(staging, wiki_dir, f"{TOPIC_PREFIX}{area_of(c)}", "Key concepts", [f"- {links.link(c, titles[c])}"])
     with open(os.path.join(sdir, ledger_mod.STAGED), "w", encoding="utf-8") as f:
         f.write(led.dump())
-    with open(os.path.join(sdir, "plan.json"), "w", encoding="utf-8") as f:
-        json.dump(plan, f, indent=2)
-        f.write("\n")
+    _write_plan(sdir, plan)
     waiting = sum(c not in have and c not in created for c in {m["concept"] for m in claims["mentions"]})
     print(f"draft → staging/{slug}.md; {len(created)} new concept page(s), {waiting} concept(s) waiting for more reviews")
     return os.path.join(staging, f"{slug}.md")

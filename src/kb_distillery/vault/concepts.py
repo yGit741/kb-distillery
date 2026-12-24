@@ -24,7 +24,10 @@ KINDS = ("introduces", "uses", "addresses")                    # what a review's
 KIND_LABELS = {"introduces": "Introduces", "uses": "Uses", "addresses": "Helps answer"}
 DEFAULT_MIN_REVIEWS = 2
 MATH_TOOL_USES = 2                                             # a math tool needs this many papers that really use it
-CONCEPT_KEYS = ("type", "name", "also", "definition", "area", "variant_of", "formula", "scoring", "example", "from")
+CONCEPT_KEYS = ("type", "name", "also", "definition", "area", "variant_of", "formula", "scoring", "example", "resource")
+# what `ingest concepts write` adds to a concept (kb_distillery.ingest.concept_write): the text of its page, and in
+# `written` what it was written from and a hash of what the page then said, so text changed by hand is never replaced
+WRITTEN_KEYS = ("opening", "used_for", "figure", "links", "written")
 
 
 class LedgerError(ValueError):
@@ -149,6 +152,8 @@ class Ledger:
         rename = new not in self.concepts                      # nothing to merge with: it keeps its base
         gone = self.concepts.pop(old)
         self.add_concept(new, {k: v for k, v in gone.items() if rename or k != "variant_of"})
+        if rename:
+            self.concepts[new].update({k: gone[k] for k in WRITTEN_KEYS if gone.get(k)})
         for (c, r) in [k for k in self.mentions if k[0] == old]:
             m = self.mentions.pop((c, r))
             have = self.mentions.get((new, r))
@@ -169,7 +174,9 @@ class Ledger:
         """Know concept `old` under `new` as well: for telling the lines written from this ledger, whose links a merge
         or a rename may have rewritten since, from those added by hand."""
         if old in self.concepts:
-            self.concepts.setdefault(new, dict(self.concepts[old]))
+            have = self.concepts.setdefault(new, dict(self.concepts[old]))
+            if self.concepts[old].get("variant_of"):
+                have.setdefault("variant_of", self.concepts[old]["variant_of"])
             for (c, r), m in [kv for kv in self.mentions.items() if kv[0][0] == old]:
                 self.mentions.setdefault((new, r), m)
 

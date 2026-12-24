@@ -25,19 +25,15 @@ When the stub is there, the proposal edits it rather than creating a second page
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import os
 import re
 import secrets
-import socket
 import tempfile
 import threading
 import time
 import traceback
-import urllib.error
-import urllib.request
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from kb_distillery import llm
 from kb_distillery.config import net
@@ -108,68 +104,18 @@ def _clean_year(year):
 
 def check_url(url) -> str:
     """The URL, or IngestError(422): http(s) only, a real host, no credentials, nothing on this machine or its network."""
-    url = (url or "").strip() if isinstance(url, str) else ""
-    p = urlparse(url)
-    if p.scheme not in ("http", "https") or not p.hostname:
-        raise IngestError(422, "paste a web address that starts with http:// or https://")
-    if p.username or p.password:
-        raise IngestError(422, "the address must not carry a user name or password")
-    host = p.hostname.lower().rstrip(".")
     try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        ip = None
-    if (ip and _private(ip)) or \
-            host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan")) or "." not in host and not ip:
-        raise IngestError(422, "that address points at this machine or its network; paste a public web address")
-    return url
-
-
-def _private(ip):
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified or ip.is_multicast
-
-
-def _resolve_public(host):
-    """Every address `host` resolves to must be public (this also catches short forms such as 127.1, and DNS names
-    that point inside); IngestError otherwise."""
-    try:
-        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
-    except OSError:
-        raise IngestError(502, "that address could not be found") from None
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
-        if _private(ip) or (ip.version == 6 and ip.ipv4_mapped and _private(ip.ipv4_mapped)):
-            raise IngestError(422, "that address points at this machine or its network; paste a public web address")
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-MAX_REDIRECTS = 5
+        return net.check_public_url(url)
+    except net.FetchRefused as e:
+        raise IngestError(e.status, str(e)) from None
 
 
 def _download(url):
     """(bytes, Content-Type) of a public URL: each redirect hop is checked again, and the body is capped."""
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=net.ssl_context()), _NoRedirect)
-    for _ in range(MAX_REDIRECTS + 1):
-        check_url(url)
-        _resolve_public(urlparse(url).hostname)
-        req = urllib.request.Request(url, headers={"User-Agent": "kb-distillery-ingest/1.0"})
-        try:
-            resp = opener.open(req, timeout=60)
-        except urllib.error.HTTPError as e:
-            if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
-                url = urljoin(url, e.headers["Location"])
-                continue
-            raise
-        with resp:
-            data = resp.read(inbox_add.MAX_FILE_BYTES + 1)
-            if len(data) > inbox_add.MAX_FILE_BYTES:
-                raise IngestError(413, f"that address answers with more than {inbox_add.MAX_FILE_BYTES >> 20} MB")
-            return data, resp.headers.get("Content-Type", "") or ""
-    raise IngestError(502, "that address redirects too many times")
+    try:
+        return net.public_get(url, inbox_add.MAX_FILE_BYTES)[:2]
+    except net.FetchRefused as e:
+        raise IngestError(e.status, str(e)) from None
 
 
 def check_upload(name, data):

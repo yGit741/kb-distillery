@@ -5,6 +5,7 @@ something about the concept ("Main references": one line, an exact quote and its
 ("Also mentioned in"). The sections named by `MANAGED` are written again from the ledger every time; every other
 line of an existing page, `## My notes` included, stays as it is.
 """
+import hashlib
 import re
 
 from kb_distillery.graph import relations
@@ -19,6 +20,7 @@ VARIANTS = "Variants"
 CONNECTED = "Connected pages"
 SO_FAR = "From the reviews digested so far; others may mention it too."
 MANAGED = (MAIN, MAIN_QUESTION, ALSO, VARIANTS)
+LINKS = "External links"
 AFTER = ("External links", "My notes")                     # a managed section new to a page goes before these
 
 
@@ -110,22 +112,82 @@ def concept_name(slug, concept):
     return question_name(name) if concept.get("type") == "question" else name
 
 
-def _formula(concept):
+def _formula(concept, titles=()):
     f = concept.get("formula") or {}
     if not f.get("latex"):
         return ""
     symbols = "\n".join(f"- ${k.strip().strip('$')}$: {v}" for k, v in (f.get("symbols") or {}).items())
-    return f"$$\n{f['latex']}\n$$" + (f"\n\n{symbols}" if symbols else "")
+    return (f"$$\n{f['latex']}\n$$" + (f"\n\n{symbols}" if symbols else "")
+            + (f"\n\nFrom {links.page_link(f['review'], titles)}." if f.get("review") in titles else ""))
 
 
-def _own_block(concept):
+def _own_block(concept, titles=()):
     """[(heading, body)] of what a new page of this type says besides its opening and its references."""
     t = concept.get("type")
     if t == "question":
-        return [("Question", concept.get("name") or "")]    # lint requires it on every question page
+        full = concept.get("name") or ""                    # the title says it already, unless it had to be cut
+        return [("Question", full if question_name(full) != full else "")]
     if t == "resource":
-        return [("An example", concept.get("example") or ""), ("How it is scored", concept.get("scoring") or "")]
-    return [("Formula" if t == "math-tool" else "Key formula", _formula(concept))]
+        return [("An example", concept.get("example") or ""), ("How it is scored", concept.get("scoring") or ""),
+                ("What papers use it for", concept.get("used_for") or "")]
+    if t != "math-tool" and concept.get("figure"):          # one visual: the figure stands in for the formula
+        return []
+    return [("Formula" if t == "math-tool" else "Key formula", _formula(concept, titles))]
+
+
+def _figure(concept, titles):
+    from kb_distillery.ingest.review import short_caption
+    f = concept.get("figure") or {}
+    if not f.get("ref") or f.get("review") not in titles:
+        return ""
+    label = re.sub(r"[\[\]]", " ", f.get("label") or "Figure").strip()
+    caption = short_caption(f.get("caption") or "")
+    return f"![{label}]({f['ref']})\n\n{caption + ' ' if caption else ''}From {links.page_link(f['review'], titles)}, p. {f['page']}."
+
+
+def own_text(concept, titles):
+    """What a concept page says itself, before its references: the opening, its other names and the block of its type."""
+    out = [concept.get("opening") or concept.get("definition") or ""]
+    if concept.get("also"):
+        out.append(f"Also called: {', '.join(concept['also'])}.")
+    if concept.get("figure"):
+        out.append(_figure(concept, titles))
+    out += [f"## {heading}\n\n{body.strip()}" for heading, body in _own_block(concept, titles) if body.strip()]
+    return "\n\n".join(x for x in out if x)
+
+
+def own_span(text):
+    """(start, end) of that part in a page: from its title to the first managed section, "External links" or notes."""
+    m = re.search(r"^# .*$", text, re.M)
+    start = m.end() if m else len(text)
+    ends = [s[0] for s in (section_span(text, h) for h in (*MANAGED, *AFTER)) if s and s[0] >= start]
+    return start, min(ends) if ends else len(text)
+
+
+def own_hash(text):
+    start, end = own_span(text)
+    return hashlib.sha1(" ".join(text[start:end].split()).encode()).hexdigest()[:16]
+
+
+def put_own_text(text, body):
+    start, end = own_span(text)
+    tail = text[end:]
+    return f"{text[:start]}\n\n{body.strip()}\n" + (f"\n{tail}" if tail else "")
+
+
+def _link_lines(concept):
+    return [f"- [{x['label']}]({x['url']})" + (f": {x['note']}" if x.get("note") else "") for x in concept.get("links") or []]
+
+
+def put_links(text, concept, was=()):
+    """The page's "External links" written from the concept's `links`; a line the engine did not write as it stands was
+    added or changed by hand and stays. `was`: the links the page was written from."""
+    ours = {*_link_lines(concept), *_link_lines({"links": was})}
+    span = section_span(text, LINKS)
+    body = text[span[0]:span[1]].split("\n")[1:] if span else []
+    hand = "\n".join(line for line in body if line not in ours).strip("\n")
+    new = [line for line, x in zip(_link_lines(concept), concept.get("links") or []) if f"]({x['url']})" not in hand]
+    return put_section(text, LINKS, "\n".join(x for x in ("\n".join(new), hand) if x), before=("My notes",))
 
 
 def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, before=None):
@@ -139,12 +201,8 @@ def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, bef
         name = concept_name(slug, concept)
         title = frontmatter.title_line(name)
         text = "\n".join(["---", f"type: {ctype}", "layer: concept", *([title] if title else []),
-                          f"area: [{area or ''}]", *(f"maturity: {s}" for s in status[:1]), "---", "", f"# {name}", "",
-                          concept.get("definition") or "", ""])
-        if concept.get("also"):
-            text += f"\nAlso called: {', '.join(concept['also'])}.\n"
-        for heading, body in _own_block(concept):
-            text = put_section(text, heading, body)
+                          f"area: [{area or ''}]", *(f"maturity: {s}" for s in status[:1]), "---", "", f"# {name}", ""])
+        text = put_own_text(text, own_text(concept, titles))
     else:
         text = existing
     main, also = references(led, slug, titles)
@@ -163,6 +221,31 @@ def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, bef
     if "variant-of" in edge_kinds:
         text = swap_relations(text, {(was_base, "variant-of")}, [{"to": base, "kind": "variant-of", "note": ""}] if base in titles else [])
     return text
+
+
+def updated(led, before, touched, created, have, titles, edge_kinds, read, area_of, reviews=(), skip=None):
+    """[(slug, new text)] of every page that changes when the mentions of the concepts in `touched` did: their pages
+    (new ones for `created`), the pages of their variants and bases, the reviews in `reviews` and those that name a
+    created concept. `have`: the concepts with a page; `read(slug)`: a page's text or None; `skip`: a review the
+    caller writes itself."""
+    out = {}
+    related = {led.concepts[c].get("variant_of") for c in created}
+    related |= {c for c, row in led.concepts.items() if row.get("variant_of") in created}
+    for c in dict.fromkeys([*touched, *sorted(b for b in related if b in have)]):
+        if c not in created and c not in have:
+            continue
+        if c not in led.concepts:                               # a page the ledger did not know, or lost its last mention
+            led.add_concept(c, have[c])
+        old = read(c)
+        new = concept_page(c, led, titles, edge_kinds, area=area_of(c), existing=old, before=before)
+        if old is None:
+            led.concepts[c]["written"] = {"text": own_hash(new)}
+        out[c] = (old, new)
+    for r in dict.fromkeys([*reviews, *(m["review"] for c in created for m in led.of(c))]):
+        old = read(r) if r != skip else None
+        if old:
+            out[r] = (old, refresh_review(old, led, r, titles, edge_kinds, before))
+    return [(slug, new) for slug, (old, new) in out.items() if new != old]
 
 
 def connected(led, review, titles):

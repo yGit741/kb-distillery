@@ -468,7 +468,7 @@ def check_wiki():
                 if f"## {heading}" not in text:
                     err(rel, f"distilled-think page missing ## {heading}")
         if t == "question":
-            check_question_page(rel, text)
+            check_question_page(rel, text, review_kb)
         if review_kb:
             check_acronyms(rel, fm, text)
         if not check_summary(rel, fm, text):
@@ -512,15 +512,16 @@ def has_section(text, heading):
     return any(l.strip() == heading for l in text.splitlines())
 
 
-def check_question_page(rel, text):
-    """type: question — H1 ≤ 80 chars (error; > 60 warns) and a required `## Question` section."""
+def check_question_page(rel, text, review_kb=False):
+    """type: question — H1 ≤ 80 chars (error; > 60 warns) and a required `## Question` section. A review kb's title is
+    the question itself, so there the section is only written when the title had to be cut."""
     h1 = page_h1(text)
     hint = "the short H1 is the question's name; the formal statement belongs in `## Question`"
     if len(h1) > QUESTION_TITLE_MAX:
         err(rel, f"question title is {len(h1)} chars (max {QUESTION_TITLE_MAX}) — {hint}")
     elif len(h1) > QUESTION_TITLE_WARN:
         warn(rel, f"question title is {len(h1)} chars (> {QUESTION_TITLE_WARN}) — {hint}")
-    if not has_section(text, QUESTION_HEADING):
+    if not review_kb and not has_section(text, QUESTION_HEADING):
         err(rel, f"question page missing `{QUESTION_HEADING}` — the formal statement of the question")
 
 

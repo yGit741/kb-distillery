@@ -50,11 +50,26 @@ For each mention:
   names it. Record passing mentions too, when another paper could plausibly share the concept.
 - `kind`: `introduces` (the paper proposes it; at most {max_introduces}), `uses` (it builds on
   it, applies it or tests with it) or `addresses` (a question the paper helps answer; the only kind for a question).
-- `about`: true when the review is mainly about this concept (at most {max_about}), else false.
+- `about`: true when the review is mainly about this concept (at most {max_about}), else false. For a question: true
+  when answering it is the main point of the paper.
 - `says`: one plain sentence on what this paper says about the concept or does with it, or, for a question, how it
   answers it. A reader sees it on the concept's page next to other papers, so it must make sense there.
 - `quote`: for "main" only: a sentence or clause copied EXACTLY from the paper's text (not from the post, not
   paraphrased; 6 to 30 words) that shows it. A quote that is not in the paper is dropped. "" for "passing".
+
+`resources` is the complete list, up to {max_resources}, of the released models, datasets and benchmarks that the paper
+trains on, tests with, compares on or builds on. Go through the experiments, the tables and the appendix, and list each
+one, also the common ones: other papers share exactly those. They go here only, never in `mentions` or `new_concepts`.
+Leave out what the paper only cites, and a model or method whose working this paper explains (that is an idea).
+
+- `name`: its usual name. For a model, the family without version or size ("Qwen", not "Qwen2.5-7B-Instruct"), once per
+  family. `also_called`: other names of the same thing, and the versions the paper uses (0 to 4); never
+  the larger set or family it is taken from. `what`: "model", "dataset" or
+  "benchmark". `area`: the one area from the list below it belongs to.
+- `definition`: one or two plain sentences on what it is in general. `says`: one plain sentence on what this paper does
+  with it. `kind`: "introduces" or "uses".
+- `quote`: a sentence or clause copied EXACTLY from the paper that shows the use (6 to 30 words); "" when there is none.
+- `example`, `scoring`: for a dataset or benchmark: one example item, and how it is scored; "" when the paper does not say.
 
 `new_concepts` holds one item for each concept that is not listed below:
 
@@ -62,12 +77,13 @@ For each mention:
   characters, ending in "?". `type`: one of {type_ids}. `also_called`: its other names and spellings (0 to 4).
 - `definition`: one or two plain sentences on what it is in general, not what this paper did with it.
 - `area`: the one area from the list below it belongs to.
-- `variant_of`: the slug of the concept it is a variant of (listed below or in this answer); "" when none.
+- `variant_of`: the slug of the broader concept it is a version of (listed below or in this answer); "" when none. A fix
+  for a problem or a part of a method is not a version of it.
 - `formula`: for an idea or math tool that rests on one: {latex, symbols: {symbol: meaning}}, from the paper; else null.
-- `example`, `scoring`: for a resource: one example item, and how it is scored; "" when the paper does not say.
 
 Rules: a concept is something other papers can share, so skip the paper's own small parts, module names and settings.
-A benchmark, dataset or released model is a resource; the idea behind it is an idea. A question is a real open problem
+A benchmark, dataset or released model belongs in `resources`; the idea behind it is an idea. A measure or formula this
+paper defines is an idea, or a part of the idea it serves, never a math tool. A question is a real open problem
 several papers could answer, broad enough for them, and never about one paper's method. When two types fit, choose by
 what most papers do with the concept. Do not add a mention to fill a type.
 
