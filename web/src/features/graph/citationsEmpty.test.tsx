@@ -49,7 +49,9 @@ describe("the Citations view on a knowledge base with no cites links", () => {
   it("says so plainly instead of drawing an empty canvas", async () => {
     await withFlag("graph-relations", true, async () => {
       mount();
-      act(() => useGraphUi.setState({ story: "citations", edgeStory: "citations" }));
+      // a page load opens on Concepts; the view is picked once the graph is up
+      await screen.findByTestId("graph-stats");
+      act(() => useGraphUi.setState({ story: "citations", edgeStory: "citations", shownTypes: null }));
       expect(await screen.findByTestId("no-citation-links")).toHaveTextContent("no citation links yet");
     });
   });

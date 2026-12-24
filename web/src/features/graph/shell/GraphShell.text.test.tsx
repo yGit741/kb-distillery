@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { DataSourceProvider } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { mockDataSource } from "@/test/datasource";
 import { node } from "../fixtures";
@@ -37,7 +36,7 @@ function setup(searchText: ReturnType<typeof vi.fn>) {
   render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={nodes} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={nodes} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -62,7 +61,7 @@ afterEach(() => vi.useRealTimers());
 
 describe("search line tier 2 (full text from the server)", () => {
   it("fills rows after the pause, under the tier-1 rows, without moving them or repeating a shown page", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const searchText = vi.fn(async (_q: string) => ({ query: "margin", hits: HITS }));
       setup(searchText);
       await act(async () => box().focus());
@@ -88,11 +87,11 @@ describe("search line tier 2 (full text from the server)", () => {
       expect(screen.getByText("the kernel trick makes margin separable")).toBeInTheDocument();       // the snippet is the quiet second line
       expect(screen.getByRole("option", { name: /Margin chat/ })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: /A paper/ })).toBeInTheDocument();
-    });
+    })();
   });
 
   it("asks once for the text after a burst of typing, and drops the old answer's rows when the text changes", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const searchText = vi.fn(async (q: string) => ({ query: q, hits: q === "margin" ? HITS : [] }));
       setup(searchText);
       await act(async () => box().focus());
@@ -108,29 +107,17 @@ describe("search line tier 2 (full text from the server)", () => {
       type("margins");
       await settle();
       expect(screen.queryByRole("option", { name: /Margin chat/ })).toBeNull();
-    });
-  });
-
-  it("flag off: no request and no tier-2 rows", async () => {
-    await withFlag("graph-intent", false, async () => {
-      const searchText = vi.fn(async () => ({ query: "margin", hits: HITS }));
-      setup(searchText);
-      await act(async () => box().focus());
-      type("margin");
-      await act(async () => { await vi.advanceTimersByTimeAsync(800); });
-      expect(searchText).not.toHaveBeenCalled();
-      expect(screen.queryByRole("option", { name: /Margin chat/ })).toBeNull();
-    });
+    })();
   });
 
   it("a failing server leaves the tier-1 rows alone", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup(vi.fn(async () => { throw new Error("down"); }));
       await act(async () => box().focus());
       type("margin");
       await act(async () => { await vi.advanceTimersByTimeAsync(600); });
       expect(screen.getAllByRole("option", { name: /Margin theory/ })).toHaveLength(1);
       expect(headings()).not.toContain("Chats");
-    });
+    })();
   });
 });

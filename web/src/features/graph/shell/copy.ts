@@ -1,11 +1,11 @@
-/** All texts of the search line in one place (flag graph-intent), so the wording is edited here and nowhere else. */
+/** All texts of the search line in one place, so the wording is edited here and nowhere else. */
 export type LineMode = "search" | "view" | "command";
 
 export const LINE_COPY = {
   placeholder: "Explore Your Knowledge",
-  /** Page names inside a `>` line (flag graph-algos): pages the name being typed may be, Tab puts one in. */
+  /** Page names inside a `>` line: pages the name being typed may be, Tab puts one in. */
   names: { heading: "Pages", hint: "Tab puts it in" },
-  /** View lines a plain line's words suggest (flag graph-intent): a row previews its line, Enter applies it. */
+  /** View lines a plain line's words suggest: a row previews its line, Enter applies it. */
   viewSuggest: { heading: "View", whole: "Change the view:" },
   /** Lines to try, shown on an empty line; a row fills the line, Enter runs it. `{hub}` is the best-linked concept. */
   examples: {
@@ -18,10 +18,9 @@ export const LINE_COPY = {
       { line: "> colour by maturity", hint: "style" },
       { line: "> size by links", hint: "style" },
       { line: "show me the papers with lots of links and hide the people", hint: "free text, read by the model", shape: true },
-      /** Flag graph-algos. */
-      { line: "> communities", hint: "colour each group of closely linked pages", algos: true },
-      { line: "> top 10 by betweenness", hint: "the pages that bridge the most", algos: true },
-      { line: "> near {hub}", hint: "a page and its neighbours", algos: true },
+      { line: "> communities", hint: "colour each group of closely linked pages" },
+      { line: "> top 10 by betweenness", hint: "the pages that bridge the most" },
+      { line: "> near {hub}", hint: "a page and its neighbours" },
     ],
   },
   /** The key caps at the line's right end while it has the focus and nothing is typed yet. */
@@ -62,7 +61,7 @@ export const LINE_COPY = {
   /** Which backend read the sentence; the cost is said when the API answered (the subscription is not charged per call). */
   interpretedBy: (backend: string, usd: number, fromBackend?: string | null) =>
     `Interpreted by ${backend}${backend === "api" ? `, about $${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)}` : ""}${fromBackend ? ` (${fromBackend} did not answer)` : ""}.`,
-  /** Search result groups, in their fixed order (flag graph-intent). */
+  /** Search result groups, in their fixed order. */
   groups: {
     pages: "Pages",
     think: "Think notes",
@@ -89,7 +88,7 @@ export const LINE_COPY = {
     favorite: { label: "Favorite", unlabel: "Unfavorite", hint: "keep it close" },
     chat: { label: "Chat", hint: "ask about it" },
     think: { label: "Think", hint: "quick note" },
-    export: { label: "Export", hint: "OKF bundle", why: "Needs the graph intent line" },
+    export: { label: "Export", hint: "OKF bundle" },
     highlight: { label: "Highlight", hint: "Enter" },
     readSet: { label: "Read", hint: "one after another" },
     showSet: { label: "Show only", hint: "these pages" },
@@ -154,27 +153,27 @@ export const LINE_COPY = {
   favoritesCommand: { label: "Favorites", hint: "the pages you marked" },
   /** Favorite Focus: the favorites and the fewest pages that join them. */
   favoriteFocus: { label: "Favorite Focus", hint: "your favorites and the pages that join them" },
-  /** Flag graph-corners: pin the view on screen (the pinned corner holds only what was pinned). */
+  /** Pin the view on screen (the pinned corner holds only what was pinned). */
   pinCommand: { label: "Pin this view", hint: "keep it in the pinned corner" },
   exportNone: "Could not read those pages to export.",
   exportFailed: "Could not copy to the clipboard.",
   exported: (n: number) => `Copied ${n} ${n === 1 ? "page" : "pages"} as an OKF bundle.`,
   /** A `>` sentence the rules could not read goes to the older shape path; this says so. */
   sentenceFallback: "Not a sentence I can read here yet, so I asked the graph to shape it.",
-  /** The quiet row under the input while a sentence is previewed (flag graph-intent). */
+  /** The quiet row under the input while a sentence is previewed. */
   preview: {
     count: (n: number) => (n === 1 ? "1 node" : `${n} nodes`),
     hint: "Enter applies · Esc cancels · Tab edits",
     /** Some of the pages the sentence keeps are not drawn now (a type the current view hides): applying draws them. */
     offScreen: (n: number, total: number) => (n === total ? "none drawn now" : `${n} not drawn now`),
-    /** Flag graph-algos: a shortest path runs through pages the view hides; the preview brings them in, faded. */
+    /** A shortest path runs through pages the view hides; the preview brings them in, faded. */
     via: (titles: string[], type: string | null) => {
       const one = type ? type.replace(/-/g, " ") : "hidden page";
       const noun = titles.length === 1 ? one : one === "person" ? "people" : `${one}s`;
       const named = titles.slice(0, 2).join(", ") + (titles.length > 2 ? ` and ${titles.length - 2} more` : "");
       return `goes through ${titles.length} ${noun}: ${named}`;
     },
-    /** Flag graph-algos: the "Read as" row, labelled by who read the line. */
+    /** The "Read as" row, labelled by who read the line. */
     readAs: "Read as",
     readByModel: "Model read as",
     readAsWaiting: "Enter shows the query this line becomes.",
@@ -197,7 +196,7 @@ export const LINE_COPY = {
     empty: "Type to search pages, / for commands.",
     emptyShare: "Type to search pages.",
   },
-  /** Meaning search (flags graph-intent and semantic-search). */
+  /** Meaning search (flag semantic-search). */
   meaningOff: "meaning search is off",
   focusOneFirst: "Focus one node first",
   /** The last row of the panel: opens the chat with the focus and the shown pages as context. */

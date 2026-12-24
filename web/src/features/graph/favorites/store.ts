@@ -4,7 +4,7 @@ import { IS_SHARE } from "@/share/env";
 import { useShellStore } from "../shell/shellStore";
 
 /**
- * The favorite pages (flag graph-intent): a kb-level set the server keeps (`/api/favorites`). The store loads it with the
+ * The favorite pages: a kb-level set the server keeps (`/api/favorites`). The store loads it with the
  * graph, flips a page at once and tells the server; a refusal puts the page back with one quiet notice.
  */
 export type FavFetch = typeof fetch;

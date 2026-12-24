@@ -4,21 +4,9 @@ import { useVariant } from "@/components/variants";
 import { cn } from "@/lib/utils";
 import { BUTTON } from "./geometry";
 
-/** The tilted pushpin: a hollow head and a sharp filled needle (the pinned views). 26px. */
-export function PushPin({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <g transform="rotate(45 12 12)">
-        <path d="M8.4 3.3h7.2l-.9 1.5c-.8 1.4-1 3-.6 4.6l.3 1.1 2.6 1.9v1.2H7v-1.2l2.6-1.9.3-1.1c.4-1.6.2-3.2-.6-4.6z" strokeLinejoin="miter" strokeLinecap="butt" />
-        <path d="M10.5 14.2h3L12 21.6z" fill="currentColor" stroke="none" />
-      </g>
-    </svg>
-  );
-}
-
 const PIN_WEIGHTS = ["normal", "bolder"] as const;
 
-/** Flag graph-corners: the line pin, tilted, in the set the other corners use; its weight is a variant. 18px. */
+/** The line pin, tilted, in the set the other corners use; its weight is a variant. 18px. */
 export function LinePin() {
   const [weight] = useVariant("corner-pin", PIN_WEIGHTS, "normal");
   return <Pin aria-hidden data-icon="pin" className="size-[18px] rotate-45" strokeWidth={weight === "bolder" ? 2.2 : 1.6} />;
@@ -38,33 +26,11 @@ const RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
 interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   label: string;
   on?: boolean;
-  /** flag graph-corners: a raised disc that looks the same open and closed (what it opened shows the state) */
-  disc?: boolean;
   children: ReactNode;
 }
 
-/** A corner button: a bare icon, a faint round fill on hover or while its panel is open. No card behind it. */
-export const CornerButton = forwardRef<HTMLButtonElement, Props>(function CornerButton({ label, on, disc, className, style, children, ...rest }, ref) {
-  if (disc)
-    return (
-      <button
-        ref={ref}
-        type="button"
-        aria-label={label}
-        title={label}
-        aria-expanded={on}
-        data-disc
-        className={cn("group pointer-events-auto relative isolate grid place-items-center rounded-full text-foreground", RING, className)}
-        style={{ width: BUTTON, height: BUTTON, ...style }}
-        {...rest}
-      >
-        <span
-          aria-hidden
-          className="absolute inset-[5px] -z-10 rounded-full border bg-[var(--raised)] shadow-[var(--raised-shadow)] transition-colors duration-150 group-hover:border-foreground/30 motion-reduce:transition-none"
-        />
-        {children}
-      </button>
-    );
+/** A corner button: a raised disc that looks the same open and closed (what it opened shows the state). */
+export const CornerButton = forwardRef<HTMLButtonElement, Props>(function CornerButton({ label, on, className, style, children, ...rest }, ref) {
   return (
     <button
       ref={ref}
@@ -72,15 +38,15 @@ export const CornerButton = forwardRef<HTMLButtonElement, Props>(function Corner
       aria-label={label}
       title={label}
       aria-expanded={on}
-      className={cn(
-        "pointer-events-auto grid place-items-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-foreground/[0.07] hover:text-foreground active:scale-90 motion-reduce:transition-none",
-        on && "bg-primary/[0.14] text-primary hover:bg-primary/[0.14] hover:text-primary",
-        RING,
-        className,
-      )}
+      data-disc
+      className={cn("group pointer-events-auto relative isolate grid place-items-center rounded-full text-foreground", RING, className)}
       style={{ width: BUTTON, height: BUTTON, ...style }}
       {...rest}
     >
+      <span
+        aria-hidden
+        className="absolute inset-[5px] -z-10 rounded-full border bg-[var(--raised)] shadow-[var(--raised-shadow)] transition-colors duration-150 group-hover:border-foreground/30 motion-reduce:transition-none"
+      />
       {children}
     </button>
   );

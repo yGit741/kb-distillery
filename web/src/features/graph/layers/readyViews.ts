@@ -6,7 +6,7 @@ import { resolveNames } from "./names";
 import { useLayers, type StackOp } from "./store";
 
 /**
- * Views as layer stacks (flag graph-intent): ready views from the kit (lines of the query language the server only
+ * Views as layer stacks: ready views from the kit (lines of the query language the server only
  * passes on as text), pinned views written as `{ v: 2, layers, text }`. A ready view, a pinned view and a view typed
  * with `>` are the same object: an ordered stack of layers.
  */

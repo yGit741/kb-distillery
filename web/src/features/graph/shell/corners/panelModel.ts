@@ -1,8 +1,6 @@
-import { CALM_GRAPH, CALM_STORY, storyById, storyOffered, THESIS_SEED } from "../../lab/views";
-import { flag } from "@/flags";
+import { CALM_STORY, storyById, storyOffered, THESIS_SEED } from "../../lab/views";
 import { isPublic } from "../../publicPredicate";
 import { QUICK_OFF } from "../../quickFilters";
-import type { GraphSchema } from "../../schema";
 import type { GNode } from "../../types";
 
 /** One card of the VIEW section: a saved view spec (applied with `applySpec`) and the pages it draws. */
@@ -24,14 +22,8 @@ const n = (k: number, unit: string) =>
  * (no pages for it) is left out. Concepts and Sources are the kb's two layers, Recent the last week's additions,
  * Thesis and Gaps the named views of lab/views.ts.
  */
-export function viewCards(
-  nodes: readonly GNode[],
-  schema: GraphSchema,
-  now = Date.now(),
-): ViewCard[] {
+export function viewCards(nodes: readonly GNode[], now = Date.now()): ViewCard[] {
   const out: ViewCard[] = [];
-  const typesOf = (layer: string) =>
-    schema.types.filter((t) => t.layer === layer).map((t) => t.id);
   const inLayer = (layer: string) =>
     nodes.filter((x) => x.layer === layer).length;
   const stand = (types: string[]) => ({
@@ -43,15 +35,14 @@ export function viewCards(
     quick: QUICK_OFF,
   });
 
-  // flag calm-graph: Concepts and Sources are named views (layers resolved per kb), so the switcher can mark them
-  const calm = flag(CALM_GRAPH);
+  // Concepts and Sources are named views (layers resolved per kb), so the switcher can mark them
   const concepts = inLayer("concept");
   if (concepts)
     out.push({
       id: "concepts",
       name: "Concepts",
       count: n(concepts, "page"),
-      spec: calm ? { v: 1, story: CALM_STORY } : stand(typesOf("concept")),
+      spec: { v: 1, story: CALM_STORY },
     });
 
   const ids = new Set(nodes.map((x) => x.id));
@@ -89,14 +80,14 @@ export function viewCards(
       spec: { v: 1, story: "gaps" },
     });
 
-  // flag calm-graph: the Sources view draws the sources read in depth (the public rule), so the card counts those
-  const sources = calm ? nodes.filter((x) => x.layer === "source" && isPublic(x)).length : inLayer("source");
-  if (sources || (calm && inLayer("source")))
+  // the Sources view draws the sources read in depth (the public rule), so the card counts those
+  const sources = nodes.filter((x) => x.layer === "source" && isPublic(x)).length;
+  if (sources || inLayer("source"))
     out.push({
       id: "sources",
       name: "Sources",
-      count: calm ? `${sources.toLocaleString("en-US")} read` : sources.toLocaleString("en-US"),
-      spec: calm ? { v: 1, story: "sources" } : stand(typesOf("source")),
+      count: `${sources.toLocaleString("en-US")} read`,
+      spec: { v: 1, story: "sources" },
     });
   return out;
 }

@@ -593,7 +593,7 @@ def bake_raw_cards(data, raw_of, profile):
 
 
 def bake_line_data(data, profile):
-    """What the read-only half of the graph line needs on a site with no server (flag graph-intent): the kit's ready
+    """What the read-only half of the graph line needs on a site with no server: the kit's ready
     views (both profiles), the pinned views and the favorite and protect marks of pages the site carries (private only:
     personal curation). Nothing here is ever written back by the site."""
     from kb_distillery.services import views as views_svc

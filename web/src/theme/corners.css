@@ -1,6 +1,6 @@
 /*
- * Flag graph-corners: the raised step for the round corner buttons, and the cards one step further from the ground
- * in dark. Scoped to the graph's corners (.kb-corners), so nothing else changes while the flag is dark.
+ * The raised step for the round corner buttons, and the cards one step further from the ground
+ * in dark. Scoped to the graph's corners (.kb-corners), so nothing else changes.
  * Light: the cards and discs are the raised paper tone on warm paper, told apart by a border and a soft shadow.
  * Dark: ground warm brown-black #12100d; cards two steps lighter, discs three (12% and 18% toward the foreground).
  */

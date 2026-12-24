@@ -5,7 +5,6 @@ import { useChatDock } from "@/features/graph/tools/chatDockStore";
 import { useApiQuery } from "@/lib/useApiQuery";
 import { GRAPH_KEY } from "@/lib/query";
 import { SYSTEM_TABS } from "@/routes/search";
-import { useEffect } from "react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -26,19 +25,7 @@ export function CommandPalette() {
   useFlag("research-tools"); // re-render when the flag lands: it decides whether Covector is listed
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // flag graph-intent: the search line (SearchOverlay) owns Cmd/Ctrl+K on every screen
-      if (flag("graph-intent")) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setPaletteOpen(!useUi.getState().paletteOpen);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [setPaletteOpen]);
-
+  // the search line (SearchOverlay) owns Cmd/Ctrl+K on every screen; the palette opens from its commands
   const go = (to: string) => {
     setPaletteOpen(false);
     void navigate({ to });

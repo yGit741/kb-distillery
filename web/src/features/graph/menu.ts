@@ -1,4 +1,3 @@
-import { flag } from "@/flags";
 import { capabilities } from "./shell/capabilities";
 import { LINE_COPY } from "./shell/copy";
 import { useFavorites } from "./favorites/store";
@@ -13,7 +12,7 @@ export interface MenuContext {
   addConcepts?: (id: string) => void;
   /** Draw every source behind this page, of any kind, that is not drawn yet (the whole selection likewise). */
   addSources?: (id: string) => void;
-  /** Result and set actions (flag graph-intent); the plain node menu leaves them out. */
+  /** Result and set actions; the plain node menu leaves them out. */
   focus?: (id: string) => void;
   showOnly?: (ids: string[], label: string) => void;
   addToView?: (ids: string[], label: string) => void;
@@ -67,8 +66,8 @@ export const visibleItems = (n: GNode, items: readonly MenuItem[] = MENU_ITEMS):
 const A = LINE_COPY.actions;
 
 /**
- * The action menu: the same one for a search result, a set, the focus and the view (flag graph-intent). The plain
- * node menu above keeps MENU_ITEMS. Export is a slot, greyed out until its feature lands.
+ * The action menu: the same one for a search result, a set, the focus and the view. The plain
+ * node menu above keeps MENU_ITEMS.
  */
 export const ACTION_ITEMS: MenuItem[] = [
   { id: "focus", label: A.focus.label, hint: A.focus.hint, run: (n, c) => c.focus?.(n.id) },
@@ -86,7 +85,7 @@ export const ACTION_ITEMS: MenuItem[] = [
   },
   { id: "chat", label: A.chat.label, hint: A.chat.hint, when: () => capabilities().chat, run: (n, c) => c.chat?.([n.id]) },
   { id: "think", label: A.think.label, hint: A.think.hint, when: () => capabilities().think, run: (n, c) => c.think?.([n.id]) },
-  { id: "export", label: A.export.label, hint: A.export.hint, enabled: () => flag("graph-intent"), why: A.export.why, run: (n, c) => c.exportPages?.([n.id]) },
+  { id: "export", label: A.export.label, hint: A.export.hint, run: (n, c) => c.exportPages?.([n.id]) },
 ];
 
 /** The same menu for a set of pages: the actions act on all of them. */
@@ -99,5 +98,5 @@ export const setActionItems = (ids: string[], label: string): MenuItem[] => [
   { id: "add", label: A.addToView.label, hint: A.addToView.hint, run: (_n, c) => c.addToView?.(ids, label) },
   { id: "color", label: A.color.label, hint: A.color.hint, run: (_n, c) => c.colorSet?.(ids, label) },
   { id: "chat", label: A.chatSet.label, hint: A.chatSet.hint, when: () => capabilities().chat, run: (_n, c) => c.chat?.(ids) },
-  { id: "export", label: A.export.label, hint: A.export.hint, enabled: () => flag("graph-intent"), why: A.export.why, run: (_n, c) => c.exportPages?.(ids) },
+  { id: "export", label: A.export.label, hint: A.export.hint, run: (_n, c) => c.exportPages?.(ids) },
 ];

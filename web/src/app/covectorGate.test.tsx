@@ -1,8 +1,8 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { App } from "./providers";
 import { createAppRouter } from "./router";
+import { useUi } from "./ui-store";
 import { setFlagOverrides } from "@/flags";
 import { mockDataSource } from "@/test/datasource";
 
@@ -27,13 +27,12 @@ describe("/covector is the owner's own page (research-tools)", () => {
     expect(await screen.findByText("Not Found")).toBeInTheDocument();
     expect(screen.queryByText("Covector Visualization")).not.toBeInTheDocument();
 
-    // the old palette (the search line overlay takes Cmd+K when graph-intent is on)
-    act(() => setFlagOverrides({ "graph-intent": false }));
-    await userEvent.keyboard("{Control>}k{/Control}");
+    // the palette (the search line overlay takes Cmd+K; the palette opens from the store)
+    act(() => useUi.getState().setPaletteOpen(true));
     await screen.findByPlaceholderText(/^Go to…/);
     expect(screen.queryByText("Interactive picture of a covector acting on a vector.")).not.toBeInTheDocument();
 
-    act(() => setFlagOverrides({ "research-tools": true, "graph-intent": false }));
+    act(() => setFlagOverrides({ "research-tools": true }));
     expect(await screen.findByText("Interactive picture of a covector acting on a vector.")).toBeInTheDocument();
     expect(screen.queryByText("Not Found")).not.toBeInTheDocument();
   });

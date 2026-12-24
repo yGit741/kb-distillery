@@ -4,7 +4,7 @@ import { nameFor } from "./names";
 import { distance } from "./sentence";
 
 /**
- * Page names inside a `>` line (flag graph-algos): where the line ends in a page name being typed, which pages it may
+ * Page names inside a `>` line: where the line ends in a page name being typed, which pages it may
  * be, and the line with one of them put in. A name is expected after "of", "between", "from", "near", "around",
  * "like", "containing", "close to", "next to", "similar to", and after "and" / "to" once the line has said "between",
  * "from", "connects" or "common neighbours", so "hide people and orphans" offers no pages.

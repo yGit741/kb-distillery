@@ -1,8 +1,7 @@
-import { flag } from "@/flags";
 import { fromSentence } from "../layers/sentence";
 
 /**
- * View suggestions for a plain line (flag graph-intent): a word about the graph's shape ("orp", "hubs", "edges",
+ * View suggestions for a plain line: a word about the graph's shape ("orp", "hubs", "edges",
  * "colour") offers ready `>` lines, and a whole line the rules can read as a view change is offered as one. Pure:
  * the panel turns each suggestion into a row that previews it.
  */
@@ -89,7 +88,7 @@ const GROUPS: Group[] = [
   },
 ];
 
-/** Flag graph-algos: graph-theory words call the graph-theory lines. */
+/** Graph-theory words call the graph-theory lines. */
 const ALGO_GROUPS: Group[] = [
   {
     keys: ["community", "communities", "cluster", "clusters"],
@@ -151,8 +150,7 @@ const ALGO_GROUPS: Group[] = [
 ];
 
 /** A view line whose conditions go past a page type or a name: worth offering for the whole typed line. */
-const SHAPE_WORDS = /\b(?:degree|edges|style|hops|favorite)\b/;
-const ALGO_SHAPE_WORDS = /\b(?:degree|edges|style|hops?|favorite|shortest|common neighbours|component|clique|core|cut vertex|bridge end|top \d+ by|community|expand)\b/;
+const SHAPE_WORDS = /\b(?:degree|edges|style|hops?|favorite|shortest|common neighbours|component|clique|core|cut vertex|bridge end|top \d+ by|community|expand)\b/;
 const MAX = 5;
 /** A search of more words than this is a search: a shape word in it calls nothing (only a whole-line read does). */
 const SHORT = 2;
@@ -181,10 +179,9 @@ export function suggestViews(text: string, kinds: readonly string[] = []): ViewS
   const words = t.split(/[^a-z']+/).filter(Boolean);
   // a sentence (two words or more; one word is covered by the ready lines) the rules read as a view change
   const read = words.length > 1 ? fromSentence(t) : null;
-  const algos = flag("graph-algos");
   // the words of the language only, not a quoted page name ("about "community detection"" is no community view)
   const said = read ? read.lines.join(" ").replace(/"(?:[^"\\]|\\.)*"/g, "") : "";
-  const whole = !!read && read.unknown === undefined && read.layers.length > 0 && (algos ? ALGO_SHAPE_WORDS : SHAPE_WORDS).test(said);
+  const whole = !!read && read.unknown === undefined && read.layers.length > 0 && SHAPE_WORDS.test(said);
   if (whole) out.push({ line: text.trim(), hint: read!.lines.join(" · "), whole: true });
   const short = words.length <= SHORT;
   const edges = (w: string) => w === "edge" || w === "edges";
@@ -193,7 +190,7 @@ export function suggestViews(text: string, kinds: readonly string[] = []): ViewS
   const order = [...named, ...kinds.filter((k) => !named.includes(k))];
   let hits = 0;
   if (short)
-    for (const g of algos ? [...GROUPS, ...ALGO_GROUPS] : GROUPS) {
+    for (const g of [...GROUPS, ...ALGO_GROUPS]) {
       const ends = [words[0]!, words[words.length - 1]!];
       const hit = ends.some((w, i) => calls(g, w, i === 1 || words.length === 1)) || (g.keys.includes("edge") && named.length > 0 && words.every((w) => edges(w) || named.includes(w)));
       if (hit) {

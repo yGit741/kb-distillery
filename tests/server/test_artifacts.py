@@ -1,4 +1,4 @@
-"""GET /api/artifacts?kb=: the artifact layer of a knowledge base, 404 when it has none or is unknown."""
+"""GET /api/artifacts?kb=: the artifact layer of a knowledge base, null when it has none, 404 when the kb is unknown."""
 import shutil
 from pathlib import Path
 
@@ -34,10 +34,10 @@ def test_a_kb_with_an_artifact_layer_serves_it_with_the_cites(client):
     assert r.json()["nodes"][3]["doc"] == "a field a builder adds"
 
 
-def test_the_active_kb_without_one_is_a_404(client):
+def test_the_active_kb_without_one_answers_null_not_an_error(client):
     r = client.get("/api/artifacts")
-    assert r.status_code == 404
-    assert "no artifact layer" in r.json()["detail"]
+    assert r.status_code == 200
+    assert r.json() is None
 
 
 def test_an_unknown_kb_is_a_404(client):

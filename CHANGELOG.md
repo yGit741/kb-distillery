@@ -13,6 +13,11 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 - Review profile: a shorter review page, and concept pages made of an opening paragraph, one block by type and references. Knowledge bases without the profile digest as before.
 
+### Removed
+
+- The `inbox-pickup` flag and the nightly inbox pull it turned on (it was off by default). Run `distill kb inbox pull` to import what the site's inbox holds.
+- Ten graph flags that were on everywhere (`graph-shell`, `header-fold`, `views-panel`, `pin-fan`, `legend-counts`, `calm-graph`, `graph-intent`, `graph-corners`, `graph-algos`, `edge-select`). Their features stay on; an override that still names one is ignored.
+
 ## [0.1.0]
 
 Initial public release: the first version made public. Many app features are behind feature flags that are on in the local app only and off by default elsewhere (see `src/kb_distillery/kits/base/defaults/flags.toml`); bullets name a flag where one applies. It is not tagged or published as a package until the repository goes public.

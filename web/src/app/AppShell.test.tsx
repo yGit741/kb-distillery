@@ -1,8 +1,9 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./providers";
 import { resetEmbed } from "./embed";
+import { useUi } from "./ui-store";
 import { createAppRouter } from "./router";
 import type { DataSource } from "@/api";
 import { withFlag } from "@/flags/testing";
@@ -18,7 +19,7 @@ const ds: DataSource = mockDataSource({
 });
 
 describe("AppShell", () => {
-  it("has one nav of six tabs, one theme toggle, and a palette that reaches every screen", () => withFlag("graph-intent", false, () => withFlag("views-panel", false, () => withFlag("ui.ingest", false, () => withFlag("ui.review-deck", false, async () => {
+  it("has one nav of six tabs, one theme toggle, and a palette that reaches every screen", () => withFlag("ui.ingest", false, () => withFlag("ui.review-deck", false, async () => {
     const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/system"] }));
     render(<App source={ds} router={router} />);
     const nav = await screen.findByRole("navigation", { name: "Main" });
@@ -29,39 +30,33 @@ describe("AppShell", () => {
     expect(screen.getByRole("button", { name: "Tours" })).toBeInTheDocument(); // left of the palette chip, on every screen
     expect(await screen.findByRole("tablist", { name: "System sections" })).toBeInTheDocument();
 
-    await userEvent.keyboard("{Control>}k{/Control}");
+    // Cmd/Ctrl+K belongs to the search line; the palette opens from its commands
+    act(() => useUi.getState().setPaletteOpen(true));
     const box = await screen.findByPlaceholderText(/^Go to…/);
     await userEvent.type(box, "pages");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/pages"));
-  })))));
+  })));
 
-  it("flag graph-corners drops the share chip from the bar; off, it shows", async () => {
+  it("the bar has no share chip (deploy status is on the System screen)", async () => {
     const shared = mockDataSource({ ...ds, getShareStatus: async () => ({ status: null, chip: { label: "kb-1.5.0 · 3 h ago", cls: "ok", title: "", href: "" } }) } as Partial<DataSource>);
-    for (const on of [false, true]) {
-      await withFlag("graph-corners", on, async () => {
-        const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/system"] }));
-        const { unmount } = render(<App source={shared} router={router} />);
-        await screen.findByRole("navigation", { name: "Main" });
-        if (on) {
-          await new Promise((r) => setTimeout(r, 50));
-          expect(screen.queryByTestId("share-chip")).toBeNull();
-        } else expect(await screen.findByTestId("share-chip")).toBeInTheDocument();
-        unmount();
-      });
-    }
+    const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/system"] }));
+    render(<App source={shared} router={router} />);
+    await screen.findByRole("navigation", { name: "Main" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId("share-chip")).toBeNull();
   });
 
-  it("flag ui.ingest adds an Ingest tab after What is it?, and only then", () => withFlag("graph-intent", false, () => withFlag("views-panel", false, () => withFlag("ui.ingest", true, () => withFlag("ui.review-deck", false, async () => {
+  it("flag ui.ingest adds an Ingest tab after What is it?, and only then", () => withFlag("ui.ingest", true, () => withFlag("ui.review-deck", false, async () => {
     const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/system"] }));
     render(<App source={ds} router={router} />);
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect([...nav.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Home", "Graph", "System", "Chat", "Think", "What is it?", "Ingest"]);
-  })))));
+  })));
 
   it("flag ui.review-deck adds a Review tab, and only then", async () => {
     for (const on of [true, false]) {
-      await withFlag("graph-intent", false, () => withFlag("views-panel", false, () => withFlag("ui.ingest", false, () => withFlag("ui.review-deck", on, async () => {
+      await ((withFlag("ui.ingest", false, () => withFlag("ui.review-deck", on, async () => {
         const router = createAppRouter(createMemoryHistory({ initialEntries: ["/app/system"] }));
         const { unmount } = render(<App source={ds} router={router} />);
         const nav = await screen.findByRole("navigation", { name: "Main" });
@@ -72,27 +67,8 @@ describe("AppShell", () => {
     }
   });
 
-  it("flag views-panel: on the graph the theme toggle moves to the pinned panel; other screens keep it", async () => {
-    for (const on of [true, false]) {
-      await withFlag("views-panel", on, () =>
-        withFlag("graph-shell", true, async () => {
-          for (const [path, hidden] of [["/app/system", false], ["/app/graph", on]] as const) {
-            const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-            const { unmount } = render(<App source={ds} router={router} />);
-            await screen.findByRole("navigation", { name: "Main", hidden: true });
-            // the graph may fold its bar away (flag header-fold), so look past aria-hidden
-            expect(screen.queryAllByRole("button", { name: /switch to/i, hidden: true })).toHaveLength(hidden ? 0 : 1);
-            unmount();
-          }
-        }),
-      );
-    }
-  });
-
-  it("flag graph-corners: exactly one theme switch on every screen, the bar's own, right of Tours", async () => {
-    await withFlag("graph-corners", true, () =>
-      withFlag("views-panel", false, () =>
-      withFlag("graph-shell", true, async () => {
+  it("exactly one theme switch on every screen, the bar's own, right of Tours", async () => {
+    await (((async () => {
         for (const path of ["/app/system", "/app/graph"]) {
           const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
           const { unmount } = render(<App source={ds} router={router} />);
@@ -112,8 +88,7 @@ describe("AppShell", () => {
         const tours = buttons.findIndex((x) => x.textContent?.includes("Tours"));
         if (tours >= 0) expect(buttons.findIndex((x) => x.getAttribute("aria-label")?.startsWith("Switch to"))).toBeGreaterThan(tours);
         unmount();
-      })),
-    );
+      })()));
   });
 
   it("sends the folded Pipeline and Lifecycle screens to their System tabs, search kept", async () => {

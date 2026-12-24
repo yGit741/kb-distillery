@@ -6,22 +6,17 @@ import { withFlag } from "@/flags/testing";
 import { mockDataSource } from "@/test/datasource";
 import { sampleNodes, sampleSnapshot } from "../../fixtures";
 import { parseSchema } from "../../schema";
-import { applySubject } from "../../subject";
 import { assignAreaColors, colorKey, effectiveColorBy } from "../../style";
 import { DEFAULT_PREFS, useGraphUi } from "../../store";
 import { EMPTY_STACK, makeLayer } from "../../layers/model";
 import { useLayers } from "../../layers/store";
-import { useFavorites } from "../../favorites/store";
-import { resetGallery, useGallery } from "../../views/galleryStore";
 import { useChatDock } from "../../tools/chatDockStore";
 import { useSparkPanel } from "../sparkPanelStore";
 import { Corners, type CornersProps } from "./Corners";
-import { fanReach } from "./geometry";
 import { resetCorners, useCorners } from "./cornersStore";
 import { arcPlaces, loopSlots, loopSolid, LOOP_H, LOOP_TOP, LOOP_W, PinLoop, rowCount, rowPlaces, rowReach, ROW_OVERLAP, SUB_H, SUB_W } from "./PinLoop";
 import { SEARCH_LINE_H, SHELL_TOP_FOLDED } from "../layout";
 import { useArtifactLayer } from "../../artifacts/store";
-import { useTheme } from "@/theme/theme";
 
 const schema = parseSchema(sampleSnapshot().schema);
 const visible = new Set(sampleNodes.filter((n) => ["topic", "idea", "question"].includes(n.type)).map((n) => n.id));
@@ -92,6 +87,9 @@ function mount(server = fakeServer(), props: Partial<CornersProps> = {}, ds: Par
   );
 }
 
+// the first mount of a page load spreads both legends: spend that here, so no test depends on running first
+beforeAll(() => useCorners.getState().openLegendsOnce());
+
 beforeEach(() => {
   sessionStorage.clear();
   host.go.mockClear();
@@ -113,25 +111,6 @@ describe("corner buttons", () => {
       const b = screen.getByRole("button", { name: label });
       expect(b).toHaveAttribute("title", label);
     }
-    expect(screen.getByRole("button", { name: /show colour names/i })).toHaveAttribute("title");
-    expect(screen.getByRole("button", { name: /show page types/i })).toHaveAttribute("title");
-  });
-
-  it("the Think corner wears the drawn brain mark, the same size and line weight as its neighbours", () => {
-    mount();
-    const mark = think().querySelector("svg")!;
-    expect(mark).toHaveAttribute("data-icon", "think");
-    expect(mark).toHaveAttribute("aria-hidden", "true");
-    expect(mark).toHaveAttribute("viewBox", "0 0 24 24");
-    expect(mark).toHaveAttribute("fill", "none");
-    expect(mark).toHaveAttribute("stroke", "currentColor");
-    expect(mark).toHaveAttribute("stroke-width", "1.75");
-    expect(mark).toHaveAttribute("width", "22");
-    expect(mark.querySelectorAll("path")).toHaveLength(4);
-    const sparkles = agent().querySelector("svg")!;
-    expect(sparkles.getAttribute("stroke-width")).toBe(mark.getAttribute("stroke-width"));
-    expect(sparkles.getAttribute("class")).toContain("size-[22px]");
-    expect(think().querySelector(".lucide-brain")).toBeNull();
   });
 
   it("without a local server (a snapshot) only the legends remain", () => {
@@ -139,154 +118,6 @@ describe("corner buttons", () => {
     expect(screen.queryByRole("button", { name: "Pinned views" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Think notes" })).toBeNull();
     expect(screen.getByRole("button", { name: /show page types/i })).toBeInTheDocument();
-  });
-});
-
-describe("pinned views", () => {
-  // the floating list and the views panel stay behind flag pin-fan off; the fan has its own tests
-  const itList = (name: string, fn: () => unknown) => it(name, () => withFlag("pin-fan", false, fn as () => Promise<void>));
-  itList("lists the pinned views, newest data from GET /api/views, and applies one through the spec", async () => {
-    const applyView = vi.fn();
-    mount(fakeServer({ views: [{ id: "alpha", name: "Alpha view" }, { id: "beta", name: "Beta view" }] }), { applyView });
-    await userEvent.click(pins());
-    const alpha = await screen.findByRole("button", { name: /^Alpha view/ });
-    expect(screen.getByRole("button", { name: /^Beta view/ })).toBeInTheDocument();
-    await userEvent.click(alpha);
-    expect(alpha).toHaveAttribute("aria-pressed", "true");
-    expect(useGraphUi.getState().shownTypes).toBeNull(); // the spec said "all types"
-  });
-
-  itList("pins the current view with a name typed inline (POST /api/views {name, spec})", async () => {
-    const server = fakeServer({ views: [{ id: "alpha", name: "Alpha view" }] });
-    useGraphUi.setState({ colorBy: "depth" });
-    mount(server);
-    await userEvent.click(pins());
-    await userEvent.click(await screen.findByRole("button", { name: "Pin this view" }));
-    const input = screen.getByRole("textbox", { name: /name for the pinned view/i });
-    await userEvent.clear(input);
-    await userEvent.type(input, "My dive{Enter}");
-    await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
-    const post = server.calls.find((c) => c.method === "POST")!;
-    expect(post.body).toMatchObject({ name: "My dive", spec: { v: 1, colorBy: "depth" } });
-    expect(await screen.findByRole("button", { name: /^My dive/ })).toBeInTheDocument();
-  });
-
-  itList("graph-intent on: pinning writes the layer stack { v: 2, layers, text }; with no layers it still writes V1", async () => {
-    await withFlag("graph-intent", true, async () => {
-      const server = fakeServer();
-      useLayers.setState({ stack: { v: 2, layers: [makeLayer("show", "nodes", { nodes: [{ t: "degree", op: ">=", n: 8 }] }, "Hubs")] } });
-      mount(server);
-      await userEvent.click(pins());
-      await userEvent.click(await screen.findByRole("button", { name: "Pin this view" }));
-      const input = screen.getByRole("textbox", { name: /name for the pinned view/i });
-      await userEvent.clear(input);
-      await userEvent.type(input, "Stack{Enter}");
-      await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
-      expect(server.calls.find((c) => c.method === "POST")!.body).toMatchObject({ name: "Stack", spec: { v: 2, text: "Hubs", layers: [{ kind: "show", text: "Hubs" }] } });
-    });
-    useLayers.setState({ stack: EMPTY_STACK });
-  });
-
-  itList("graph-intent on: a pinned V1 view is applied through the layer stack as one chip named like the pin", async () => {
-    await withFlag("graph-intent", true, async () => {
-      const applyLegacy = vi.fn();
-      useLayers.setState({ stack: EMPTY_STACK, history: [], future: [], graph: { nodes: [], links: [], show: vi.fn(), applyLegacy } });
-      mount(fakeServer({ views: [{ id: "alpha", name: "Alpha view" }] }));
-      await userEvent.click(pins());
-      await userEvent.click(await screen.findByRole("button", { name: /^Alpha view/ }));
-      expect(useLayers.getState().stack.layers.map((l) => l.text)).toEqual(["Alpha view"]);
-      expect(applyLegacy).toHaveBeenCalled();
-    });
-    useLayers.setState({ stack: EMPTY_STACK, graph: null });
-  });
-
-  itList("graph-intent on: the list holds the pinned views, favorites, Pin this view, Recent and All views; All views opens the gallery", async () => {
-    await withFlag("graph-intent", true, async () => {
-      useFavorites.setState({ slugs: new Set(["idea-margin"]) });
-      resetGallery();
-      mount(fakeServer({ views: [{ id: "alpha", name: "Alpha view" }] }));
-      await userEvent.click(pins());
-      await screen.findByRole("button", { name: /^Alpha view/ });
-      const rows = [...document.querySelectorAll("[data-lens-row]")].filter((r) => r.getAttribute("data-lens-row") !== "div").map((r) => r.getAttribute("aria-label"));
-      expect(rows).toEqual(["Alpha view, just now", "Pin this view", "Favorites: idea margin", "Show recent steps", "All views\u2026"]);
-      await userEvent.click(screen.getByRole("button", { name: "All views\u2026" }));
-      expect(useGallery.getState().open).toBe(true);
-      expect(useCorners.getState().has("pins")).toBe(false);
-    });
-    resetGallery();
-    useFavorites.setState({ slugs: new Set() });
-  });
-
-  itList("graph-intent off: no All views entry", async () => {
-    await withFlag("graph-intent", false, async () => {
-      mount(fakeServer());
-      await userEvent.click(pins());
-      await screen.findByRole("button", { name: "Pin this view" });
-      expect(screen.queryByRole("button", { name: /All views/ })).toBeNull();
-    });
-  });
-
-  itList("zero pins: only the plus card, the divider and Recent", async () => {
-    mount(fakeServer());
-    await userEvent.click(pins());
-    await screen.findByRole("button", { name: "Pin this view" });
-    expect(document.querySelectorAll("[data-lens-row=pin]")).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Show recent steps" })).toBeInTheDocument();
-  });
-
-  itList("40 pins and very long names stay in one scrolling list, a name is cut with an ellipsis, not wrapped", async () => {
-    const many = Array.from({ length: 40 }, (_, i) => ({ id: `v${i}`, name: i === 0 ? "A very long pinned view name ".repeat(6) : `View ${i}` }));
-    mount(fakeServer({ views: many }));
-    await userEvent.click(pins());
-    await screen.findByRole("button", { name: /^View 39/ });
-    expect(document.querySelectorAll("[data-lens-row=pin]")).toHaveLength(40);
-    const long = document.querySelector("[data-lens-row=pin] span.truncate") as HTMLElement;
-    expect(long.className).toContain("truncate");
-    expect(long.className).toContain("max-w-[120px]");
-  });
-
-  itList("the lens grows the hovered row and less its neighbours, and lets go when the pointer leaves", async () => {
-    mount(fakeServer({ views: [1, 2, 3, 4].map((i) => ({ id: `v${i}`, name: `View ${i}` })) }));
-    await userEvent.click(pins());
-    await screen.findByRole("button", { name: /^View 4/ });
-    const row = (n: number) => screen.getByRole("button", { name: new RegExp(`^View ${n}`) });
-    fireEvent(row(2), new MouseEvent("pointermove", { bubbles: true, clientY: 44 + 22 }));
-    await waitFor(() => expect(Number(row(2).dataset.scale)).toBeGreaterThan(1.4), { timeout: 3000 });
-    expect(Number(row(3).dataset.scale)).toBeGreaterThan(1);
-    expect(Number(row(3).dataset.scale)).toBeLessThan(Number(row(2).dataset.scale));
-    // the pointer is somewhere else: released
-    fireEvent(document.body, new MouseEvent("pointermove", { bubbles: true, clientY: 500 }));
-    await waitFor(() => expect(Number(row(2).dataset.scale)).toBeLessThan(1.05), { timeout: 3000 });
-  });
-
-  itList("'...' renames the opened view and unpins it (PATCH, DELETE)", async () => {
-    const server = fakeServer({ views: [{ id: "alpha", name: "Alpha view" }] });
-    mount(server);
-    await userEvent.click(pins());
-    await userEvent.click(await screen.findByRole("button", { name: /^Alpha view/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Pinned view options" }));
-    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
-    const input = screen.getByRole("textbox", { name: /new name/i });
-    await userEvent.clear(input);
-    await userEvent.type(input, "Renamed{Enter}");
-    await waitFor(() => expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Renamed" }));
-    await userEvent.click(screen.getByRole("button", { name: "Pinned view options" }));
-    await userEvent.click(screen.getByRole("button", { name: "Unpin" }));
-    await waitFor(() => expect(server.calls.some((c) => c.method === "DELETE" && c.url === "/api/views/alpha")).toBe(true));
-  });
-
-  itList("Recent unfolds the last steps, newest first", async () => {
-    const recent = [
-      { at: "2026-11-01T10:00:00Z", text: "Oldest step", spec: { v: 1, types: "all" } },
-      { at: "2026-11-02T10:00:00Z", text: "Newest step", spec: { v: 1, types: "all" } },
-    ];
-    mount(fakeServer({ recent }));
-    await userEvent.click(pins());
-    await userEvent.click(await screen.findByRole("button", { name: "Show recent steps" }));
-    await screen.findByRole("button", { name: /^Newest step/ });
-    const names = [...document.querySelectorAll("[data-lens-row=step]")].map((e) => e.getAttribute("aria-label"));
-    expect(names[0]).toMatch(/^Newest step/);
-    expect(names[1]).toMatch(/^Oldest step/);
   });
 });
 
@@ -344,60 +175,108 @@ describe("open and close rules", () => {
   });
 });
 
-describe("Think and Agent fans", () => {
+describe("naming a pinned view", () => {
+  /** What /pin in the search line does: the pinned corner opens with its name field. */
+  const nameIt = async (name: string) => {
+    act(() => {
+      useCorners.getState().toggle("pins");
+      useCorners.getState().startEdit({ kind: "pin" });
+    });
+    const input = await screen.findByRole("textbox", { name: "Name for the pinned view" });
+    await userEvent.clear(input);
+    await userEvent.type(input, `${name}{Enter}`);
+  };
+
+  it("pins the current view under the typed name (POST /api/views {name, spec}) and shows its card", async () => {
+    const server = fakeServer();
+    useGraphUi.setState({ colorBy: "depth" });
+    mount(server);
+    await nameIt("My dive");
+    await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
+    expect(server.calls.find((c) => c.method === "POST")!.body).toMatchObject({ name: "My dive", spec: { v: 1, colorBy: "depth" } });
+    expect(await screen.findByText('Pinned "My dive"')).toBeInTheDocument();
+    expect(useCorners.getState().activeView).toBe("my-dive");
+    expect(await screen.findByRole("button", { name: /^My dive/ })).toBeInTheDocument();
+  });
+
+  it("with layers on the graph the pin keeps the whole stack", async () => {
+    const server = fakeServer();
+    useLayers.setState({ stack: { v: 2, layers: [makeLayer("show", "nodes", { nodes: [{ t: "degree", op: ">=", n: 8 }] }, "Hubs")] } });
+    try {
+      mount(server);
+      await nameIt("Stack");
+      await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
+      expect(server.calls.find((c) => c.method === "POST")!.body).toMatchObject({ name: "Stack", spec: { v: 2, text: "Hubs", layers: [{ kind: "show", text: "Hubs" }] } });
+    } finally {
+      act(() => useLayers.setState({ stack: EMPTY_STACK }));
+    }
+  });
+
+  it("'...' renames the opened view and unpins it (PATCH, DELETE)", async () => {
+    const server = fakeServer({ views: [{ id: "alpha", name: "Alpha view" }] });
+    mount(server);
+    await userEvent.click(pins());
+    act(() => useCorners.getState().setActive("alpha"));
+    await userEvent.click(screen.getByRole("button", { name: "Pinned view options" }));
+    const renameBtn = screen.getByRole("button", { name: "Rename" });
+    await waitFor(() => expect(renameBtn).toBeEnabled());
+    await userEvent.click(renameBtn);
+    const input = screen.getByRole("textbox", { name: "New name for the pinned view" });
+    expect(input).toHaveValue("Alpha view");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Renamed{Enter}");
+    await waitFor(() => expect(server.calls.find((c) => c.method === "PATCH")).toMatchObject({ url: "/api/views/alpha", body: { name: "Renamed" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Pinned view options" }));
+    await userEvent.click(screen.getByRole("button", { name: "Unpin" }));
+    await waitFor(() => expect(server.calls.some((c) => c.method === "DELETE" && c.url === "/api/views/alpha")).toBe(true));
+    expect(useCorners.getState().activeView).toBeNull();
+  });
+});
+
+describe("Think and Agent lists", () => {
+  const browserChat = () =>
+    sessionStorage.setItem("kbchat.chat", JSON.stringify({ id: "kb-chat:1", session: null, messages: [{ role: "user", content: "Is parity hard?", sources: [] }, { role: "assistant", content: "Yes." }] }));
+
   it("Think lists the notes newest first; a click opens the note like the Think screen", async () => {
     mount();
     await userEvent.click(think());
-    const group = screen.getByRole("group", { name: "Think notes", hidden: false });
-    const first = await within(group).findByRole("button", { name: /c-note/ });
-    expect(within(group).getAllByRole("button")[0]).toBe(first);
-    await userEvent.click(first);
+    await screen.findByRole("option", { name: /c-note/ });
+    expect(within(screen.getByRole("listbox", { name: "Think notes" })).getAllByRole("option").map((o) => o.textContent)).toEqual([expect.stringContaining("c-note"), expect.stringContaining("b-note"), expect.stringContaining("a-note")]);
+    await userEvent.click(screen.getByRole("option", { name: /c-note/ }));
     expect(host.go).toHaveBeenCalledWith("/think", { note: "c-note.md" });
     expect(expanded(think())).toBe(false);
   });
 
-  it("Agent falls back to the browser's chat when the server has no sessions (404), and resumes it in the dock (flag spark-chat off)", async () => {
-    await withFlag("spark-chat", false, async () => {
-    sessionStorage.setItem("kbchat.chat", JSON.stringify({ id: "kb-chat:1", session: null, messages: [{ role: "user", content: "Is parity hard?", sources: [] }, { role: "assistant", content: "Yes." }] }));
-    mount();
-    await userEvent.click(agent());
-    const card = await screen.findByRole("button", { name: /Is parity hard/ });
-    await userEvent.click(card);
-    expect(useChatDock.getState().open).toBe(true);
-    });
-  });
-
-  it("flag spark-chat on: a chat opens the left panel, not the right dock", async () => {
-    await withFlag("spark-chat", true, async () => {
-    sessionStorage.setItem("kbchat.chat", JSON.stringify({ id: "kb-chat:1", session: null, messages: [{ role: "user", content: "Is parity hard?", sources: [] }, { role: "assistant", content: "Yes." }] }));
-    mount();
-    await userEvent.click(agent());
-    await userEvent.click(await screen.findByRole("button", { name: /Is parity hard/ }));
-    expect(useSparkPanel.getState().open).toBe(true);
-    expect(useChatDock.getState().open).toBe(false);
-    });
-  });
-
-  it("Agent lists the server's sessions when /api/sessions exists, and resumes one by loading its document", async () => {
-    await withFlag("spark-chat", false, async () => {
-    const server = fakeServer({ sessions: [{ id: "s1", title: "Parity chat", updated: new Date().toISOString() }] });
-    const orig = server.f;
-    const f = vi.fn(async (u: RequestInfo | URL, i?: RequestInit) => (String(u) === "/api/sessions/s1" ? new Response(JSON.stringify({ id: "s1", messages: [{ role: "user", content: "hi", sources: [] }] })) : orig(u, i)));
-    mount({ ...server, f: f as unknown as typeof fetch });
-    await userEvent.click(agent());
-    await userEvent.click(await screen.findByRole("button", { name: /Parity chat/ }));
-    await waitFor(() => expect(useChatDock.getState().open).toBe(true));
-    expect(JSON.parse(sessionStorage.getItem("kbchat.chat")!)).toMatchObject({ id: "kb-chat:s1" });
-    });
-  });
-
-  it("with no notes or chats a quiet placeholder card says so (spark-chat off; on, the New chat card stands there)", () =>
+  it("a server without saved chats (404) falls back to the browser's chat, and a click resumes it in the dock", () =>
     withFlag("spark-chat", false, async () => {
-      mount(fakeServer(), {}, { listThink: async () => ({ capture_note: "x", notes: [] }) });
-      await userEvent.click(think());
-      expect(await screen.findByText("No think notes yet")).toBeInTheDocument();
+      browserChat();
+      mount();
       await userEvent.click(agent());
-      expect(await screen.findByText("No chats yet")).toBeInTheDocument();
+      await userEvent.click(await screen.findByRole("option", { name: /Is parity hard/ }));
+      expect(useChatDock.getState().open).toBe(true);
+    }));
+
+  it("flag spark-chat on: a chat opens the left panel, not the right dock", () =>
+    withFlag("spark-chat", true, async () => {
+      browserChat();
+      mount();
+      await userEvent.click(agent());
+      await userEvent.click(await screen.findByRole("option", { name: /Is parity hard/ }));
+      expect(useSparkPanel.getState().open).toBe(true);
+      expect(useChatDock.getState().open).toBe(false);
+    }));
+
+  it("lists the server's saved chats and resumes one by loading its document", () =>
+    withFlag("spark-chat", false, async () => {
+      const server = fakeServer({ sessions: [{ id: "s1", title: "Parity chat", updated: new Date().toISOString() }] });
+      const f = vi.fn(async (u: RequestInfo | URL, i?: RequestInit) =>
+        String(u) === "/api/sessions/s1" ? new Response(JSON.stringify({ id: "s1", messages: [{ role: "user", content: "hi", sources: [] }] })) : server.f(u, i),
+      );
+      mount({ ...server, f: f as unknown as typeof fetch });
+      await userEvent.click(agent());
+      await userEvent.click(await screen.findByRole("option", { name: /Parity chat/ }));
+      await waitFor(() => expect(useChatDock.getState().open).toBe(true));
+      expect(JSON.parse(sessionStorage.getItem("kbchat.chat")!)).toMatchObject({ id: "kb-chat:s1" });
     }));
 
   it("'...' beside each fan offers New and Open full screen", async () => {
@@ -431,19 +310,6 @@ describe("legends", () => {
     expect(useGraphUi.getState().shownTypes?.has("topic")).toBe(false);
   });
 
-  it("the types card has concepts on the left of the divider and sources on the right", () =>
-    withFlag("graph-intent", false, () => {
-    mount();
-    const card = screen.getByRole("group", { name: "Page types" });
-    const [left, right] = [...card.children].filter((e) => e.tagName === "DIV") as HTMLElement[];
-    expect(left!.querySelector("[data-type=topic]")).not.toBeNull();
-    expect(right!.querySelector("[data-type=paper]")).not.toBeNull();
-    expect(left!.querySelector("[data-type=paper]")).toBeNull();
-    // the divider sits between the two groups
-    expect(left!.nextElementSibling).toHaveAttribute("aria-hidden", "true");
-    expect(left!.nextElementSibling!.nextElementSibling).toBe(right);
-    }));
-
   // eight themes with 8, 7 ... 1 pages each, so the counts differ and the list is longer than five
   const themed = Array.from({ length: 8 }, (_, t) => Array.from({ length: 8 - t }, (_, i) => ({ ...sampleNodes[0]!, id: `t${t}-p${i}`, areas: [`theme-${t}`] }))).flat();
   const openLegend = async () => {
@@ -453,21 +319,13 @@ describe("legends", () => {
     return screen.getByRole("group", { name: /colour legend/i });
   };
 
-  it("legend-counts on: pressing the dots lists every theme with its count and there is no +N more row", () =>
-    withFlag("legend-counts", true, async () => {
-      const legend = await openLegend();
-      const listed = within(legend).getAllByRole("button", { pressed: true });
-      expect(listed).toHaveLength(8);
-      expect(listed[0]).toHaveTextContent(/8$/);
-      expect(within(legend).queryByRole("button", { name: /more|fewer/i })).toBeNull();
-    }));
-
-  it("legend-counts off: every theme is listed and there is no +N more row", () =>
-    withFlag("legend-counts", false, async () => {
-      const legend = await openLegend();
-      expect(within(legend).getAllByRole("button", { pressed: true })).toHaveLength(8);
-      expect(within(legend).queryByRole("button", { name: /more/ })).toBeNull();
-    }));
+  it("pressing the dots lists every theme with its count and there is no +N more row", async () => {
+    const legend = await openLegend();
+    const listed = within(legend).getAllByRole("button", { pressed: true });
+    expect(listed).toHaveLength(8);
+    expect(listed[0]).toHaveTextContent(/8$/);
+    expect(within(legend).queryByRole("button", { name: /more|fewer/i })).toBeNull();
+  });
 
   it("hovering a colour name lights that colour's pages and lets go on leaving", async () => {
     const legend = await openLegend();
@@ -549,73 +407,6 @@ describe("legends", () => {
     expect(shown?.has("company")).toBe(false);
     expect(shown?.has("role")).toBe(true);
   });
-
-  it("graph-intent on: a Concepts / Sources switch; Concepts lists no source type and offers the concept colourings", () =>
-    withFlag("knowledge-health", false, () => withFlag("graph-intent", true, async () => {
-      mount();
-      const sw = screen.getByRole("radiogroup", { name: /what the graph shows/i });
-      expect(within(sw).getByRole("radio", { name: "Concepts" })).toHaveAttribute("aria-checked", "true");
-      const card = screen.getByRole("group", { name: "Page types" });
-      expect(card.querySelector("[data-type=topic]")).not.toBeNull();
-      expect(card.querySelector("[data-type=paper]")).toBeNull();
-      // one group alone is centred: no divider, no empty half beside it
-      expect(card).toHaveAttribute("data-groups", "1");
-      expect(card.querySelector("span[aria-hidden].w-px")).toBeNull();
-      const pick = within(screen.getByRole("group", { name: /colour legend/i })).getByRole("combobox", { name: "Color by" });
-      expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["theme", "type", "maturity", "recency", "source count"]);
-      await userEvent.click(within(sw).getByRole("radio", { name: "Sources" }));
-      const shown = useGraphUi.getState().shownTypes!;
-      expect(shown.has("paper")).toBe(true);
-      expect(shown.has("topic")).toBe(true);
-      expect(useGraphUi.getState().colorBy).toBe("format");
-    })));
-
-  it("graph-intent on, Sources view: the source types are listed and the colourings are the source ones", () =>
-    withFlag("knowledge-health", false, () => withFlag("graph-intent", true, () => {
-      useGraphUi.setState({ colorBy: "format" });
-      mount(fakeServer(), { visible: new Set(sampleNodes.map((n) => n.id)), shownTypes: new Set([...schema.defaultVisible, "paper"]) });
-      expect(within(screen.getByRole("radiogroup", { name: /what the graph shows/i })).getByRole("radio", { name: "Sources" })).toHaveAttribute("aria-checked", "true");
-      expect(screen.getByRole("group", { name: "Page types" }).querySelector("[data-type=paper]")).not.toBeNull();
-      const pick = within(screen.getByRole("group", { name: /colour legend/i })).getByRole("combobox", { name: "Color by" });
-      expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["format", "digest status", "date added"]);
-      // the colour key lists the sources' values only: the concepts beside them are neutral
-      const rows = [...screen.getByRole("group", { name: /colour legend/i }).querySelectorAll("button[data-row]")].map((b) => b.getAttribute("data-row"));
-      expect(rows).toEqual(["paper"]);
-    })));
-
-  it("knowledge-health on: the switch stays Concepts / Sources; Health (typed) colours the concepts by source support", () =>
-    withFlag("graph-intent", true, () =>
-      withFlag("knowledge-health", true, async () => {
-        mount();
-        const sw = screen.getByRole("radiogroup", { name: /what the graph shows/i });
-        expect(within(sw).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Concepts", "Sources"]);
-        // Health is a lens on concepts, reached from the line ("health"), so the switch keeps Concepts checked
-        act(() => void applySubject("health", schema, new Set(schema.defaultVisible)));
-        expect(useGraphUi.getState().colorBy).toBe("support");
-        expect(within(sw).getByRole("radio", { name: "Concepts" })).toHaveAttribute("aria-checked", "true");
-        const pick = within(screen.getByRole("group", { name: /colour legend/i })).getByRole("combobox", { name: "Color by" });
-        expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["source support"]);
-        // pressing the already-checked Concepts keeps Health instead of leaving it silently
-        await userEvent.click(within(sw).getByRole("radio", { name: "Concepts" }));
-        expect(useGraphUi.getState().colorBy).toBe("support");
-        await userEvent.click(within(sw).getByRole("radio", { name: "Sources" }));
-        expect(useGraphUi.getState().shownTypes?.has("paper")).toBe(true);
-      })));
-
-  it("knowledge-health off: the switch stays Concepts / Sources", () =>
-    withFlag("graph-intent", true, () =>
-      withFlag("knowledge-health", false, () => {
-        mount();
-        const sw = screen.getByRole("radiogroup", { name: /what the graph shows/i });
-        expect(within(sw).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Concepts", "Sources"]);
-      })));
-
-  it("graph-intent off: no switch, and the types card keeps its source side", () =>
-    withFlag("graph-intent", false, () => {
-      mount();
-      expect(screen.queryByRole("radiogroup", { name: /what the graph shows/i })).toBeNull();
-      expect(screen.getByRole("group", { name: "Page types" }).querySelector("[data-type=paper]")).not.toBeNull();
-    }));
 
   it("two clicks on the same spot open and close the colour legend, and never hide the name under the pointer", async () => {
     mount();
@@ -705,15 +496,6 @@ describe("legends", () => {
     expect(useGraphUi.getState().colorBy).toBe("status");
   });
 
-  it("with a source on screen the dropdown also offers digest status and date added", () =>
-    withFlag("graph-intent", false, () => {
-    const paper = sampleNodes.find((n) => n.layer === "source")!;
-    mount(fakeServer(), { visible: new Set(sampleNodes.map((n) => n.id)) });
-    expect(paper).toBeDefined();
-    const pick = within(screen.getByRole("group", { name: /colour legend/i })).getByRole("combobox", { name: "Color by" });
-    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["theme", "type", "maturity", "recency", "source count", "digest status", "date added"]);
-    }));
-
   it("a continuous colouring shows one gradient bar with its two ends, not swatches", async () => {
     useGraphUi.setState({ colorBy: "recency" });
     mount();
@@ -724,27 +506,6 @@ describe("legends", () => {
     expect(legend).toHaveTextContent("this week");
   });
 
-  it("the legend slides down out of the Think fan's arc, and back when Think closes", async () => {
-    window.innerHeight = 900;
-    const many = Array.from({ length: 9 }, (_, i) => ({ name: `n${i}.md`, mtime: 1_700_000_000 + i, size: 1 }));
-    mount(fakeServer(), {}, { listThink: async () => ({ capture_note: "x", notes: many }) });
-    const legend = screen.getByRole("group", { name: /colour legend/i });
-    const top = () => parseFloat(legend.style.top);
-    const rest = top();
-    await userEvent.click(think());
-    const group = screen.getByRole("group", { name: "Think notes" });
-    await within(group).findByRole("button", { name: /All think notes/ });
-    const cards = within(group).getAllByRole("button").length;
-    expect(legend).toHaveAttribute("data-shifted", "true");
-    expect(top()).toBeGreaterThanOrEqual(rest);
-    // the legend starts below the last card of the fan
-    expect(top()).toBeGreaterThanOrEqual(fanReach(cards) + 11);
-    await userEvent.click(think());
-    expect(legend).toHaveAttribute("data-shifted", "false");
-    expect(top()).toBeCloseTo(rest, 3);
-    window.innerHeight = 768;
-  });
-
   it("opening Think folds a spread legend back so it never sits under the fan", async () => {
     mount();
     await userEvent.click(screen.getByRole("button", { name: /show colour names/i }));
@@ -753,136 +514,43 @@ describe("legends", () => {
     expect(useCorners.getState().order).not.toContain("legend");
   });
 
+  it("the colour dots make room while Think is open and go back when it closes", async () => {
+    mount();
+    const legend = screen.getByRole("group", { name: /colour legend/i });
+    expect(legend).toHaveAttribute("data-shifted", "false");
+    await userEvent.click(think());
+    expect(legend).toHaveAttribute("data-shifted", "true");
+    await userEvent.click(think());
+    expect(legend).toHaveAttribute("data-shifted", "false");
+  });
+
+  it("beside a long colour key, the more notes Think lists the lower the dots sit", async () => {
+    // thirty themes: centred, a key this long would start above the end of the notes
+    const long = Array.from({ length: 30 }, (_, i) => ({ ...sampleNodes[0]!, id: `long-${i}`, areas: [`long-theme-${i}`] }));
+    assignAreaColors(long);
+    const topWith = async (n: number) => {
+      const many = Array.from({ length: n }, (_, i) => ({ name: `n${i}.md`, mtime: 1_700_000_000 + i, size: 10 }));
+      const view = mount(fakeServer(), { nodes: long, visible: new Set(long.map((x) => x.id)) }, { listThink: async () => ({ capture_note: "inbox.md", notes: many }) });
+      await userEvent.click(think());
+      await screen.findByRole("option", { name: /^n0/ });
+      const top = parseFloat(screen.getByRole("group", { name: /colour legend/i }).style.top);
+      view.unmount();
+      resetCorners();
+      return top;
+    };
+    expect(await topWith(4)).toBeGreaterThan(await topWith(1));
+  });
+
   it("keeps the old stats line for assistive tech", () => {
     mount();
     expect(screen.getByTestId("graph-stats")).toHaveTextContent("3 of 7 pages");
   });
 });
 
-
-describe("flag spark-chat on the agent fan", () => {
-  const day = (d: number) => new Date(Date.now() - d * 86400000).toISOString();
-  const rows = [
-    { id: "s1", title: "Parity chat", updated: day(0), status: "running" },
-    { id: "s2", title: "Spectral bias", updated: day(1), status: "idle" },
-    { id: "s3", title: "Tensor rank", updated: day(9), status: "idle" },
-  ];
-
-  it("on: New chat comes first, each chat says its status or day, and New chat opens an empty chat in the left panel", () =>
-    withFlag("spark-chat", true, async () => {
-      mount(fakeServer({ sessions: rows }));
-      await userEvent.click(agent());
-      const group = screen.getByRole("group", { name: "Agent chats" });
-      await waitFor(() => expect(within(group).getAllByRole("button")).toHaveLength(4));
-      expect(within(group).getAllByRole("button")[0]).toHaveAccessibleName("New chat");
-      expect(within(group).getByRole("button", { name: "Parity chat, running" })).toBeInTheDocument();
-      expect(within(group).getByRole("button", { name: "Spectral bias, yesterday" })).toBeInTheDocument();
-      // the running chat carries the green dot
-      expect(group.querySelectorAll(".bg-ok")).toHaveLength(1);
-      await userEvent.click(within(group).getByRole("button", { name: "New chat" }));
-      // flag spark-chat sends it to the left panel (SparkPanel.test.tsx), never the right dock
-      expect(useSparkPanel.getState().open).toBe(true);
-      expect(useChatDock.getState().open).toBe(false);
-    }));
-
-  it("off: no New chat card, the pills keep the relative age", () =>
-    withFlag("spark-chat", false, async () => {
-      mount(fakeServer({ sessions: rows }));
-      await userEvent.click(agent());
-      const group = screen.getByRole("group", { name: "Agent chats" });
-      await within(group).findByRole("button", { name: /Parity chat/ });
-      expect(within(group).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument();
-      expect(within(group).getByRole("button", { name: "Spectral bias, yesterday" })).toBeInTheDocument();
-      expect(within(group).queryByRole("button", { name: /running/ })).not.toBeInTheDocument();
-      expect(group.querySelectorAll(".bg-ok")).toHaveLength(0);
-    }));
-});
-
-describe("flag pin-fan: the pinned corner is a fan", () => {
-  const card = (name: RegExp | string) => within(document.querySelector('[data-fan="pins"]') as HTMLElement).getByRole("button", { name });
-
-  it("opens a fan from the top-left: Pin this view first, then the pinned views newest first; a view applies and folds the fan", () =>
-    withFlag("pin-fan", true, async () => {
-      mount(fakeServer({ views: [{ id: "alpha", name: "Alpha view" }, { id: "beta", name: "Beta view" }] }));
-      await userEvent.click(pins());
-      await screen.findByRole("button", { name: /^Beta view/ });
-      const fan = document.querySelector('[data-fan="pins"]') as HTMLElement;
-      expect(fan).toHaveAttribute("data-open", "true");
-      expect(screen.queryByRole("group", { name: "Views panel" })).toBeNull();
-      const names = within(fan).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? "");
-      expect(names[0]).toBe("Pin this view");
-      expect(names[1]).toMatch(/^Beta view/);
-      expect(names[2]).toMatch(/^Alpha view/);
-      await userEvent.click(card(/^Alpha view/));
-      expect(useCorners.getState().activeView).toBe("alpha");
-      expect(useGraphUi.getState().shownTypes).toBeNull(); // the spec said "all types"
-      expect(fan).toHaveAttribute("data-open", "false");
-    }));
-
-  it("Pin this view asks for a name inline and posts it; the new view joins the fan", () =>
-    withFlag("pin-fan", true, async () => {
-      const server = fakeServer();
-      mount(server);
-      await userEvent.click(pins());
-      await userEvent.click(card("Pin this view"));
-      const input = screen.getByRole("textbox", { name: /name for the pinned view/i });
-      await userEvent.clear(input);
-      await userEvent.type(input, "My dive{Enter}");
-      await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
-      expect(server.calls.find((c) => c.method === "POST")!.body).toMatchObject({ name: "My dive" });
-      expect(await screen.findByRole("button", { name: /^My dive/ })).toBeInTheDocument();
-    }));
-
-  it("'...' renames the open view inline (PATCH)", () =>
-    withFlag("pin-fan", true, async () => {
-      const server = fakeServer({ views: [{ id: "alpha", name: "Alpha view" }] });
-      mount(server);
-      await userEvent.click(pins());
-      await userEvent.click(await screen.findByRole("button", { name: /^Alpha view/ }));
-      await userEvent.click(pins());
-      await userEvent.click(screen.getByRole("button", { name: "Pinned view options" }));
-      await userEvent.click(screen.getByRole("button", { name: /^Rename/ }));
-      const input = screen.getByRole("textbox", { name: /new name for the pinned view/i });
-      expect(input).toHaveValue("Alpha view");
-      await userEvent.clear(input);
-      await userEvent.type(input, "Renamed{Enter}");
-      await waitFor(() => expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Renamed" }));
-    }));
-
-  it("more pins than fit: the last card is All views and opens the gallery (graph-intent on)", () =>
-    withFlag("pin-fan", true, () =>
-      withFlag("graph-intent", true, async () => {
-        resetGallery();
-        const many = Array.from({ length: 30 }, (_, i) => ({ id: `v${i}`, name: `View ${i}` }));
-        mount(fakeServer({ views: many }));
-        await userEvent.click(pins());
-        const all = await screen.findByRole("button", { name: /^All views, 30/ });
-        expect(within(document.querySelector('[data-fan="pins"]') as HTMLElement).getAllByRole("button").length).toBeLessThan(30);
-        await userEvent.click(all);
-        expect(useGallery.getState().open).toBe(true);
-      }),
-    ));
-});
-
-describe("flag pin-fan without the gallery", () => {
-  it("graph-intent off and more pins than the fan holds: the corner keeps the scrolling list, so every view stays reachable", () =>
-    withFlag("pin-fan", true, () =>
-      withFlag("graph-intent", false, async () => {
-        const many = Array.from({ length: 30 }, (_, i) => ({ id: `v${i}`, name: `View ${i}` }));
-        mount(fakeServer({ views: many }));
-        await userEvent.click(pins());
-        expect(await screen.findByRole("button", { name: /^View 0/ })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /^View 29/ })).toBeInTheDocument();
-        expect(document.querySelector('[data-fan="pins"]')).toBeNull();
-      }),
-    ));
-});
-
 describe("graph-corners: one raised disc per corner, and the theme switch in the fourth", () => {
   const themeBtn = () => screen.queryByRole("button", { name: /switch to (dark|light) theme/i });
 
-  it("flag on: the pin, brain and spark are raised discs that look the same open and closed", () =>
-    withFlag("graph-corners", true, async () => {
+  it("flag on: the pin, brain and spark are raised discs that look the same open and closed", async () => {
       mount(fakeServer(), {}, { kind: "http" });
       for (const b of [pins(), think(), agent()]) expect(b).toHaveAttribute("data-disc");
       expect(screen.getByTestId("graph-corners")).toHaveClass("kb-corners");
@@ -891,22 +559,12 @@ describe("graph-corners: one raised disc per corner, and the theme switch in the
       expect(think()).toHaveAttribute("aria-expanded", "true");
       expect(think().className).toBe(before); // no "on" look: what it opened shows the state
       expect(think().querySelector("[data-icon=think]")?.tagName.toLowerCase()).toBe("svg");
-    }));
+    });
 
-  it("flag on: no theme corner (the switch is the app bar's own) and the bar is never told to leave its switch out", () =>
-    withFlag("graph-corners", true, () => {
+  it("no theme corner: the switch is the app bar's own", () => {
       mount(fakeServer(), {}, { kind: "http" });
       expect(themeBtn()).toBeNull();
-      expect(useTheme.getState().elsewhere).toBe(false);
-    }));
-
-  it("flag off: the corners keep their bare icons and there is no theme corner", () =>
-    withFlag("graph-corners", false, () => {
-      mount(fakeServer(), {}, { kind: "http" });
-      expect(pins()).not.toHaveAttribute("data-disc");
-      expect(themeBtn()).toBeNull();
-      expect(screen.getByTestId("graph-corners")).not.toHaveClass("kb-corners");
-    }));
+    });
 });
 
 /** The loop's cards on screen (solid, fading or tilted), front first. */
@@ -916,9 +574,6 @@ const onScreen = () =>
     .map((li) => li.querySelector<HTMLButtonElement>("[data-view]")!);
 
 describe("graph-corners: the pinned views hang from the pin in a loop", () => {
-  const many = Array.from({ length: 16 }, (_, i) => ({ id: `v${i}`, name: `View ${i}` }));
-  // the pinned cards on screen, front first (the graph's own views open the loop as `view:…` cards)
-  const cards = () => onScreen().filter((b) => !b.dataset.view!.startsWith("view:"));
 
   it("as many cards as fit between the pin and the spark; a short window shows fewer", () => {
     expect([loopSolid(852), loopSolid(700), loopSolid(560)]).toEqual([5, 4, 3]);
@@ -950,62 +605,13 @@ describe("graph-corners: the pinned views hang from the pin in a loop", () => {
     }
   });
 
-  it("pressing a card applies its view, and the view on screen has a blue dot and name", () =>
-    withFlag("graph-intent", false, () => withFlag("graph-corners", true, async () => {
-      const server = fakeServer({ views: [{ id: "a", name: "Alpha" }, { id: "b", name: "Beta" }] });
-      mount(server, {}, { kind: "http" });
-      await userEvent.click(pins());
-      await waitFor(() => expect(cards()).toHaveLength(2));
-      expect(cards()[0]).toHaveAccessibleName("Beta"); // newest first
-      await userEvent.click(cards()[1]!);
-      expect(useCorners.getState().activeView).toBe("a");
-      await waitFor(() => expect(document.querySelector("[data-view=a]")).toHaveAttribute("aria-current", "true"));
-    })));
-
-  it("with more views than fit, the faded ends turn the loop and the pin never moves", () =>
-    withFlag("graph-intent", false, () => withFlag("graph-corners", true, async () => {
-      mount(fakeServer({ views: many }), {}, { kind: "http" });
-      await userEvent.click(pins());
-      await waitFor(() => expect(cards().length).toBeGreaterThan(1));
-      const pinAt = pins().getBoundingClientRect().top;
-      expect(cards().length).toBeLessThan(many.length);
-      // after the solid cards, the next is half there and the one after almost gone; three turned past fade above the pin
-      expect(cards().map((c) => c.dataset.end ?? "solid").filter((e) => e !== "solid").sort()).toEqual(["b1", "b2", "t1", "t2", "t3"]);
-      const secondBefore = cards()[1]!.dataset.view;
-      const frontBefore = cards()[0]!.dataset.view;
-      await userEvent.click(cards().find((c) => c.dataset.end === "b1")!);
-      expect(cards()[0]!.dataset.view).toBe(secondBefore); // turned forward by one
-      await userEvent.click(cards().find((c) => c.dataset.end === "t1")!);
-      expect(cards()[0]!.dataset.view).toBe(frontBefore); // and back again
-      expect(useCorners.getState().activeView).toBeNull(); // a faded end turns, it does not apply
-      expect(pins().getBoundingClientRect().top).toBe(pinAt);
-    })));
-
-  it("nothing pinned and no views to list (graph-intent off): the corner says how to pin", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", false, async () => {
-        mount(fakeServer(), {}, { kind: "http" });
-        await userEvent.click(pins());
-        expect(await screen.findByText(/Type \/pin in the search line/)).toBeInTheDocument();
-      }),
-    ));
-
-  it("flag off: the pinned corner keeps its list", () =>
-    withFlag("graph-corners", false, async () => {
-      mount(fakeServer({ views: [{ id: "a", name: "Alpha" }] }), {}, { kind: "http" });
-      await userEvent.click(pins());
-      await screen.findByText("Alpha");
-      expect(document.querySelector("[data-corners=pin-loop]")).toBeNull();
-    }));
 });
 
 describe("graph-corners: the graph's views open the pin's loop", () => {
   const options = () => [...document.querySelectorAll<HTMLButtonElement>("[data-corners=pin-loop] [data-view^='view:']")];
 
   it("on: the loop starts with the views, then the pinned ones, Concepts on; picking Sources (no Health) draws the sources alone", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("knowledge-health", false, () =>
-      withFlag("graph-intent", true, async () => {
+      withFlag("knowledge-health", false, async () => {
         mount(fakeServer({ views: [{ id: "a", name: "Alpha" }] }), {}, { kind: "http" });
         expect(document.querySelector("[data-corners=subject]")).toBeNull(); // no switch beside the line
         await userEvent.click(pins());
@@ -1022,13 +628,10 @@ describe("graph-corners: the graph's views open the pin's loop", () => {
         const layerOf = new Map(schema.types.map((t) => [t.id, t.layer] as const));
         expect(drawn.length).toBeGreaterThan(0);
         expect(drawn.every((t) => layerOf.get(t) === "source")).toBe(true);
-      })),
-    ));
+      }));
 
   it("on, with Health: the Sources card is the way into Health (the concepts by source support)", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("knowledge-health", true, () =>
-        withFlag("graph-intent", true, async () => {
+      withFlag("knowledge-health", true, async () => {
           mount(fakeServer(), {}, { kind: "http" });
           await userEvent.click(pins());
           await waitFor(() => expect(document.querySelector("[data-view='view:sources']")).not.toBeNull());
@@ -1037,24 +640,18 @@ describe("graph-corners: the graph's views open the pin's loop", () => {
           const layerOf = new Map(schema.types.map((t) => [t.id, t.layer] as const));
           expect([...s.shownTypes!].every((t) => layerOf.get(t) === "concept")).toBe(true);
           expect(s.colorBy).toBe("support");
-        }),
-      ),
-    ));
+        },
+      ));
 
-  it("on: with the sources drawn, Sources is the view marked in the pin", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, async () => {
+  it("on: with the sources drawn, Sources is the view marked in the pin", async () => {
         const sourceTypes = schema.types.filter((t) => t.layer === "source").map((t) => t.id);
         mount(fakeServer(), { shownTypes: new Set(sourceTypes) }, { kind: "http" });
         await userEvent.click(pins());
         await waitFor(() => expect(document.querySelector("[data-view='view:sources']")).toHaveAttribute("aria-current", "true"));
         expect(document.querySelector("[data-view='view:concepts']")).not.toHaveAttribute("aria-current");
-      }),
-    ));
+      });
 
-  it("on: a few cards past the window's count keep both ends: two fading below and one turned past above the pin", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, async () => {
+  it("on: a few cards past the window's count keep both ends: two fading below and one turned past above the pin", async () => {
         mount(fakeServer({ views: ["a", "b", "c", "d"].map((id) => ({ id, name: id })) }), {}, { kind: "http" });
         await userEvent.click(pins());
         await waitFor(() => expect(onScreen().length).toBeGreaterThan(3));
@@ -1064,12 +661,9 @@ describe("graph-corners: the graph's views open the pin's loop", () => {
         const top = document.querySelector<HTMLElement>("[data-corners=pin-loop]")!;
         expect(top.style.left).toBe("36px");
         expect(top.style.top).toBe("36px");
-      }),
-    ));
+      });
 
-  it("on: with more cards than fit, a faded end turns the loop of views and pinned ones without picking", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, async () => {
+  it("on: with more cards than fit, a faded end turns the loop of views and pinned ones without picking", async () => {
         const many = Array.from({ length: 12 }, (_, i) => ({ id: `v${i}`, name: `View ${i}` }));
         mount(fakeServer({ views: many }), {}, { kind: "http" });
         await userEvent.click(pins());
@@ -1081,12 +675,9 @@ describe("graph-corners: the graph's views open the pin's loop", () => {
         expect(onScreen()[0]!.dataset.view).toBe(second);
         expect(useGraphUi.getState().shownTypes).toBe(typesBefore); // turning picks nothing
         expect(useCorners.getState().activeView).toBeNull();
-      }),
-    ));
+      });
 
-  it("on: the loop reads the graph's views, the pinned ones, then the placeholders V1 to V3, which pick nothing", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, () => withFlag("graph.artifacts", false, async () => {
+  it("on: the loop reads the graph's views, the pinned ones, then the placeholders V1 to V3, which pick nothing", () => withFlag("graph.artifacts", false, async () => {
         mount(fakeServer({ views: [{ id: "a", name: "Alpha" }] }), {}, { kind: "http" });
         await userEvent.click(pins());
         const order = () =>
@@ -1108,12 +699,9 @@ describe("graph-corners: the graph's views open the pin's loop", () => {
         expect(await screen.findByText(/V1 is a placeholder/)).toBeInTheDocument();
         // no embedding in this kb: no Semantics card
         expect(document.querySelector("[data-view='view:map']")).toBeNull();
-      })),
-    ));
+      }));
 
   it("on: the Citations card is in the loop only when the graph has cites relations", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, () =>
         withFlag("graph-relations", true, () => withFlag("graph.artifacts", true, async () => {
           const citations = () => document.querySelector("[data-view='view:citations']");
           const { unmount } = mount(fakeServer(), { relationKinds: new Set(["mentions"]) }, { kind: "http" });
@@ -1124,60 +712,34 @@ describe("graph-corners: the graph's views open the pin's loop", () => {
           mount(fakeServer(), { relationKinds: new Set(["mentions", "cites"]) }, { kind: "http" });
           await userEvent.click(pins());
           await waitFor(() => expect(citations()).not.toBeNull());
-        })),
-      ),
-    ));
+        })));
 
   it("graph.artifacts off: the Citations card is offered as before, cites relations or not", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, () =>
         withFlag("graph-relations", true, () => withFlag("graph.artifacts", false, async () => {
           mount(fakeServer(), { relationKinds: new Set(["mentions"]) }, { kind: "http" });
           await userEvent.click(pins());
           await waitFor(() => expect(document.querySelector("[data-view='view:citations']")).not.toBeNull());
           expect(document.querySelector("[data-view='view:intermediate']")).toBeNull();
           expect(document.querySelectorAll("[data-unfold]")).toHaveLength(0);
-        })),
-      ),
-    ));
+        })));
 
-  it("on: a pinned view on screen is the only one marked, not the built-in view it looks like", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, async () => {
+  it("on: a pinned view on screen is the only one marked, not the built-in view it looks like", async () => {
         mount(fakeServer({ views: [{ id: "a", name: "Alpha" }] }), {}, { kind: "http" });
         await userEvent.click(pins());
         await waitFor(() => expect(document.querySelector("[data-view=a]")).not.toBeNull());
         act(() => useCorners.getState().setActive("a"));
         await waitFor(() => expect(document.querySelector("[data-view=a]")).toHaveAttribute("aria-current", "true"));
         expect(document.querySelectorAll("[data-corners=pin-loop] [aria-current=true]")).toHaveLength(1);
-      }),
-    ));
-
-  it("page types: on, a small dark dot inside the card folds it; off, the round minus beside it", async () => {
-    for (const on of [true, false]) {
-      await withFlag("graph-corners", on, async () => {
-        useCorners.setState({ order: ["types"] });
-        const { unmount } = mount(fakeServer(), {}, { kind: "http" });
-        const fold = await screen.findByRole("button", { name: "Hide the page types" });
-        if (on) expect(fold).toHaveAttribute("data-fold", "dot");
-        else expect(fold).not.toHaveAttribute("data-fold");
-        await userEvent.click(fold);
-        expect(useCorners.getState().order).not.toContain("types");
-        unmount();
       });
-    }
-  });
 
-  it("graph-corners off: no views in the pin, and the Concepts / Sources switch stays beside the line", () =>
-    withFlag("graph-corners", false, () =>
-      withFlag("graph-intent", true, async () => {
-        mount(fakeServer({ views: [{ id: "a", name: "Alpha" }] }), {}, { kind: "http" });
-        expect(document.querySelector("[data-corners=subject]")).not.toBeNull();
-        await userEvent.click(pins());
-        await screen.findByText("Alpha");
-        expect(document.querySelector("[data-view^='view:']")).toBeNull();
-      }),
-    ));
+  it("page types: a small dark dot inside the card folds it", async () => {
+    useCorners.setState({ order: ["types"] });
+    mount(fakeServer(), {}, { kind: "http" });
+    const fold = await screen.findByRole("button", { name: "Hide the page types" });
+    expect(fold).toHaveAttribute("data-fold", "dot");
+    await userEvent.click(fold);
+    expect(useCorners.getState().order).not.toContain("types");
+  });
 });
 
 describe("graph.artifacts: one card per layer, the layer's other views tucked under it", () => {
@@ -1193,7 +755,7 @@ describe("graph.artifacts: one card per layer, the layer's other views tucked un
   const names = () => onScreen().map((b) => b.getAttribute("aria-label"));
   const piled = (key: string) => [...document.querySelectorAll<HTMLButtonElement>(`[data-pile='${key}'] [data-view]`)].map((b) => b.dataset.view);
   const unfold = () => document.querySelector<HTMLButtonElement>(`[data-unfold='${CODE}']`)!;
-  const on = (fn: () => Promise<void>) => withFlag("graph-corners", true, () => withFlag("graph-intent", true, () => withFlag("graph.artifacts", true, fn)));
+  const on = (fn: () => Promise<void>) => ((withFlag("graph.artifacts", true, fn)));
 
   const rad = (d: number) => (d * Math.PI) / 180;
   const W = SUB_W;
@@ -1446,8 +1008,7 @@ describe("graph-corners: the spark and the brain open quick lists", () => {
   // the server lists them newest first
   const withChats = () => fakeServer({ sessions: [...chats].reverse() });
 
-  it("the spark: the line takes the cursor, the four newest chats sit above it, the running one has a green spark", () =>
-    withFlag("graph-corners", true, async () => {
+  it("the spark: the line takes the cursor, the four newest chats sit above it, the running one has a green spark", async () => {
       mount(withChats(), {}, { kind: "http" });
       await userEvent.click(agent());
       const line = await screen.findByRole("combobox", { name: "Ask something new, or find a chat" });
@@ -1457,10 +1018,9 @@ describe("graph-corners: the spark and the brain open quick lists", () => {
       expect(within(list).queryByText("Oldest chat")).toBeNull(); // only the four newest
       const running = list.querySelector("[data-quick-row=c3] span")!;
       expect(running).toHaveClass("text-ok");
-    }));
+    });
 
-  it("the spark: typing filters every chat, and Enter starts a new chat with the line", () =>
-    withFlag("graph-corners", true, async () => {
+  it("the spark: typing filters every chat, and Enter starts a new chat with the line", async () => {
       const ask = vi.spyOn(useChatDock.getState(), "ask");
       mount(withChats(), {}, { kind: "http" });
       await userEvent.click(agent());
@@ -1472,10 +1032,9 @@ describe("graph-corners: the spark and the brain open quick lists", () => {
       await userEvent.type(line, "what is a junta?{Enter}");
       expect(ask).toHaveBeenCalledWith("what is a junta?");
       ask.mockRestore();
-    }));
+    });
 
-  it("the brain: the line writes a thought, the newest notes sit under it, a pick opens the note", () =>
-    withFlag("graph-corners", true, async () => {
+  it("the brain: the line writes a thought, the newest notes sit under it, a pick opens the note", async () => {
       const captureThink = vi.fn(async () => ({ name: "inbox.md", mtime: 1 }));
       mount(fakeServer(), {}, { kind: "http", captureThink } as never);
       await userEvent.click(think());
@@ -1488,10 +1047,9 @@ describe("graph-corners: the spark and the brain open quick lists", () => {
       await userEvent.click(think());
       await userEvent.type(await screen.findByRole("combobox", { name: "Write a thought, or find a note" }), "rank is not additive{Enter}");
       await waitFor(() => expect(captureThink).toHaveBeenCalledWith("rank is not additive"));
-    }));
+    });
 
-  it("the spark: the up arrow picks an older chat and Enter opens it; Enter on an empty line does nothing", () =>
-    withFlag("graph-corners", true, async () => {
+  it("the spark: the up arrow picks an older chat and Enter opens it; Enter on an empty line does nothing", async () => {
       const ask = vi.spyOn(useChatDock.getState(), "ask");
       mount(withChats(), {}, { kind: "http" });
       await userEvent.click(agent());
@@ -1508,23 +1066,14 @@ describe("graph-corners: the spark and the brain open quick lists", () => {
       expect(screen.queryByRole("combobox", { name: "Ask something new, or find a chat" })).toBeNull();
       expect(ask).not.toHaveBeenCalled();
       ask.mockRestore();
-    }));
+    });
 
-  it("Esc closes the list once and gives the focus back to its button", () =>
-    withFlag("graph-corners", true, async () => {
+  it("Esc closes the list once and gives the focus back to its button", async () => {
       mount(fakeServer(), {}, { kind: "http" });
       await userEvent.click(think());
       await screen.findByRole("combobox", { name: "Write a thought, or find a note" });
       await userEvent.keyboard("{Escape}");
       expect(screen.queryByRole("combobox", { name: "Write a thought, or find a note" })).toBeNull();
       expect(think()).toHaveFocus();
-    }));
-
-  it("flag off: the spark and the brain still open their fans", () =>
-    withFlag("graph-corners", false, async () => {
-      mount(fakeServer(), {}, { kind: "http" });
-      await userEvent.click(think());
-      expect(screen.queryByRole("combobox", { name: "Write a thought, or find a note" })).toBeNull();
-      expect(await screen.findByText("b-note")).toBeInTheDocument(); // a fan card
-    }));
+    });
 });

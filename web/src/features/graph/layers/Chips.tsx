@@ -68,7 +68,7 @@ function Editor({ layer, param, onDone }: { layer: Layer; param: MainParam; onDo
 }
 
 /**
- * The two chip rows under the search line (flag graph-intent). Focus: one light chip per focused page, remove =
+ * The two chip rows under the search line. Focus: one light chip per focused page, remove =
  * deselect. View: one solid chip per layer in plain words, remove = drop the layer, click = edit its main parameter.
  * An empty row renders nothing.
  */

@@ -258,7 +258,7 @@ function CardFace({ v, live, end, label, title, onClick, className, small, clear
 type Slot = { solid: boolean; end?: "b1" | "b2" | "t1" | "t2" | "t3"; x: number; y: number; deg: number; opacity: number; z: number };
 
 /**
- * Flag graph-corners: the views hang from the pin in a loop, as in the Fan Design mockup (loop, curved, fading ends).
+ * the views hang from the pin in a loop, as in the Fan Design mockup (loop, curved, fading ends).
  * A few solid cards lie on one arc bending left, each partly over the one below; after them the next card is half
  * there and the one after almost gone; the cards you turned past stay tilted above the pin and fade toward the top
  * border. The pin never moves; the cards are what moves. A faded card or the wheel turns the loop. Closed, the cards

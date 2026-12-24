@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider, type ShapeResult } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { mockDataSource } from "@/test/datasource";
 import { sampleLinks, sampleNodes } from "../fixtures";
@@ -38,7 +37,7 @@ function setup() {
   return render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -56,7 +55,7 @@ beforeEach(() => {
 
 describe("the > route records a layer (graph-intent)", () => {
   it("on: the sentence becomes a chip, Cmd-Z undoes it, >- removes it by its text", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       expect(screen.queryByTestId("chip-rows")).not.toBeInTheDocument();
       await userEvent.type(box(), "> colour by depth{Enter}{Enter}");
@@ -71,25 +70,25 @@ describe("the > route records a layer (graph-intent)", () => {
       await waitFor(() => expect(useLayers.getState().stack.layers).toHaveLength(0));
       expect(useGraphUi.getState().colorBy).toBe(DEFAULT_PREFS.colorBy);
       expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument();
-    });
+    })();
   });
 
   it("on: >+ stacks and >- removes", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), ">+ colour by depth{Enter}{Enter}");
       await waitFor(() => expect(useLayers.getState().stack.layers).toHaveLength(1));
       await userEvent.type(box(), ">- colour by depth{Enter}");
       await waitFor(() => expect(useLayers.getState().stack.layers).toHaveLength(0));
-    });
+    })();
   });
 
   it("off: no chip rows and no layers recorded", async () => {
-    await withFlag("graph-intent", false, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "colour by depth");
       expect(screen.queryByTestId("chip-rows")).not.toBeInTheDocument();
       expect(useLayers.getState().stack.layers).toHaveLength(0);
-    });
+    })();
   });
 });

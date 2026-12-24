@@ -21,10 +21,10 @@ interface UiState {
   /** Quick-capture dialog (think inbox), reachable from any screen via ⌘K or ⌘⇧Space. */
   captureOpen: boolean;
   setCaptureOpen: (open: boolean) => void;
-  /** What the dialog carries along when opened from the graph menu (flag graph-intent): page ids and the view's query lines. */
+  /** What the dialog carries along when opened from the graph menu: page ids and the view's query lines. */
   captureContext: CaptureContext | null;
   openCapture: (context: CaptureContext) => void;
-  /** The search line as an overlay on screens other than the graph (flag graph-intent), opened by Cmd/Ctrl+K. */
+  /** The search line as an overlay on screens other than the graph, opened by Cmd/Ctrl+K. */
   lineOpen: boolean;
   setLineOpen: (open: boolean) => void;
   /** Cmd-J quick ask (flag `agent-mode`). */

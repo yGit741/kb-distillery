@@ -21,7 +21,7 @@ import {
 } from "./model";
 
 /**
- * The view stack on screen (flag graph-intent). Every change pushes the previous stack, with the knobs it was drawn
+ * The view stack on screen. Every change pushes the previous stack, with the knobs it was drawn
  * with, on `history`; undo gives both back. Applying folds `evaluate` into the graph's own knobs, the way useShape does
  * for a free-text shape, and remembers a marker so a change by hand retires the stack's "applied" state.
  */
@@ -34,7 +34,7 @@ export interface GraphContext extends EvalGraph {
   show: (ids: string[]) => void;
   /** Apply a V1 pinned spec (`applySpec`). */
   applyLegacy?: (spec: Record<string, unknown>) => void;
-  /** Meaning search (flags graph-intent and semantic-search, not the share build); absent: `about` stays skipped. */
+  /** Meaning search (flag semantic-search, not the share build); absent: `about` stays skipped. */
   similar?: Similar;
 }
 
@@ -55,7 +55,7 @@ export interface Preview {
   count: number;
   /** The pages that would stay, or null when the layers restrict nothing. */
   ids: ReadonlySet<string> | null;
-  /** The links of a shortest path it shows, in order (flag graph-algos): drawn bold, a hidden page on them brought in. */
+  /** The links of a shortest path it shows, in order: drawn bold, a hidden page on them brought in. */
   pathLinks?: readonly (readonly [string, string])[];
 }
 
@@ -77,7 +77,7 @@ interface LayersState {
   applied: Marker | null;
   /** What the last fold could not evaluate or draw, with the reason. */
   skipped: string[];
-  /** The links of a shortest path the applied stack shows, in order (flag graph-algos); empty when it shows none. */
+  /** The links of a shortest path the applied stack shows, in order; empty when it shows none. */
   pathLinks: readonly (readonly [string, string])[];
   setGraph: (g: GraphContext | null) => void;
   /** Before a preview or an apply: answers every `about` of these layers with the pages the meaning service names (`focus`: the one focused page). */

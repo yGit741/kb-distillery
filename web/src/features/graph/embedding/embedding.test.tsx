@@ -110,8 +110,7 @@ describe("an embedding view pins and comes back", () => {
   const deps = () => ({ applyView: vi.fn(), showPicked: vi.fn() });
 
   it("round-trips the meaning map's axes, also with the layer stack (graph-intent)", () =>
-    withFlag("ui.embedding-views", true, () =>
-      withFlag("graph-intent", true, () => {
+    withFlag("ui.embedding-views", true, () => {
         expect(applyEmbed({ view: "map", axes: [2, 0] })).toBe(true);
         const spec = JSON.parse(JSON.stringify(captureSpec(useGraphUi.getState(), { layers: [{ id: "x" }] } as never)));
         expect(spec).toEqual({ v: 1, story: "", embed: { view: "map", axes: [2, 0] } });
@@ -121,7 +120,7 @@ describe("an embedding view pins and comes back", () => {
         expect(applySpec(spec, deps())).toBe(true);
         expect(useEmbedView.getState()).toMatchObject({ view: "map", axes: [2, 0] });
         expect(useGraphUi.getState().colorBy).toBe("topic");
-      })));
+      }));
 
   it("topics and missing links round-trip; the same view matches, another does not", () =>
     withFlag("ui.embedding-views", true, () => {

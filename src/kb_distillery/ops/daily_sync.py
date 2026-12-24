@@ -82,22 +82,6 @@ def run_git(args, cwd=ROOT):
     )
 
 
-def inbox_pickup(run=subprocess.run):
-    """Flag `inbox-pickup` (off by default): import what the site's upload inbox holds, as new kbs on this Mac
-    (`distill kb inbox pull`, a separate process: the entry-point layer is not ours to import). Never fails the sync."""
-    from kb_distillery.config.flags import runtime
-    if not runtime.effective("inbox-pickup"):
-        return None
-    try:
-        proc = run([sys.executable, "-m", "kb_distillery.inbox", "pull"], cwd=ROOT, check=False, timeout=1800)
-    except (OSError, subprocess.SubprocessError) as e:
-        print(f"note: inbox pickup skipped — {e}")
-        return None
-    if proc.returncode:
-        print(f"note: inbox pickup finished with exit {proc.returncode} (see the lines above)")
-    return proc.returncode
-
-
 SHIM = """#!/bin/sh
 # Written by kb_distillery.ops.daily_sync: the nightly runs under launchd, whose PATH may not hold `distill`.
 PYTHONPATH={src}${{PYTHONPATH:+:$PYTHONPATH}} exec {python} -m kb_distillery "$@"
@@ -166,10 +150,7 @@ def main(argv=None):
     if not args.dry_run:
         os.environ["KB_NIGHTLY"] = "1"    # the nightly auto-fix runs only here (ops.core.nightly_autofix)
     from kb_distillery.ops import core as ops_core
-    rc = ops_core.sync(push=not args.no_push, dry_run=args.dry_run)
-    if not args.dry_run:
-        inbox_pickup()
-    return rc
+    return ops_core.sync(push=not args.no_push, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

@@ -13,5 +13,5 @@ export function edgeWidth(kind: string, shared: number | undefined, k: number): 
   return rest * (1 + 0.75 * zoomIn(k));
 }
 
-/** Flag calm-graph: the share of the usual opacity links rest at (a hovered page still lights its own). */
+/** The share of the usual opacity links rest at (a hovered page still lights its own). */
 export const calmEdge = (k: number): number => 0.55 + 0.3 * zoomIn(k);

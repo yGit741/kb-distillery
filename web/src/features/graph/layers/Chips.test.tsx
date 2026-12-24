@@ -1,6 +1,5 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { sampleLinks, sampleNodes } from "../fixtures";
 import { Legend } from "../Legend";
@@ -103,31 +102,21 @@ describe("Legend follows the stack", () => {
   const edgeStyle = () => useLayers.getState().apply("stack", [makeLayer("style", "edges", { edges: [{ t: "type", value: "MENTIONS" }] }, "", { style: { width: "thick" } })]);
 
   it("flag on: an edge style gets a row, and it leaves with its layer", () => {
-    withFlag("graph-intent", true, () => {
+    (() => {
       edgeStyle();
       render(<Legend {...props} />);
       const key = screen.getByTestId("stack-key");
       expect(within(key).getByText("Style links: width thick for MENTIONS links")).toBeInTheDocument();
       expect(within(key).getByText("Links")).toBeInTheDocument();
-    });
+    })();
   });
 
   it("flag on: a change by hand retires the rows", () => {
-    withFlag("graph-intent", true, () => {
+    (() => {
       edgeStyle();
       useGraphUi.setState({ sizeBy: "uniform" });
       render(<Legend {...props} />);
       expect(screen.queryByTestId("stack-key")).not.toBeInTheDocument();
-    });
-  });
-
-  it("flag off: the legend is the same, whatever the stack holds", () => {
-    withFlag("graph-intent", false, () => {
-      edgeStyle();
-      const { container } = render(<Legend {...props} />);
-      expect(screen.queryByTestId("stack-key")).not.toBeInTheDocument();
-      expect(screen.getByRole("group", { name: "Filters" })).toBeInTheDocument();
-      expect(container.textContent).not.toMatch(/width thick/);
-    });
+    })();
   });
 });

@@ -46,7 +46,7 @@ created = 2026-10-25
 expires = 2027-01-23
 kind = "runtime"
 default = false
-envs = { local = false, private = false, public = false }
+envs = { local = true, private = false, public = false }
 
 [[flag]]
 name = "screen.think"
@@ -93,7 +93,7 @@ name = "parsed-pdf"
 description = "Parsed PDF pages: a closed-world verifier checks parser Markdown against the PDF text layer and stores verified pages under meta/parsed/<raw-sha1>/ (kb.parse). Dark until the holdout passes."
 owner = "maintainer"
 created = 2026-11-01
-expires = 2027-01-29
+expires = 2027-02-28
 kind = "runtime"
 default = false
 envs = { local = false, private = false, public = false }
@@ -113,30 +113,10 @@ name = "agent-mode"
 description = "Agent mode in the chat: effort, model and budget per turn, web tools, whitelisted skills and attachments. Dark until the last PR of the round; localhost only (never on the deployed site)."
 owner = "maintainer"
 created = 2026-11-03
-expires = 2027-01-31
+expires = 2027-02-28
 kind = "runtime"
 default = false
 envs = { local = false, private = false, public = false }
-
-[[flag]]
-name = "inbox-pickup"
-description = "The nightly daily-sync also pulls the site's upload inbox: each pending bundle is imported as a new kb on this Mac (never published) and reported back. Dark until the owner has set up the R2 bucket and the inbox token."
-owner = "maintainer"
-created = 2026-11-03
-expires = 2027-01-31
-kind = "runtime"
-default = false
-envs = { local = false, private = false, public = false }
-
-[[flag]]
-name = "graph-shell"
-description = "Graph: full-screen calm shell: search panel as the one command surface, corner controls, pinned views, free-text shaping"
-owner = "maintainer"
-created = 2026-11-04
-expires = 2027-01-31
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "spark-chat"
@@ -167,66 +147,6 @@ expires = 2027-02-01
 kind = "runtime"
 default = false
 envs = { local = true, private = true, public = false }
-
-[[flag]]
-name = "header-fold"
-description = "Graph: the app bar is folded away above the graph by default; a chevron above the search line opens it and a double click on the hairline under the open bar folds it. Remembered per browser."
-owner = "maintainer"
-created = 2026-11-05
-expires = 2027-02-01
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
-
-[[flag]]
-name = "views-panel"
-description = "Graph: the pinned corner opens a panel with saved views, recent sources and chats, commands and settings (with the dark mode toggle) above the pinned list; flag pin-fan on replaces it"
-owner = "maintainer"
-created = 2026-11-05
-expires = 2027-02-01
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
-
-[[flag]]
-name = "pin-fan"
-description = "Graph: the pinned corner opens a fan of cards like Think and Agent: Pin this view, then each pinned view, then All views; takes the place of the views panel"
-owner = "maintainer"
-created = 2026-11-08
-expires = 2027-02-01
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
-
-[[flag]]
-name = "legend-counts"
-description = "Graph: the colour legend slide-out lists the top five themes with a tabular page count each; the rest sit behind a +N more row"
-owner = "maintainer"
-created = 2026-11-05
-expires = 2027-02-01
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
-
-[[flag]]
-name = "calm-graph"
-description = "Graph: opens on a calm default (concepts only, sources hidden until the Sources view), one switcher of five views in the search panel, names only on hubs and on hover, fainter edges"
-owner = "maintainer"
-created = 2026-11-05
-expires = 2027-02-01
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
-
-[[flag]]
-name = "graph-intent"
-description = "Graph: the search line's three modes (search everything, > change the view, / commands), layer views, favorites and the view gallery. Dark until the owner flips it."
-owner = "maintainer"
-created = 2026-11-06
-expires = 2027-02-04
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "screen.first-run"
@@ -380,7 +300,7 @@ envs = { local = true, private = false, public = false }
 
 [[flag]]
 name = "knowledge-health"
-description = "Graph: the second view is Health instead of Sources. Concepts are coloured by how many sources back them, a dial lists the source kinds with how much of each is digested, and pressing a kind draws its sources and the concepts they feed on the graph itself (needs graph-intent)."
+description = "Graph: the second view is Health instead of Sources. Concepts are coloured by how many sources back them, a dial lists the source kinds with how much of each is digested, and pressing a kind draws its sources and the concepts they feed on the graph itself."
 owner = "maintainer"
 created = 2026-11-14
 expires = 2027-02-12
@@ -419,44 +339,14 @@ default = true
 envs = { local = true, private = true, public = false }
 
 [[flag]]
-name = "graph-corners"
-description = "Graph: the unified corners. Four raised discs with line icons (pin, brain, spark, theme) and one theme switch on the graph; the spark and the brain open quick lists, the pin a loop of pinned views. Steps 5 to 8 of the unified graph screen, released by flipping this flag."
-owner = "maintainer"
-created = 2026-11-14
-expires = 2027-02-12
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
-
-[[flag]]
-name = "graph-algos"
-description = "Graph: graph-theory words in a > line: shortest paths, common neighbours, components and 'and their neighbours' (expand), read by the rules (needs graph-intent). The flag gates the plain words; the language lines themselves (Tab edit, saved views) read them always. Tracked in round 364."
-owner = "maintainer"
-created = 2026-11-15
-expires = 2027-02-12
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
-
-[[flag]]
-name = "edge-select"
-description = "Graph: every edge lights up like a citation does in Citations, in every view and for every kind (links to, related, part of, shared sources, cites, typed relations): hover shows it, a click keeps it, Cmd- or Shift-click adds or removes it, and a kept edge brings its two pages into the selection."
-owner = "maintainer"
-created = 2026-11-15
-expires = 2027-02-12
-kind = "runtime"
-default = false
-envs = { local = true, private = true, public = true }
-
-[[flag]]
 name = "graph.artifacts"
-description = "Graph: the artifact layer, an optional intermediate layer between concepts and sources (<kb>/artifacts/graph.json, written by a builder: nodes, links, views and fact cards; pages cite facts by id). Its views are cards in the pin's loop next to the concept views, plus Evidence (the pages beside what their facts cite); a view drills in under a breadcrumb and gives the graph settings back on the way out; a selected page offers Code (N). The loop shows one card per layer (Concepts, Sources, Intermediate layers) and a layer's other views unfold from its card; a snapshot's pinned corner opens the same loop. Needs graph-corners and graph-intent for the loop. Tracked in round 390."
+description = "Graph: the artifact layer, an optional intermediate layer between concepts and sources (<kb>/artifacts/graph.json, written by a builder: nodes, links, views and fact cards; pages cite facts by id). Its views are cards in the pin's loop next to the concept views, plus Evidence (the pages beside what their facts cite); a view drills in under a breadcrumb and gives the graph settings back on the way out; a selected page offers Code (N). The loop shows one card per layer (Concepts, Sources, Intermediate layers) and a layer's other views unfold from its card; a snapshot's pinned corner opens the same loop. Tracked in round 390."
 owner = "maintainer"
 created = 2026-11-20
 expires = 2027-02-17
 kind = "runtime"
 default = false
-envs = { local = false, private = false, public = false }
+envs = { local = true, private = false, public = false }
 
 [[flag]]
 name = "ui.review-page"

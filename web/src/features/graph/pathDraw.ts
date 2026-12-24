@@ -2,7 +2,7 @@ import { withAlpha, type CanvasColors } from "./canvasTheme";
 import type { SimLink, SimNode } from "./types";
 
 /**
- * A shortest path on the canvas (flag graph-algos). The path's links are drawn bold over the graph; while the line is
+ * A shortest path on the canvas. The path's links are drawn bold over the graph; while the line is
  * previewed, a page on the path that the current view hides (a source in the Concepts view) is brought in as a ghost:
  * pinned between its neighbours on the path, faded, with a dashed outline, and with no links but the path's own.
  */

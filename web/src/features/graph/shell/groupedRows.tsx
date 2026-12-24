@@ -119,7 +119,7 @@ export function favoriteRows(a: Pick<GroupedArgs, "colorBy" | "focusNode" | "fav
 }
 
 /**
- * The rows of the search line while typing (flag graph-intent), grouped in a fixed order: pages, think notes, sets,
+ * The rows of the search line while typing, grouped in a fixed order: pages, think notes, sets,
  * views, commands, then related by meaning. A group with no rows renders nothing; the "ask" slot is the Actions
  * section the shell appends. A page found twice stays in its top group with a small mark.
  */

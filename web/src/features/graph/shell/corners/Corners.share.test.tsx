@@ -49,7 +49,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the pin corner on the shared site (graph-intent on)", () => {
   it("lists the saved views read-only: nothing to pin, rename, unpin or step back through, and no Think or Agent corner", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const fetchSpy = mount();
       await userEvent.click(screen.getByRole("button", { name: "Saved views" }));
       expect(await screen.findByText("My orphans")).toBeInTheDocument();
@@ -59,15 +59,7 @@ describe("the pin corner on the shared site (graph-intent on)", () => {
       expect(screen.queryByRole("button", { name: "Think notes" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Agent chats" })).toBeNull();
       expect(fetchSpy).not.toHaveBeenCalled();
-    });
-  });
-
-  it("with graph-intent off there is no pin corner at all, as before", async () => {
-    await withFlag("graph-intent", false, async () => {
-      mount();
-      expect(screen.queryByRole("button", { name: "Saved views" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Pinned views" })).toBeNull();
-    });
+    })();
   });
 });
 
@@ -75,8 +67,6 @@ describe("the pin corner on the shared site with the corners (graph-corners and 
   const cards = () => [...document.querySelectorAll<HTMLButtonElement>("[data-corners=pin-loop] [data-view]")].map((b) => b.dataset.view);
 
   it("graph.artifacts on: the saved views hang from the pin in the same loop as the local app, after Concepts and Sources", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, () =>
         withFlag("graph.artifacts", true, async () => {
           mount();
           await userEvent.click(screen.getByRole("button", { name: "Saved views" }));
@@ -84,19 +74,13 @@ describe("the pin corner on the shared site with the corners (graph-corners and 
           expect(cards().slice(0, 2)).toEqual(["view:concepts", "view:sources"]);
           expect(cards()).toContain("mine");
           expect(screen.queryByRole("button", { name: "Pin this view" })).toBeNull();
-        }),
-      ),
-    ));
+        }));
 
   it("graph.artifacts off: the saved views are a plain list, as before", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, () =>
         withFlag("graph.artifacts", false, async () => {
           mount();
           await userEvent.click(screen.getByRole("button", { name: "Saved views" }));
           expect(await screen.findByText("My orphans")).toBeInTheDocument();
           expect(document.querySelector("[data-corners=pin-loop]")).toBeNull();
-        }),
-      ),
-    ));
+        }));
 });

@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { mockDataSource } from "@/test/datasource";
 import { sampleLinks, sampleNodes } from "../fixtures";
@@ -51,7 +50,7 @@ function setup() {
   return render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -79,7 +78,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the view gallery (graph-intent)", () => {
   it("opens from the last row of /views and from the /gallery command", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/views ");
       await userEvent.click(await screen.findByRole("option", { name: /Open gallery/ }));
@@ -90,11 +89,11 @@ describe("the view gallery (graph-intent)", () => {
       await userEvent.type(box(), "/gallery");
       await userEvent.click(await screen.findByRole("option", { name: /^View gallery/ }));
       expect(await screen.findByRole("dialog", { name: "Views" })).toBeInTheDocument();
-    });
+    })();
   });
 
   it("lists ready, pinned and recent (the last ten) views and filters them by name and description", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       const dlg = await openGallery();
       expect(within(dlg).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Ready views", "Pinned", "Recent"]);
@@ -105,11 +104,11 @@ describe("the view gallery (graph-intent)", () => {
       await userEvent.clear(screen.getByRole("textbox", { name: "Filter views" }));
       await userEvent.type(screen.getByRole("textbox", { name: "Filter views" }), "zzzz");
       expect(screen.getByText("No view matches.")).toBeInTheDocument();
-    });
+    })();
   });
 
   it("Apply replaces the stack, Add stacks on it, and both close the window", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await openGallery();
       await userEvent.click(within(card("Hubs")).getByRole("button", { name: "Apply Hubs" }));
@@ -119,11 +118,11 @@ describe("the view gallery (graph-intent)", () => {
       await userEvent.click(within(card("Orphans")).getByRole("button", { name: "Add Orphans" }));
       expect(useLayers.getState().stack.layers).toHaveLength(2);
       expect(useShellStore.getState().notice?.text).toBe("Added Orphans to the view.");
-    });
+    })();
   });
 
   it("Pin writes the layer stack under the card's name and keeps the window open", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await openGallery();
       await userEvent.click(within(card("Hubs")).getByRole("button", { name: "Pin Hubs" }));
@@ -133,22 +132,22 @@ describe("the view gallery (graph-intent)", () => {
       expect(post.body?.name).toBe("Hubs");
       expect(post.body?.spec).toMatchObject({ v: 2 });
       expect(screen.getByRole("dialog")).toBeInTheDocument();
-    });
+    })();
   });
 
   it("a view the app cannot read has its actions off; an old pin opens through the older path", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await openGallery();
       expect(within(card("Broken")).getByRole("button", { name: "Apply Broken" })).toBeDisabled();
       expect(within(card("Broken")).getByText("Cannot run on this kb.")).toBeInTheDocument();
       await userEvent.click(within(card("Old pin")).getByRole("button", { name: "Apply Old pin" }));
       expect(useShellStore.getState().pendingView?.id).toBe("old");
-    });
+    })();
   });
 
   it("keyboard: arrows move between cards, Enter applies, Shift+Enter adds", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await openGallery();
       await userEvent.click(screen.getByRole("textbox", { name: "Filter views" }));
@@ -164,11 +163,11 @@ describe("the view gallery (graph-intent)", () => {
       card("Orphans").focus();
       await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
       await waitFor(() => expect(useLayers.getState().stack.layers).toHaveLength(2));
-    });
+    })();
   });
 
   it("an anchored view uses the one page in focus", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       useKb.getState().select("idea-margin");
       setup();
       await openGallery();
@@ -179,11 +178,11 @@ describe("the view gallery (graph-intent)", () => {
       await waitFor(() => expect(useLayers.getState().stack.layers).toHaveLength(1));
       expect(JSON.stringify(useLayers.getState().stack.layers[0]!.subgraph)).toContain("idea-margin");
       expect(JSON.stringify(useLayers.getState().stack.layers[0]!.subgraph)).not.toContain("$focus");
-    });
+    })();
   });
 
   it("an anchored view with no focus asks for a name on its card, offers did-you-mean, and applies on Enter", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await openGallery();
       const field = within(card("Neighborhood of…")).getByRole("textbox", { name: /Page for/ });
@@ -201,17 +200,6 @@ describe("the view gallery (graph-intent)", () => {
       await openGallery();
       await userEvent.type(within(card("Neighborhood of…")).getByRole("textbox", { name: /Page for/ }), "idea-margin{Enter}");
       await waitFor(() => expect(JSON.stringify(useLayers.getState().stack.layers[0]!.subgraph)).toContain("idea-margin"));
-    });
-  });
-
-  it("flag off: the gallery and its command do not exist", async () => {
-    await withFlag("graph-intent", false, async () => {
-      setup();
-      await userEvent.type(box(), "/");
-      await screen.findByRole("option", { name: /Fit to view/ });
-      expect(screen.queryByRole("option", { name: /^View gallery/ })).toBeNull();
-      act(() => useGallery.getState().show());
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
+    })();
   });
 });

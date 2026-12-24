@@ -11,13 +11,13 @@ const READ = "mt-1.5 flex min-h-13 items-start gap-2 rounded-[14px] border bg-po
 const READ_MAX = 3;
 
 /**
- * The quiet row under the search line while a `>` sentence is previewed (flag graph-intent): the resolved lines
+ * The quiet row under the search line while a `>` sentence is previewed: the resolved lines
  * joined by " · " and the node count. Clicking it, or Tab from the input, turns it into a field holding one line per
  * layer; Enter reads each line with the grammar and applies exactly what is written. A line that cannot be read
  * shows its reason under the field and nothing applies. The row keeps its height whether or not there is a preview,
  * so the panel below does not move.
  *
- * With flag graph-algos it is the "Read as" row: the query the line became, one code line per layer with page titles
+ * It is the "Read as" row: the query the line became, one code line per layer with page titles
  * for slugs (`display`), labelled by who read it (the rules or the model), and the count with the keys under it.
  * Before the first Enter it says where the query will show. Written lines go through `resolve` (names to pages)
  * before they apply.
@@ -40,12 +40,12 @@ export function ResolvedLine({
   count: number;
   /** How many of the `count` pages are not drawn in the current view (applying draws them). */
   offScreen?: number;
-  /** Flag graph-algos: the hidden pages a shortest path goes through (the preview draws them faded), in words. */
+  /** The hidden pages a shortest path goes through (the preview draws them faded), in words. */
   via?: string;
   editing: boolean;
   onEditing: (on: boolean) => void;
   onApply: (layers: Layer[]) => void;
-  /** Flag graph-algos: the "Read as" row. */
+  /** The "Read as" row. */
   readAs?: boolean;
   /** Who read the line into these layers. */
   by?: "rules" | "model";

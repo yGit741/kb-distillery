@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider, type LayersResult } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { mockDataSource } from "@/test/datasource";
 import { sampleLinks, sampleNodes } from "../fixtures";
@@ -27,7 +26,7 @@ function setup(over: { layersFromText?: (text: string, op: "replace" | "stack" |
   return render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={sampleNodes} links={sampleLinks} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -35,7 +34,7 @@ function setup(over: { layersFromText?: (text: string, op: "replace" | "stack" |
 
 const box = () => screen.getByRole("combobox", { name: /search the graph/i }) as HTMLInputElement;
 const pages = () => screen.queryByRole("group", { name: LINE_COPY.names.heading });
-const both = async (fn: () => Promise<void>) => withFlag("graph-intent", true, () => withFlag("graph-algos", true, fn));
+const both = async (fn: () => Promise<void>) => ((fn)());
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -82,18 +81,6 @@ describe("flag graph-algos: page names complete inside a > line", () => {
       expect(box().value).toBe('> shortest path between topic learning theory and "jane doe" ');
       expect(useLayers.getState().preview).toBeNull();
     });
-  });
-
-  it("off: no page list, Tab does nothing to the line", async () => {
-    await withFlag("graph-intent", true, () =>
-      withFlag("graph-algos", false, async () => {
-        setup();
-        await userEvent.type(box(), "> near topic learn");
-        expect(pages()).not.toBeInTheDocument();
-        await userEvent.keyboard("{Tab}");
-        expect(box().value).toBe("> near topic learn");
-      }),
-    );
   });
 });
 
@@ -148,18 +135,6 @@ describe("flag graph-algos: the Read as row", () => {
       expect(useLayers.getState().stack.layers[0]!.subgraph.nodes).toEqual([{ t: "hops", of: "idea-margin", n: 1 }]);
     });
   });
-
-  it("off: the quiet row with the resolved line, no Read as label", async () => {
-    await withFlag("graph-intent", true, () =>
-      withFlag("graph-algos", false, async () => {
-        setup();
-        await userEvent.type(box(), "> only orphans{Enter}");
-        const row = await screen.findByTestId("resolved-line");
-        await waitFor(() => expect(row).toHaveTextContent("show nodes degree = 0"));
-        expect(screen.queryByTestId("read-as-by")).not.toBeInTheDocument();
-      }),
-    );
-  });
 });
 
 describe("flag graph-algos: Try lines, View rows that fill, the model's note", () => {
@@ -171,17 +146,6 @@ describe("flag graph-algos: Try lines, View rows that fill, the model's note", (
       expect(within(tries).getByText("> communities")).toBeInTheDocument();
       expect(within(tries).getByText("> top 10 by betweenness")).toBeInTheDocument();
     });
-  });
-
-  it("off: no graph-theory Try lines", async () => {
-    await withFlag("graph-intent", true, () =>
-      withFlag("graph-algos", false, async () => {
-        setup();
-        await userEvent.click(box());
-        const tries = await screen.findByRole("group", { name: LINE_COPY.examples.heading });
-        expect(within(tries).queryByText("> communities")).not.toBeInTheDocument();
-      }),
-    );
   });
 
   it("on: a View row for a line that needs names puts it in the line and runs nothing", async () => {
