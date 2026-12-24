@@ -1,7 +1,7 @@
 """In-process cache for the graph snapshot: `/api/graph` is instant while nothing changed.
 
 The key is (kb root, layer, view id, relations on); an entry is reused while the **change signature** is the same:
-(relpath, mtime_ns, size) of every wiki page, the side files the snapshot reads (kb.toml, aliases, card vectors, and
+(relpath, mtime_ns, size) of every wiki page, the side files the snapshot reads (kb.toml, aliases, the concept ledger of a review kb, card vectors, and
 meta/corpus.tsv for the raw layer), the dates file of a share build, and the git HEAD sha (the page dates come from
 history). Any edit, add, delete or commit therefore rebuilds. One lock per key: concurrent callers wait for the
 build in flight instead of starting a second one. `KB_GRAPH_CACHE=0` turns the cache off (every call builds).
@@ -21,7 +21,7 @@ import threading
 from kb_distillery.graph import snapshot as _snap
 
 ENV = "KB_GRAPH_CACHE"
-_SIDE_FILES = ("kb.toml", os.path.join("meta", "aliases.tsv"), os.path.join(".cache", "vectors.sqlite"),
+_SIDE_FILES = ("kb.toml", os.path.join("meta", "aliases.tsv"), os.path.join("meta", "concepts.jsonl"), os.path.join(".cache", "vectors.sqlite"),
                os.path.join(".cache", "citations.json"))
 
 _entries = {}        # key -> (signature, snapshot)

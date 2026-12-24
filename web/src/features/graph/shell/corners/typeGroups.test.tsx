@@ -34,6 +34,8 @@ describe("groupTypes", () => {
   it("a lone concept type keeps its own label; a lone source reads as its plural", () => {
     expect(groupTypes([row("topic", "Topic", "concept", 5)])[0]!.label).toBe("Topic");
     expect(groupTypes([row("paper", "Paper", "source", 5)])[0]!.label).toBe("Papers");
+    expect(groupTypes([row("paper", "Review", "source", 5)])[0]!.label).toBe("Reviews");
+    expect(groupTypes([row("part", "Book part", "source", 5)])[0]!.label).toBe(groupTypes([row("part", "Part", "source", 5)])[0]!.label);
     expect(groupTypes([row("conversation", "Conversation", "source", 2)])[0]!.label).toBe("Mail");
   });
 

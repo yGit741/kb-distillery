@@ -702,7 +702,7 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
         areaHeight={areaHeight}
         thinkCards={thinkRows}
       />
-      <TypesCard concepts={subject === "sources" && shownTypes ? NO_ROWS : concepts} sources={subject !== "sources" ? NO_ROWS : sources} onToggle={(types, on) => ui.setLayerTypes(types, on, allTypes, [...defaultTypes(schema, nodes)])} keep={keepTypes} onSpot={spot} />
+      <TypesCard concepts={subject === "sources" && shownTypes ? NO_ROWS : concepts} sources={subject !== "sources" && !schema.startTypes ? NO_ROWS : sources} onToggle={(types, on) => ui.setLayerTypes(types, on, allTypes, [...defaultTypes(schema, nodes)])} keep={keepTypes} onSpot={spot} />
     </div>
   );
 }

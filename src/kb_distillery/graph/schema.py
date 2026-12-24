@@ -19,8 +19,13 @@ DEFAULT_VISIBLE = tuple(t for t in ("topic", "idea", "question") if t in schema.
     t for t in schema.TYPE_ORDER if schema.LAYER_OF[t] == "concept")
 
 
-def schema_payload(types=None):
-    """The active knowledge base's schema, or the one `types` (a `kbtypes.Types`) describes."""
+# A kb of reviews opens on the reviews with the ideas and questions they share; its other types are one click away.
+REVIEW_CONCEPTS = ("idea", "question")
+
+
+def schema_payload(types=None, review=False):
+    """The active knowledge base's schema, or the one `types` (a `kbtypes.Types`) describes. `review`: it digests with
+    the review profile, so `start_types` names the types its graph opens on."""
     t_ = types or schema._T
     order, layer_of = t_.type_order, t_.layer_of
     concept = t_.concept_types
@@ -40,4 +45,5 @@ def schema_payload(types=None):
         "depth": list(schema.DEPTH),
         "dispositions": sorted(schema.DISPOSITIONS),
         "default_visible": list(visible),
+        **({"start_types": [t for t in order if t in t_.source_types or t in REVIEW_CONCEPTS and t in concept]} if review else {}),
     }

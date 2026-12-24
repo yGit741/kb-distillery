@@ -1,4 +1,5 @@
 import { buildNeighborMap } from "./graphData";
+import { CALM_STORY, storyById, storyTypes } from "./lab/views";
 import { parseSchema } from "./schema";
 import { DEFAULT_PREFS, useGraphUi } from "./store";
 import { withFlag } from "@/flags/testing";
@@ -167,4 +168,28 @@ describe("the Health view (flag knowledge-health)", () => {
         expect(applySubject("concepts", schema, new Set(["topic", "idea"]))).toBe(true);
         expect(useGraphUi.getState().colorBy).toBe("area");
       }));
+});
+
+describe("a kb of reviews", () => {
+  const reviews = parseSchema({
+    types: [
+      { id: "idea", label: "Idea", layer: "concept" },
+      { id: "resource", label: "Resource", layer: "concept" },
+      { id: "paper", label: "Review", layer: "source" },
+    ],
+    default_visible: ["idea"],
+    start_types: ["idea", "paper"],
+  });
+  it("opens on reviews and concepts together, and calls that Concepts", () => {
+    const open = storyTypes(storyById(CALM_STORY), reviews)!;
+    expect([...open]).toEqual(["idea", "paper"]);
+    expect(subjectOf(reviews, open)).toBe("concepts");
+    expect(subjectOf(reviews, new Set(["paper"]))).toBe("sources");
+    expect([...typesFor("concepts", reviews, new Set(["paper"]))]).toEqual(["idea", "paper"]);
+    expect([...typesFor("sources", reviews, open)]).toEqual(["paper"]);
+  });
+  it("changes nothing where the kb names no opening types", () => {
+    expect(schema.startTypes).toBeUndefined();
+    expect([...storyTypes(storyById(CALM_STORY), schema)!]).toEqual(["topic", "idea"]);
+  });
 });

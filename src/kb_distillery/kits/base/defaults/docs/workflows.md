@@ -151,6 +151,9 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
   page, merge the pages by hand and add a line to `meta/aliases.tsv`.
 - **Review page.** A summary, the reviewer's take, how it works, what it found (one table, one figure), limits,
   connected pages (then the names without a page) and links printed in the paper.
+- **Graph.** It opens on the reviews with the ideas and questions they share, colored by area; the other types (resources,
+  math tools, area pages) are one click away in the type bar. A line joins a review and a concept only for a main
+  reference; a passing mention stays a link on the pages.
 - **Checks.** A quote must be in the paper's text, else the mention counts as passing; a passing mention must be named
   in the post or in the paper outside its reference list; a link must be printed in the paper. Lint warns when a concept page's title holds an
   acronym that its first sentence does not spell out.

@@ -314,9 +314,10 @@ export const storyById = (id: string): Story | undefined => STORIES.find((s) => 
 /** The whole lab config of a story: the defaults plus its overrides (a story starts from the principles). */
 export const storyLab = (s: Story): LabConfig => ({ ...DEFAULT_LAB, ...s.lab });
 
-/** The page types a view draws in this kb: its own list, or the kb's types in the layers it names (null: neither, the schema default applies). */
-export function storyTypes(st: Pick<Story, "types" | "layers"> | undefined, schema: { types: readonly { id: string; layer: Layer }[] }): Set<string> | null {
+/** The page types a view draws in this kb: the kb's own opening types for the view the graph opens on, else its own list, or the kb's types in the layers it names (null: neither, the schema default applies). */
+export function storyTypes(st: (Pick<Story, "types" | "layers"> & { id?: string }) | undefined, schema: { types: readonly { id: string; layer: Layer }[]; startTypes?: readonly string[] }): Set<string> | null {
   if (!st) return null;
+  if (st.id === CALM_STORY && schema.startTypes) return new Set(schema.startTypes);
   if (st.types) return new Set(st.types);
   if (st.layers) return new Set(schema.types.filter((t) => st.layers!.includes(t.layer)).map((t) => t.id));
   return null;
