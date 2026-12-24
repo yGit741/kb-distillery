@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 from kb_distillery.ingest import review
+from kb_distillery.vault import concepts as ledger_mod
 
 PAGES = [
     "We introduce Harness$^2$, a plug-and-play, *recursive agent harnessing* framework for open worlds.",
@@ -21,11 +22,6 @@ def test_conf_only_for_the_review_profile():
     assert c == {"reviewer": "Ada", "title": review.DEFAULT_TITLE}
 
 
-def test_allowed_kinds_follow_the_kb_edges():
-    assert review.allowed_kinds(_cfg()) == list(review.KINDS)
-    assert review.allowed_kinds(_cfg(edges={"types": ["uses", "extends"]})) == ["extends", "uses"]
-
-
 def test_find_page_survives_markup_and_spans_pages():
     assert review.find_page("a plug-and-play, recursive agent harnessing framework", PAGES) == 1
     assert review.find_page("show gains of up to 11.5 points", PAGES) == 2
@@ -34,106 +30,10 @@ def test_find_page_survives_markup_and_spans_pages():
     assert review.find_page("Harness", PAGES) is None                         # too short to prove anything
 
 
-def test_check_keeps_only_quoted_allowed_relations():
-    claims = {
-        "title": "Harness2", "areas": ["agents"], "results": [], "in_short": "Agents edit their harness.",
-        "relations": [
-            {"kind": "introduces", "to": "Recursive agent harnessing", "quote": "a plug-and-play, recursive agent harnessing framework"},
-            {"kind": "evaluated-on", "to": "WorkBuddy-Bench", "quote": "Results on WorkBuddy-Bench show gains of up to 11.5 points"},
-            {"kind": "example-of", "to": "test-time-adaptation", "quote": "it adapts at test time like many methods"},
-            {"kind": "contradicts", "to": "x", "quote": "Each candidate harness is executed on the same task"},
-            {"kind": "praises", "to": "y", "quote": "Each candidate harness is executed on the same task"},
-            {"kind": "addresses", "to": "Can an agent improve without an answer key?",
-             "quote": "executed on the same task under matched model and environment configurations"},
-        ],
-        "new_ideas": [{"slug": "recursive-agent-harnessing", "name": "Recursive agent harnessing", "definition": "An agent edits its own harness."},
-                      {"slug": "never-linked", "name": "x", "definition": "y"}],
-        "findings": [{"idea": "workbuddy-bench", "finding": "Gains up to 11.5", "quote": "show gains of up to 11.5 points"},
-                     {"idea": "z", "finding": "made up", "quote": "nothing like this appears anywhere"}],
-        "open_questions": ["a?", "b?", "c?"],
-    }
-    out, dropped = review.check(claims, PAGES, list(review.KINDS))
-    kinds = {(r["kind"], r["to"]) for r in out["relations"]}
-    assert ("introduces", "recursive-agent-harnessing") in kinds
-    assert ("evaluated-on", "workbuddy-bench") in kinds
-    assert any(r["kind"] == "addresses" and r["to"].startswith("q-can-an-agent") for r in out["relations"])
-    assert len(out["relations"]) == 3 and len(dropped) == 4
-    assert [i["slug"] for i in out["new_ideas"]] == ["recursive-agent-harnessing"]
-    assert [f["idea"] for f in out["findings"]] == ["workbuddy-bench"]
-    assert out["open_questions"] == ["Can an agent improve without an answer key?"]   # one question per paper
-    assert out["concepts"] == ["agents", "recursive-agent-harnessing", "workbuddy-bench"]
-    assert out["results"] == ["Agents edit their harness."]
-    assert next(r for r in out["relations"] if r["kind"] == "evaluated-on")["page"] == 2
-
-
-def test_introduces_is_capped():
-    rels = [{"kind": "introduces", "to": f"idea-{i}", "quote": "a plug-and-play, recursive agent harnessing framework"}
-            for i in range(4)]
-    out, dropped = review.check({"relations": rels, "results": ["r"]}, PAGES, list(review.KINDS))
-    assert len(out["relations"]) == review.MAX_INTRODUCES
-    assert sum("over" in d for d in dropped) == 2
-
-
-def test_render_paper_has_take_divider_sections_and_no_notes():
-    rconf = {"reviewer": "Ada", "title": review.DEFAULT_TITLE}
-    claims = {"raw": "raw/printed-docs/2026-x.pdf", "title": "Harness2", "review": 621, "review_date": "2026-11-27",
-              "url": "https://arxiv.org/abs/2610.14224", "authors": ["Octo Cat"], "year": 2026,
-              "take": {"verdict": "Practical.", "liked": ["Open code"], "doubts": [], "own_work": []},
-              "in_short": "Agents edit their harness.", "problem": "P.", "method": "M.", "results": ["Agents edit their harness."],
-              "results_table": [{"benchmark": "WB", "setup": "k=1", "base": "64.2", "result": "75.7"}],
-              "drivers": [], "limitations": ["Cost."], "recommendations": ["Code: github.com/octocat/x"],
-              "relations": [{"kind": "uses", "to": "agent-harness", "quote": "q q q q", "page": 1}]}
-    plan = {"raws": ["raw/printed-docs/2026-x.pdf", "raw/web-clips/x-post.md"], "hub": "series-x", "hub_row": 1,
-            "areas_resolved": ["agents"], "question_updates": [], "create_concepts": [{"slug": "agent-harness", "mention": "Agent harness"}]}
-    page = review.render_paper(rconf, claims, plan, {"series-x": "Series X"})
-    assert "# Ada #621 – Harness2" in page
-    assert "## Ada's Take" in page and "\n---\n\n## 01 In short" in page
-    assert "source: arxiv:2610.14224" in page and "review: 621" in page
-    assert "relations:\n  - {to: agent-harness, kind: uses}" in page
-    assert "## 05 Limitations" in page and "Problem" in page and "My notes" not in page
-    assert "Doubts" not in page                                               # an empty list leaves no heading
-    assert "[Agent harness](agent-harness.md)" in page and "(p. 1)" in page
-
-
-def test_idea_page_new_then_appended_once():
-    rel = {"kind": "uses", "to": "agent-harness", "quote": "the harness matters", "page": 2}
-    new = review.idea_page("agent-harness", {"name": "Agent harness", "definition": "The scaffolding around a model."},
-                           ["agents"], "paper-a", "Ada #1 – A", rel, [])
-    assert "type: idea" in new and "**One-liner:** The scaffolding" in new and "## Papers" in new
-    again = review.idea_page("agent-harness", None, ["agents"], "paper-a", "Ada #1 – A", rel, [], existing_text=new)
-    assert again.count("(paper-a.md)") == 1
-    other = review.idea_page("agent-harness", None, ["agents"], "paper-b", "Ada #2 – B", rel,
-                             [{"finding": "It helps", "stance": "supports", "quote": "the harness matters", "page": 2}],
-                             existing_text=new + "\n## My notes\n\nmine\n")
-    assert "(paper-b.md)" in other and other.index("## What papers found") < other.index("## My notes")
-
-
 def test_source_id():
     assert review.source_id({"url": "https://arxiv.org/abs/2603.20617v2"}) == "arxiv:2603.20617"
     assert review.source_id({"url": "https://doi.org/10.1038/s41586-021-03819-2."}) == "doi:10.1038/s41586-021-03819-2"
     assert review.source_id({"url": ""}) == ""
-
-
-def test_check_drops_unnamed_and_unknown_targets():
-    claims = {"results": ["r"], "relations": [
-        {"kind": "uses", "to": "רשת נוירונים", "quote": "a plug-and-play, recursive agent harnessing framework"},
-        {"kind": "uses", "to": "agent-harness", "quote": "a plug-and-play, recursive agent harnessing framework"},
-        {"kind": "uses", "to": "made-up-thing", "quote": "a plug-and-play, recursive agent harnessing framework"},
-        {"kind": "extends", "to": "agent-harness", "quote": "Each candidate harness is executed on the same task"},
-    ], "findings": [{"idea": "nowhere", "finding": "x", "quote": "Each candidate harness is executed on the same task"},
-                    {"idea": "agent-harness", "finding": "y", "quote": "Each candidate harness is executed on the same task"}]}
-    out, dropped = review.check(claims, PAGES, list(review.KINDS), known={"agent-harness"})
-    assert [(r["kind"], r["to"]) for r in out["relations"]] == [("uses", "agent-harness"), ("extends", "agent-harness")]
-    assert any("no English name" in d for d in dropped) and any("neither in the kb" in d for d in dropped)
-    assert [f["idea"] for f in out["findings"]] == ["agent-harness"]
-
-
-def test_idea_page_keeps_every_kind_of_one_paper():
-    rels = [{"kind": "uses", "to": "x", "quote": "q one two three", "page": 1},
-            {"kind": "extends", "to": "x", "quote": "q four five six", "page": 2}]
-    page = review.idea_page("x", {"name": "X", "definition": "An x."}, [], "paper-a", "A", rels, [])
-    assert "- Uses: [A](paper-a.md)" in page and "- Extends: [A](paper-a.md)" in page
-    assert review.idea_page("x", None, [], "paper-a", "A", rels, [], existing_text=page) == page
 
 
 def test_applies_only_to_a_pdf_with_its_post():
@@ -151,43 +51,6 @@ def test_render_paper_uses_course_key_under_a_course_hub():
     assert "authors: [Cat Octo]" in page and "co_reviewers: [B C]" in page
 
 
-def test_concept_slug_never_takes_a_page_type_prefix():
-    assert review.concept_slug("Video models symbolic reasoning") == "models-symbolic-reasoning-video"
-    assert review.concept_slug("Paper Bench") == "bench-paper"
-    assert review.concept_slug("LLM as judge") == "llm-as-judge"
-    out, _ = review.check({"results": ["r"], "relations": [
-        {"kind": "uses", "to": "video-models-x", "quote": "a plug-and-play, recursive agent harnessing framework"}],
-        "new_ideas": [{"slug": "video-models-x", "name": "Video models X", "definition": "A thing."}]},
-        PAGES, list(review.KINDS), known=set())
-    assert out["relations"][0]["to"] == "models-x-video" and out["new_ideas"][0]["slug"] == "models-x-video"
-
-
-def test_one_question_and_checked_related_links():
-    q = "executed on the same task under matched model and environment configurations"
-    claims = {"results": ["r"], "relations": [
-        {"kind": "addresses", "to": "Can agents improve alone?", "quote": q},
-        {"kind": "addresses", "to": "Is a second question allowed?", "quote": q},
-        {"kind": "uses", "to": "agent-harness", "quote": "a plug-and-play, recursive agent harnessing framework"}],
-        "open_questions": ["Another open one?"],
-        "related": [{"from": "agent-harness", "to": "self-refine", "note": "Both edit the agent from its own runs."},
-                    {"from": "agent-harness", "to": "nowhere", "note": "x"},
-                    {"from": "self-refine", "to": "agent-harness", "note": "the same pair again"},
-                    {"from": "agent-harness", "to": "self-refine", "note": ""}]}
-    out, dropped = review.check(claims, PAGES, list(review.KINDS), known={"agent-harness", "self-refine"})
-    assert [r["kind"] for r in out["relations"]].count("addresses") == 1
-    assert out["open_questions"] == ["Can agents improve alone?"]
-    assert out["related"] == [{"from": "agent-harness", "to": "self-refine", "note": "Both edit the agent from its own runs."}]
-
-
-def test_new_idea_names_its_area_and_broader():
-    page = review.idea_page("x", {"name": "X", "definition": "An x.", "broader": "y"}, ["agents-and-tool-use"],
-                            "paper-a", "A", [{"kind": "uses", "to": "x", "quote": "q one two three", "page": 1}], [],
-                            known={"y": "Y", "theme-agents-and-tool-use": "Agents and tool use"},
-                            home_area="agents-and-tool-use")
-    assert "area: [agents-and-tool-use]" in page
-    assert "Part of [Y](y.md)." in page and "Area: [Agents and tool use](theme-agents-and-tool-use.md)" in page
-
-
 def test_stage_lines_reads_staged_first_and_skips_other_types(tmp_path):
     staging, wiki = tmp_path / "staging", tmp_path / "wiki"
     staging.mkdir(); wiki.mkdir()
@@ -202,49 +65,111 @@ def test_stage_lines_reads_staged_first_and_skips_other_types(tmp_path):
     assert not (staging / "q-x.md").exists()
 
 
-def test_draft_review_links_ideas_to_area_broader_related_and_question(tmp_path, monkeypatch):
-    from kb_distillery.ingest import draft
-    wiki, sdir = tmp_path / "wiki", tmp_path / "s"
-    wiki.mkdir(); sdir.mkdir()
-    (wiki / "theme-agents.md").write_text("---\ntype: topic\n---\n\n# Agents\n\n## Key concepts\n\n## Threads\n\nt\n")
-    (wiki / "self-refine.md").write_text("---\ntype: idea\n---\n\n# Self-refine\n\nA model edits its own output.\n")
-    known = {"theme-agents": "Agents", "self-refine": "Self-refine", "series-x": "Series X"}
-    monkeypatch.setattr(draft, "ROOT", str(tmp_path))
-    monkeypatch.setattr(draft, "wiki_titles", lambda: dict(known))
-    monkeypatch.setattr(draft, "TOPIC_SLUGS", ["agents"])
-    claims = {"raw": "raw/printed-docs/2026-x.pdf", "title": "Harness2", "review": 621, "problem": "P.", "method": "M.",
-              "results": ["r"], "concepts": ["agent-harness", "harness-search"], "areas": ["agents"],
-              "take": {"verdict": "v", "liked": [], "doubts": [], "own_work": []},
-              "relations": [{"kind": "introduces", "to": "harness-search", "quote": "q q q q", "page": 1},
-                            {"kind": "uses", "to": "agent-harness", "quote": "q q q q", "page": 1}],
-              "new_ideas": [{"slug": "harness-search", "name": "Harness search", "definition": "d", "broader": "agent-harness",
-                             "area": "agents"},
-                            {"slug": "agent-harness", "name": "Agent harness", "definition": "d", "broader": "", "area": ""}],
-              "related": [{"from": "harness-search", "to": "self-refine", "note": "Both edit from their own runs."}],
-              "findings": []}
-    plan = {"wiki_slug": "paper-x", "type": "paper", "raws": [claims["raw"]], "hub": "series-x", "areas": ["agents"],
-            "question_updates": [{"action": "create", "slug": "q-can-it", "question": "Can it?"}],
-            "create_concepts": [], "link_existing": [], "moc_updates": []}
-    draft._draft_review("sha", {}, str(sdir), claims, plan, {"reviewer": "Ada", "title": review.DEFAULT_TITLE})
-    st = sdir / "staging"
-    theme = (st / "theme-agents.md").read_text()
-    assert "[Harness search](harness-search.md)" in theme and "[Agent harness](agent-harness.md)" in theme
-    assert "Part of [Agent harness](agent-harness.md)." in (st / "harness-search.md").read_text()
-    assert "## Narrower\n\n- [Harness search](harness-search.md)" in (st / "agent-harness.md").read_text()
-    assert "[Self-refine](self-refine.md) — Both edit" in (st / "harness-search.md").read_text()
-    assert "[Harness search](harness-search.md) — Both edit" in (st / "self-refine.md").read_text()
-    assert "[Harness search](harness-search.md)" in (st / "q-can-it.md").read_text()
+Q1 = "a plug-and-play, recursive agent harnessing framework"
+Q2 = "Results on WorkBuddy-Bench show gains of up to 11.5 points"
+Q3 = "executed on the same task under matched model and environment configurations"
+TYPES = ["idea", "question", "resource", "math-tool"]
 
 
-def test_existing_page_slugs_are_not_rewritten_and_broader_cycles_break():
-    q = "a plug-and-play, recursive agent harnessing framework"
-    claims = {"results": ["r"], "relations": [{"kind": "uses", "to": "q-learning", "quote": q},
-                                              {"kind": "uses", "to": "a-idea", "quote": q},
-                                              {"kind": "uses", "to": "b-idea", "quote": q}],
-              "new_ideas": [{"slug": "a-idea", "definition": "d", "broader": "b-idea"},
-                            {"slug": "b-idea", "definition": "d", "broader": "a-idea"}],
-              "related": [{"from": "a-idea", "to": "q-learning", "note": "line one\n## two"}]}
-    out, _ = review.check(claims, PAGES, list(review.KINDS), known={"q-learning"})
-    assert "q-learning" in [r["to"] for r in out["relations"]]
-    assert sorted(i["broader"] for i in out["new_ideas"]) == ["", "b-idea"]
-    assert out["related"][0]["note"] == "line one ## two"
+def _new(slug, name, type_, definition="It is a thing.", **more):
+    return {"slug": slug, "name": name, "type": type_, "definition": definition, **more}
+
+
+def _m(concept, role="main", kind="uses", quote=Q1, about=False, says="It matters here."):
+    return {"concept": concept, "role": role, "kind": kind, "about": about, "says": says, "quote": quote}
+
+
+def test_check_keeps_quoted_mentions_and_their_page():
+    claims = {"title": "Harness2", "summary": "Agents edit their harness.", "areas": ["agents"],
+              "mentions": [_m("recursive-agent-harnessing", kind="introduces", about=True), _m("workbuddy-bench", quote=Q2),
+                           _m("improve-alone", kind="uses", quote=Q3), _m("nowhere"), _m("workbuddy-bench", role="passing")],
+              "new_concepts": [_new("recursive-agent-harnessing", "Recursive agent harnessing", "idea"),
+                               _new("workbuddy-bench", "WorkBuddy-Bench", "resource", scoring="Points."),
+                               _new("improve-alone", "Can an agent improve without an answer key?", "question"),
+                               _new("never-mentioned", "Never mentioned", "idea")]}
+    out, dropped = review.check(claims, PAGES, TYPES)
+    got = {m["concept"]: m for m in out["mentions"]}
+    assert set(got) == {"recursive-agent-harnessing", "workbuddy-bench", "q-can-an-agent-improve-without-an-answer-key"}
+    assert got["workbuddy-bench"]["page"] == 2 and got["workbuddy-bench"]["role"] == "main"
+    assert got["recursive-agent-harnessing"]["about"] is True
+    assert got["q-can-an-agent-improve-without-an-answer-key"]["kind"] == "addresses"     # the only kind a question takes
+    assert set(out["new_concepts"]) == set(got) and any("nowhere" in d for d in dropped)
+    assert out["concepts"] == ["agents"] and out["results"] == ["Agents edit their harness."]
+
+
+def test_a_main_mention_without_its_quote_becomes_a_passing_one_only_if_named():
+    claims = {"title": "T", "mentions": [_m("workbuddy-bench", quote="the paper never wrote this sentence", about=True),
+                                         _m("made-up", quote="nor this other sentence at all"),
+                                         _m("only-in-post", role="passing"), _m("gone", role="passing"),
+                                         _m("q", quote="nor this question of the paper")],
+              "new_concepts": [_new("workbuddy-bench", "WorkBuddy-Bench", "resource"), _new("made-up", "Made up", "idea"),
+                               _new("only-in-post", "Self-refine", "idea"), _new("gone", "Gone thing", "idea"),
+                               _new("q", "Is it so?", "question")]}
+    out, _ = review.check(claims, PAGES, TYPES, post="The post compares it with self-refine.")
+    assert {(m["concept"], m["role"], m["quote"], m["about"]) for m in out["mentions"]} == {
+        ("workbuddy-bench", "passing", "", False), ("only-in-post", "passing", "", False)}
+
+
+def test_only_declared_types_and_capped_introductions():
+    claims = {"title": "T", "mentions": [_m("a", kind="introduces"), _m("b", kind="introduces"), _m("c", kind="introduces"), _m("r")],
+              "new_concepts": [_new(s, f"Name {s}", "idea") for s in "abc"] + [_new("r", "Some bench", "resource")]}
+    out, dropped = review.check(claims, PAGES, ["idea", "question"])
+    assert [m["kind"] for m in out["mentions"]] == ["introduces", "introduces", "uses"]
+    assert any("not one this kb declares" in d for d in dropped)
+
+
+def test_a_known_name_is_reused_and_a_second_meaning_gets_its_own_slug():
+    have = {"chain-of-thought": {"type": "idea", "name": "Chain of thought", "also": ["CoT"]},
+            "gqa": {"type": "resource", "name": "GQA"}}
+    find = ledger_mod.Ledger(have).find
+    claims = {"title": "T", "mentions": [_m("cot-prompting"), _m("gqa")],
+              "new_concepts": [_new("cot-prompting", "CoT", "idea"), _new("gqa", "GQA", "idea", "GQA (grouped query attention) shares keys.")]}
+    out, _ = review.check(claims, PAGES, TYPES, have=have, find=find)
+    assert [m["concept"] for m in out["mentions"]] == ["chain-of-thought", "gqa-idea"]
+    assert list(out["new_concepts"]) == ["gqa-idea"]
+
+
+def test_other_pages_and_reserved_prefixes_are_not_taken():
+    claims = {"title": "T", "mentions": [_m("video-models-x"), _m("ada")],
+              "new_concepts": [_new("video-models-x", "Video models X", "idea"), _new("ada", "Ada", "idea")]}
+    out, _ = review.check(claims, PAGES, TYPES, taken={"ada"})
+    assert [m["concept"] for m in out["mentions"]] == ["models-x-video", "ada-idea"]
+
+
+def test_links_must_be_printed_in_the_paper():
+    pages = ["Code: https://github.com/octocat/har\nness and https://github.com/octocat/other-repo."]
+    assert review.printed_url("https://github.com/octocat/harness", pages)
+    assert not review.printed_url("https://github.com/octocat/other", pages)          # only part of a longer address
+    out, dropped = review.check({"title": "T", "links": [{"url": "https://github.com/octocat/harness", "what": "code"},
+                                                         {"url": "https://github.com/octocat/invented", "what": "code"}]}, pages, TYPES)
+    assert out["links"] == [{"url": "https://github.com/octocat/harness", "what": "code"}]
+    assert any("not printed" in d for d in dropped)
+
+
+def test_the_prompt_offers_declared_types_known_names_and_the_acronym_rule():
+    led = ledger_mod.Ledger({"clip": {"type": "resource", "name": "CLIP", "definition": "A model."}})
+    ctx = review.context_block(_cfg(types={"areas": ["agents"]}), "We use CLIP.", {"lora": {"type": "idea", "name": "LoRA"}}, led)
+    text = review.prompt_instructions({"reviewer": "Ada"}, ["idea", "question"], ctx)
+    assert "- clip [resource, waiting]: CLIP: A model." in text and "- lora [idea, page]: LoRA" in text
+    assert text.index("- clip") < text.index("- lora")                              # what the paper names comes first
+    assert "`math-tool`" not in text and "Spell out every acronym" in text and "{" + "types}" not in text
+
+
+def test_review_page_sections_in_order_without_numbers():
+    claims = {"raw": "raw/printed-docs/2026-x.pdf", "title": "Harness2", "review": 621, "review_date": "2026-11-27",
+              "url": "https://arxiv.org/abs/2610.14224", "authors": ["Octo Cat"], "organizations": ["Cat Lab"], "year": 2026,
+              "take": {"verdict": "Practical.", "liked": ["Open code"], "doubts": [], "own_work": []},
+              "summary": "Agents edit their harness.", "method": "M.", "results": ["Agents edit their harness.", "It works."],
+              "results_table": [{"benchmark": "WB", "setup": "k=1", "base": "64.2", "result": "75.7"}],
+              "figure": {"ref": "figure:abc/p0002/1", "label": "Figure 1", "caption": "The loop."},
+              "limitations": ["Cost."], "links": [{"url": "https://github.com/octocat/x", "what": "code"}]}
+    plan = {"raws": ["raw/printed-docs/2026-x.pdf", "raw/web-clips/x-post.md"], "hub": "series-x", "hub_row": 1,
+            "areas_resolved": ["agents"]}
+    page = review.render_paper({"reviewer": "Ada", "title": review.DEFAULT_TITLE}, claims, plan, {"series-x": "Series X"})
+    heads = [line[3:] for line in page.splitlines() if line.startswith("## ")]
+    assert heads == ["Ada's take", "How it works", "What it found", "Limits", "External links"]
+    assert "# Ada #621 – Harness2\n\n> Row 1 of [Series X](series-x.md)\n\nAgents edit their harness.\n\n## Ada's take" in page
+    assert "organizations: [Cat Lab]" in page and "source: arxiv:2610.14224" in page
+    assert "![Figure 1](figure:abc/p0002/1)\n\nThe loop." in page and page.count("Agents edit") == 1
+    assert "[Paper](https://arxiv.org/abs/2610.14224)" in page and "[Code](https://github.com/octocat/x)" in page
+    assert "Doubts" not in page

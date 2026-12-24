@@ -1,0 +1,197 @@
+"""Pages of a review kb, rendered from the concept ledger (kb_distillery.vault.concepts).
+
+A concept page is an opening paragraph, one block that fits its type, and the references: the reviews that say
+something about the concept ("Main references": one line, an exact quote and its page) and those that only name it
+("Also mentioned in"). The sections named by `MANAGED` are written again from the ledger every time; every other
+line of an existing page, `## My notes` included, stays as it is.
+"""
+import re
+
+from kb_distillery.graph import relations
+from kb_distillery.vault import frontmatter, links
+from kb_distillery.vault import concepts as ledger_mod
+from kb_distillery.vault.schema import TYPE_LABEL, TYPE_STATUS
+
+MAIN = "Main references"
+MAIN_QUESTION = "Main references: how each review answers it"
+ALSO = "Also mentioned in"
+VARIANTS = "Variants"
+CONNECTED = "Connected pages"
+SO_FAR = "From the reviews digested so far; others may mention it too."
+MANAGED = (MAIN, MAIN_QUESTION, ALSO, VARIANTS)
+AFTER = ("External links", "My notes")                     # a managed section new to a page goes before these
+
+
+def section_span(text, heading):
+    """(start, end) of `## heading` with its lines, up to the next `## `; None when the page has no such section."""
+    m = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, re.M)
+    if not m:
+        return None
+    nxt = re.search(r"^## ", text[m.end():], re.M)
+    return m.start(), m.end() + nxt.start() if nxt else len(text)
+
+
+def put_section(text, heading, body, before=AFTER):
+    """`text` with `## heading` holding `body`: replaced in place, added before the first of `before` (else at the
+    end) when missing, taken out when `body` is empty."""
+    span = section_span(text, heading)
+    if not body.strip():
+        return text if span is None else (text[:span[0]] + text[span[1]:]).rstrip("\n") + "\n"
+    block = f"## {heading}\n\n{body.strip()}\n"
+    if span is None:
+        spots = [s[0] for s in (section_span(text, h) for h in before) if s]
+        at = min(spots) if spots else len(text)
+        span = (at, at)
+    head, tail = text[:span[0]].rstrip("\n"), text[span[1]:].lstrip("\n")
+    return f"{head}\n\n{block}" + (f"\n{tail}" if tail else "")
+
+
+def set_relations(text, kinds, rels):
+    """The page with its `relations:` of these `kinds` replaced by `rels`; relations of other kinds stay."""
+    have = relations.parse_relations(text)
+    want = [r for r in have if r["kind"] not in kinds] + list(rels)
+    if want == have:
+        return text
+    if want:
+        return relations.set_relations(text, want)
+    return text.replace(relations.relations_block(text).rstrip("\n") + "\n", "", 1)
+
+
+def swap_relations(text, mine, rels):
+    """The page with the relations the ledger gave it before (`mine`: {(to, kind)}) replaced by `rels`. One written by
+    hand, or given a note, stays."""
+    have = relations.parse_relations(text)
+    kept = [r for r in have if r.get("note") or (r["to"], r["kind"]) not in mine]
+    pairs = {(r["to"], r["kind"]) for r in kept}
+    want = kept + [r for r in rels if (r["to"], r["kind"]) not in pairs]
+    if want == have:
+        return text
+    return relations.set_relations(text, want) if want else set_relations(text, {r["kind"] for r in have}, [])
+
+
+def _variants_of(led, slug):
+    """(base, [variants]) of a concept in this ledger."""
+    base = (led.concepts.get(slug) or {}).get("variant_of") or None
+    return base, sorted(s for s, c in led.concepts.items() if c.get("variant_of") == slug)
+
+
+_VARIANT_LINE = re.compile(r"^- (?:A variant of )?\[(?:[^\[\]\\]|\\.)*\]\(([^()\s/]+)\.md\)$")
+
+
+def _by_hand(text, heading, mine):
+    """What a section holds that the ledger did not write: all but the bare links to one of the slugs in `mine`."""
+    span = section_span(text, heading)
+    body = text[span[0]:span[1]].split("\n")[1:] if span else []
+    hits = [(line, _VARIANT_LINE.match(line)) for line in body]
+    return "\n".join(line for line, m in hits if not (m and m.group(1) in mine)).strip("\n")
+
+
+def _line(m, titles, main):
+    where = links.page_link(m["review"], titles)
+    if not main:
+        return f"- {where}: {m['says']}"
+    return f"- {where} · **{ledger_mod.KIND_LABELS.get(m['kind'], m['kind'])}** · {m['says']} “{m['quote']}” (p. {m['page']})"
+
+
+def references(led, slug, titles):
+    """(main lines, passing lines) of a concept, for the reviews that have a page."""
+    rows = [m for m in led.of(slug) if m["review"] in titles]
+    return ([_line(m, titles, True) for m in rows if m.get("role") == "main"],
+            [_line(m, titles, False) for m in rows if m.get("role") != "main"])
+
+
+def question_name(text):
+    from kb_distillery.ingest.draft import question_name as clip
+    return clip(text)
+
+
+def concept_name(slug, concept):
+    name = concept.get("name") or slug.replace("-", " ").capitalize()
+    return question_name(name) if concept.get("type") == "question" else name
+
+
+def _formula(concept):
+    f = concept.get("formula") or {}
+    if not f.get("latex"):
+        return ""
+    symbols = "\n".join(f"- ${k.strip().strip('$')}$: {v}" for k, v in (f.get("symbols") or {}).items())
+    return f"$$\n{f['latex']}\n$$" + (f"\n\n{symbols}" if symbols else "")
+
+
+def _own_block(concept):
+    """[(heading, body)] of what a new page of this type says besides its opening and its references."""
+    t = concept.get("type")
+    if t == "question":
+        return [("Question", concept.get("name") or "")]    # lint requires it on every question page
+    if t == "resource":
+        return [("An example", concept.get("example") or ""), ("How it is scored", concept.get("scoring") or "")]
+    return [("Formula" if t == "math-tool" else "Key formula", _formula(concept))]
+
+
+def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, before=None):
+    """A concept's page: a new one from the ledger, or the existing page with its managed sections written again.
+    `before`: the ledger the existing page was written from; variants and relations it does not hold were added by
+    hand and stay."""
+    concept = led.concepts.get(slug) or {}
+    ctype = concept.get("type") or "idea"
+    if existing is None:
+        status = [s for s in ("seed", "open") if s in TYPE_STATUS.get(ctype, ())]
+        name = concept_name(slug, concept)
+        title = frontmatter.title_line(name)
+        text = "\n".join(["---", f"type: {ctype}", "layer: concept", *([title] if title else []),
+                          f"area: [{area or ''}]", *(f"maturity: {s}" for s in status[:1]), "---", "", f"# {name}", "",
+                          concept.get("definition") or "", ""])
+        if concept.get("also"):
+            text += f"\nAlso called: {', '.join(concept['also'])}.\n"
+        for heading, body in _own_block(concept):
+            text = put_section(text, heading, body)
+    else:
+        text = existing
+    main, also = references(led, slug, titles)
+    if main:
+        main = [SO_FAR + "\n", *main]
+    text = put_section(text, MAIN_QUESTION if ctype == "question" else MAIN, "\n".join(main),
+                       before=(ALSO, VARIANTS, *AFTER))
+    text = put_section(text, ALSO, "\n".join(also), before=(VARIANTS, *AFTER))
+    base, variants = _variants_of(led, slug)
+    was_base, were = _variants_of(before or ledger_mod.Ledger(), slug)
+    lines = [f"- A variant of {links.page_link(base, titles)}"] if base in titles else []
+    lines += [f"- {links.page_link(s, titles)}" for s in variants if s in titles]
+    hand = _by_hand(text, VARIANTS, {base, *variants, was_base, *were})
+    gap = "\n" if hand.startswith("- ") else "\n\n"
+    text = put_section(text, VARIANTS, gap.join(x for x in ("\n".join(lines), hand) if x))
+    if "variant-of" in edge_kinds:
+        text = swap_relations(text, {(was_base, "variant-of")}, [{"to": base, "kind": "variant-of", "note": ""}] if base in titles else [])
+    return text
+
+
+def connected(led, review, titles):
+    """The body of a review's "Connected pages": its concepts that have a page, then the names of those that wait."""
+    rows, waiting = [], []
+    mine = led.by_review(review)
+    order = {k: i for i, k in enumerate(ledger_mod.KINDS)}
+    for slug, m in sorted(mine.items(), key=lambda kv: (kv[1].get("role") != "main", order.get(kv[1].get("kind"), 9), kv[0])):
+        concept = led.concepts.get(slug) or {}
+        if slug in titles:
+            verb = ledger_mod.KIND_LABELS.get(m.get("kind"), "") if m.get("role") == "main" else "Mentioned"
+            label = TYPE_LABEL.get(concept.get("type"), "")
+            rows.append(f"- {links.page_link(slug, titles)}" + (f" ({label})" if label else "") + f" · **{verb}** · {m['says']}")
+        else:
+            waiting.append(concept_name(slug, concept))
+    out = "\n".join(rows)
+    if waiting:
+        out += ("\n\n" if out else "") + "Named here, without a page yet: " + "; ".join(waiting) + "."
+    return out
+
+
+def review_relations(led, review, titles, edge_kinds):
+    """The review page's `relations:`: its main mentions of concepts that have a page, of kinds the kb declares."""
+    return [{"to": slug, "kind": m["kind"], "note": ""} for slug, m in sorted(led.by_review(review).items())
+            if m.get("role") == "main" and slug in titles and m.get("kind") in edge_kinds]
+
+
+def refresh_review(text, led, review, titles, edge_kinds, before=None):
+    """A review page with its connected pages and relations written again from the ledger; `before` as in concept_page."""
+    text = put_section(text, CONNECTED, connected(led, review, titles))
+    old = (before or ledger_mod.Ledger()).by_review(review)
+    return swap_relations(text, {(c, m.get("kind")) for c, m in old.items()}, review_relations(led, review, titles, edge_kinds))

@@ -291,6 +291,7 @@ KNOWLEDGE_PATHS = [
     "meta/chats/",
     "meta/views.json",  # pinned graph views (kb_distillery.vault.views); written only by `ops view`
     "meta/favorites.json",  # favorite pages (kb_distillery.vault.favorites); written only by `ops favorite`
+    "meta/concepts.jsonl",  # the review profile's concept ledger (kb_distillery.vault.concepts); written by a digest
     "meta/protect.json",    # protected pages (kb_distillery.vault.protect); written only by `ops protect`
 ]
 
@@ -391,7 +392,7 @@ assert SCHEMA_VERSION == _KB_SCHEMA_VERSION, "kb_distillery.config.kb.SCHEMA_VER
 # What undo/restore may rewrite. Never raw/ (immutable, PDFs untracked), think/
 # (human-owned), wiki/log.md (append-only) or generated files such as wiki/index.md (lint regenerates them).
 RESTORABLE_PATHS = ["wiki/", "meta/aliases.tsv", "meta/chats/", "meta/views.json", "meta/favorites.json",
-                    "meta/protect.json"]
+                    "meta/protect.json", "meta/concepts.jsonl"]
 RESTORE_EXCLUDED_GLOBS = (f"{WIKI_DIR}/**/index.md",)      # git pathspecs for every section index
 RESTORE_EXCLUDED = (INDEX_REL, LOG_REL)      # inside wiki/, but generated / append-only: undo and restore never rewrite them (nor any section index: `is_index_path`)
 

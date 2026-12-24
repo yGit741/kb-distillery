@@ -92,6 +92,53 @@ python3 -m kb_distillery.search.query mocs                      # topic pages (t
 
 Workflow: `wiki/index.md` (root) → the one `wiki/<type>/index.md` section you need → `candidates` → read 3–8 pages → synthesize. Not the same as `kb_distillery.ingest resolve` (ingest dedup).
 
+## Review profile
+
+A kb whose sources are reviews of papers (each series row holds a paper and a reviewer's post about it) digests them
+with `[digest] profile = "review"`. Other kbs are not affected by anything in this section.
+
+```toml
+[digest]
+profile = "review"
+[digest.review]
+reviewer = "Ada"          # titles and "Ada's take"
+min_reviews = 2           # reviews of different papers a concept needs for a page
+
+[types]
+order = ["resource", "math-tool"]       # added to the kit's order
+source_fields = ["organizations"]
+labels = { paper = "Review" }           # what the app calls a `paper` page
+
+[types.concept.resource]
+label = "Resource"
+prefix = ""
+[types.concept.math-tool]
+label = "Math tool"
+prefix = ""
+
+[edges]
+types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the research kit
+```
+
+- **Types.** A digest names concepts of four types: `idea`, `question`, `resource` (a model, dataset or benchmark) and
+  `math-tool`. It uses only the ones the kb declares.
+- **Concept ledger.** `meta/concepts.jsonl` holds every concept the reviews name and what each review says about it
+  (main or passing, relation, quote, page, one line). Digesting a review again replaces its lines. The file is
+  knowledge: it is committed with the digest, and undo restores it with the pages.
+- **The bar for a page.** A concept waits in the ledger until 2 reviews of different papers name it (`min_reviews`). An
+  idea or question also needs one review that is mainly about it, a math tool two papers that really use it. The digest
+  that meets the bar writes the page with all references so far and adds the link to the earlier reviews. The fill
+  prompt lists the waiting names too, so a later review reuses them.
+- **Concept page.** An opening paragraph, one block by type (formula, question, example and scoring), then "Main
+  references" (one line, an exact quote and its page), "Also mentioned in" (one line) and "Variants". These reference
+  sections are written again from the ledger at every digest; edit the rest of the page freely.
+- **Review page.** A summary, the reviewer's take, how it works, what it found (one table, one figure), limits,
+  connected pages (then the names without a page) and links printed in the paper.
+- **Checks.** A quote must be in the paper's text, else the mention counts as passing; a passing mention must be named
+  in the paper or the post; a link must be printed in the paper. Lint warns when a concept page's title holds an
+  acronym that its first sentence does not spell out.
+- **LLM calls.** One per review: `ingest extract <session> --fill --backend subscription|api|batch`.
+
 ## Distill think
 
 Human writes in `think/*.md` (schema-free). Distill produces a transient `wiki/distilled-think-*.md` for review, then patches the public KB on apply.

@@ -4,6 +4,15 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- Review profile (`[digest] profile = "review"`): digests keep a concept ledger, `meta/concepts.jsonl`. A concept gets its page when enough reviews of different papers name it (`min_reviews`), with the references of all of them. Two new concept types, `resource` and `math-tool`, can be declared in `kb.toml`.
+- `[types] labels` in `kb.toml` gives a type of the kit another display name.
+
+### Changed
+
+- Review profile: a shorter review page, and concept pages made of an opening paragraph, one block by type and references. Knowledge bases without the profile digest as before.
+
 ### Removed
 
 - The `inbox-pickup` flag and the nightly inbox pull it turned on (it was off by default). Run `distill kb inbox pull` to import what the site's inbox holds.

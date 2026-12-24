@@ -3,6 +3,7 @@ import os
 import re
 from kb_distillery.config import pages as page_conventions
 from kb_distillery.vault import links as page_links
+from kb_distillery.vault import summary
 
 TOKEN = re.compile(r"[a-z0-9]+")
 
@@ -53,6 +54,9 @@ def extract_section(text, heading):
 def claim_text(slug, fm, text):
     """Extract comparable claim snippets for coherence checks."""
     t = fm.get("type", "")
+    lead = summary.opening(text)                 # a page of the review profile says its point in its opening paragraph
+    if lead:
+        return lead[:4000]
     parts = []
     if t in ("paper", "part"):
         body = text.split("\n---", 1)[-1] if text.startswith("---") else text
