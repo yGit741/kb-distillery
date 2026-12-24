@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider, type DataSource } from "@/api";
 import { withFlag } from "@/flags/testing";
@@ -417,6 +417,10 @@ describe("legends", () => {
     expect(screen.getByRole("button", { name: /^Review/ })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(screen.getByRole("button", { name: /^Resource/ }));
     expect([...useGraphUi.getState().shownTypes!].sort()).toEqual(["idea", "paper", "resource"]);
+    // with every concept type hidden their names stay in the bar, to bring them back
+    cleanup();
+    mount(fakeServer(), { nodes: pages, visible: new Set(["p1"]), schema: own, shownTypes: new Set(["paper"]) });
+    expect(screen.getByRole("button", { name: /^Idea/, hidden: true })).toBeInTheDocument();
   });
 
   it("two clicks on the same spot open and close the colour legend, and never hide the name under the pointer", async () => {

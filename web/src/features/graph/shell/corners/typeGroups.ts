@@ -30,11 +30,8 @@ export function pluralize(label: string): string {
 
 const MARK_LABEL: Readonly<Record<string, string>> = Object.fromEntries(MARK_KEY.map((k) => [k.mark, k.label]));
 
-/** The kb gave this type a name of its own (`[types] labels`, a paper shown as "Review"). */
-const renamed = (r: TypeRow): boolean => r.id !== "part" && r.label.toLowerCase() !== r.id.replace(/-/g, " ").toLowerCase(); // a part is "Book part" in every kb
-
-/** Group rows that share an icon, in the order each icon first appears. Sources group by glyph, everything else by mark. */
-export function groupTypes(rows: readonly TypeRow[]): TypeGroup[] {
+/** Group rows that share an icon, in the order each icon first appears. Sources group by glyph, everything else by mark. `ownNames`: a source type alone in its group goes by its own label. */
+export function groupTypes(rows: readonly TypeRow[], ownNames = false): TypeGroup[] {
   const by = new Map<string, TypeRow[]>();
   for (const r of rows) {
     // a non-source type that still has the fallback mark (a kit type not yet registered) stands alone
@@ -48,7 +45,7 @@ export function groupTypes(rows: readonly TypeRow[]): TypeGroup[] {
       key,
       id: first.id,
       // a source icon always reads as its plural name; a lone concept or collection type keeps its own label
-      label: members.length === 1 && first.layer !== "source" ? typeName(first) : pluralize(members.length === 1 && renamed(first) ? first.label : shared),
+      label: members.length === 1 && first.layer !== "source" ? typeName(first) : pluralize(members.length === 1 && ownNames ? first.label : shared),
       total: members.reduce((n, r) => n + r.total, 0),
       shown: members.every((r) => r.shown),
       members,

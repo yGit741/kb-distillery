@@ -28,7 +28,7 @@ class GraphNode(ApiModel):
 class GraphLink(ApiModel):
     source: str
     target: str
-    kind: str = "wikilink"               # wikilink | related | book
+    kind: str = "wikilink"               # wikilink | related | book | mention (a review kb: in passing, not drawn)
 
 
 class GraphRelation(GraphLink):

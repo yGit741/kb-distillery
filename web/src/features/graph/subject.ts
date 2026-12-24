@@ -30,17 +30,20 @@ const typesOf = (schema: GraphSchema, layer: string): string[] => schema.types.f
 
 /** `shownTypes === null` draws every type, sources included. */
 export function subjectOf(schema: GraphSchema, shownTypes: ReadonlySet<string> | null, by?: ColorBy): GraphSubject {
+  // a kb of reviews draws its concepts with the reviews that share them: that is its Concepts view, every type on too
+  if (schema.startTypes && (!shownTypes || typesOf(schema, "concept").some((t) => shownTypes.has(t)))) return by === "support" ? "health" : "concepts";
   if (!shownTypes) return "sources";
-  // a kb of reviews draws its concepts with the reviews that share them: that is its Concepts view
-  if (schema.startTypes && typesOf(schema, "concept").some((t) => shownTypes.has(t))) return by === "support" ? "health" : "concepts";
   if (typesOf(schema, "source").some((t) => shownTypes.has(t))) return "sources";
   return by === "support" ? "health" : "concepts";
 }
 
 /** The types a view draws, starting from what is drawn now: the concept types the user chose stay as they are. */
 export function typesFor(subject: GraphSubject, schema: GraphSchema, shownTypes: ReadonlySet<string> | null): Set<string> {
-  if (schema.startTypes && subject === "concepts") return new Set(schema.startTypes);
   const concepts = typesOf(schema, "concept");
+  if (schema.startTypes && subject === "concepts") {
+    const chosen = concepts.filter((t) => shownTypes?.has(t));
+    return new Set(chosen.length ? [...chosen, ...schema.startTypes.filter((t) => !concepts.includes(t))] : schema.startTypes);
+  }
   const kept = concepts.filter((t) => !shownTypes || shownTypes.has(t));
   const base = kept.length ? kept : concepts;
   if (subject !== "sources") return new Set(base);

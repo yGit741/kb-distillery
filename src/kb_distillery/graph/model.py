@@ -103,7 +103,7 @@ def to_graph(snapshot, config=None):
                    __labels__=labels or {"Page"})
     for l in snapshot.get("links", []):
         if l["source"] in g and l["target"] in g:
-            kind = config["labels"].get(l.get("kind", "wikilink"), _label(l.get("kind", "")).upper())
+            kind = config["labels"].get("wikilink" if l.get("kind") == "mention" else l.get("kind", "wikilink"), _label(l.get("kind", "")).upper())
             add_edge(g, l["source"], l["target"], kind, via=l.get("kind", ""), origin="computed")
             if kind in config["symmetric"]:
                 add_edge(g, l["target"], l["source"], kind, via=l.get("kind", ""), origin="computed")

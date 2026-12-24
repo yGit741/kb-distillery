@@ -5,6 +5,7 @@ import { DEFAULT_PREFS, useGraphUi } from "./store";
 import { withFlag } from "@/flags/testing";
 import { applySubject, colourFor, settledColour, sideOffset, sourceCounts, subjectOf, subjectWord, typesFor } from "./subject";
 import { node } from "./fixtures";
+import { toModel } from "./types";
 
 const schema = parseSchema({
   types: [
@@ -187,6 +188,14 @@ describe("a kb of reviews", () => {
     expect(subjectOf(reviews, new Set(["paper"]))).toBe("sources");
     expect([...typesFor("concepts", reviews, new Set(["paper"]))]).toEqual(["idea", "paper"]);
     expect([...typesFor("sources", reviews, open)]).toEqual(["paper"]);
+    // every type switched on is still this view, and the types chosen by hand stay
+    expect(subjectOf(reviews, null)).toBe("concepts");
+    expect([...typesFor("concepts", reviews, new Set(["idea", "resource"]))]).toEqual(["idea", "resource", "paper"]);
+  });
+  it("draws no line for a passing mention", () => {
+    const link = (target: string, kind: string) => ({ source: "p", target, kind });
+    const snap = { nodes: [], links: [link("a", "wikilink"), link("b", "mention")], concept_links: [], schema: {} } as unknown as Parameters<typeof toModel>[0];
+    expect(toModel(snap).links.map((l) => l.target)).toEqual(["a"]);
   });
   it("changes nothing where the kb names no opening types", () => {
     expect(schema.startTypes).toBeUndefined();

@@ -43,7 +43,8 @@ def _review(root):
 
 
 def _pairs(snap):
-    return {frozenset((x["source"], x["target"])) for x in snap["links"]}
+    """The pairs the graph draws a line between."""
+    return {frozenset((x["source"], x["target"])) for x in snap["links"] if x["kind"] != "mention"}
 
 
 ALL = {frozenset(p) for p in (("paper-a", "bench"), ("paper-b", "bench"), ("paper-a", "merge"), ("bench", "merge"), ("paper-b", "by-hand"))}
@@ -55,7 +56,8 @@ def test_only_main_references_get_a_line(root):
     snap = snapshot.build_graph_snapshot()
     assert _pairs(snap) == MAIN                                  # a link added by hand, and one between concepts, stay
     degree = {n["id"]: (n["inDegree"], n["outDegree"]) for n in snap["nodes"]}
-    assert degree["bench"] == (1, 2) and degree["merge"] == (1, 0)
+    assert degree["merge"] == (2, 1)                             # a passing mention still counts as a link
+    assert {frozenset((x["source"], x["target"])) for x in snap["links"]} == ALL
 
 
 def test_it_opens_on_reviews_ideas_and_questions(root):
@@ -67,6 +69,7 @@ def test_it_opens_on_reviews_ideas_and_questions(root):
 def test_a_kb_without_the_profile_draws_every_link_and_names_no_opening_types(root):
     snap = snapshot.build_graph_snapshot()
     assert _pairs(snap) == ALL and "start_types" not in snap["schema"]
+    assert {x["kind"] for x in snap["links"]} == {"wikilink"}
 
 
 def test_a_changed_ledger_redraws_the_lines(root):

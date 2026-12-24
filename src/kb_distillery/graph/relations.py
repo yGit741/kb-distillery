@@ -343,7 +343,7 @@ def build(pages, nodes, links, concept_links, config, root=None):
     titles = {n["id"]: n.get("title", "") for n in nodes}
     layer_of = {n.get("type", ""): n.get("layer", "") for n in nodes}
     mentions = [_edge(l["source"], l["target"], MENTIONS, COMPUTED)
-                for l in links if l.get("kind") in ("wikilink", "related")]
+                for l in links if l.get("kind") in ("wikilink", "related", "mention")]
     mentioned = {_pair(e["source"], e["target"]) for e in mentions}
     shares = [_edge(c["source"], c["target"], SHARES_SOURCE, COMPUTED,
                     f"{c['shared']} shared source{'s' if c['shared'] != 1 else ''}", float(c["shared"]))

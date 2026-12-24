@@ -135,7 +135,8 @@ def _part_info(fm):
 
 
 def _passing(root):
-    """{concept, review} pairs of a review kb whose review only names the concept: linked on the pages, no line here."""
+    """{concept, review} pairs of a review kb whose review only names the concept: their link has the kind `mention`,
+    which counts like any link and is not drawn."""
     try:
         ledger = concepts.load(root)
     except concepts.LedgerError as e:
@@ -212,13 +213,7 @@ def build_graph_snapshot(layer=None, view=None, relations=None):
     pages = load_pages(root)
     review = concepts.review_kb(root)
     passing = _passing(root) if review else set()
-
-    def outbound_of(slug, fm, text):
-        out = outbound_links(text, fm)
-        return {t for t in out if frozenset((slug, t)) not in passing} if passing else out
     inbound = inbound_index(pages)
-    if passing:
-        inbound = {s: {t for t in ts if frozenset((s, t)) not in passing} for s, ts in inbound.items()}
     dates = _dates_for(root)
     if not dates and os.environ.get(DATES_ENV):   # a share build's export has no history: its dates come in a file
         import json
@@ -261,7 +256,7 @@ def build_graph_snapshot(layer=None, view=None, relations=None):
                 "areas": node_areas,
                 "year": _year(slug, fm),
                 "inDegree": len(inbound.get(slug, set())),
-                "outDegree": len(outbound_of(slug, fm, text) & set(pages)),
+                "outDegree": len(outbound_links(text, fm) & set(pages)),
                 "path": rel,
                 # when the page came into the vault and last changed (git); "" without history, never a guess
                 "added": dates.get(rel, ("", ""))[0],
@@ -269,13 +264,13 @@ def build_graph_snapshot(layer=None, view=None, relations=None):
                 "preview": _preview(text),
                 "properties": _properties(
                     frontmatter.effective(fm, text), slug, len(inbound.get(slug, set())),
-                    len(outbound_of(slug, fm, text) & set(pages)),
+                    len(outbound_links(text, fm) & set(pages)),
                 ),
             }
         )
 
     for slug, (rel, fm, text) in pages.items():
-        outbound = outbound_of(slug, fm, text)
+        outbound = outbound_links(text, fm)
         for target in sorted(outbound):
             if target not in pages:
                 continue
@@ -284,6 +279,8 @@ def build_graph_snapshot(layer=None, view=None, relations=None):
                 continue
             link_keys.add(key)
             kind = "related" if target in _related_set(fm) and target not in _wikilink_set(text) else "wikilink"
+            if frozenset((slug, target)) in passing:
+                kind = "mention"
             links.append({"source": slug, "target": target, "kind": kind})
         book = str(fm.get("book") or "") if fm.get("type") == "part" else ""
         if book in pages and (slug, book) not in link_keys:      # a part always hangs off its book
@@ -301,7 +298,7 @@ def build_graph_snapshot(layer=None, view=None, relations=None):
         "nodes": nodes,
         "links": links,
         "schema": _schema(view.types if view else None, review),
-        "concept_links": concept_links(nodes, links),
+        "concept_links": concept_links(nodes, [x for x in links if x["kind"] != "mention"]),
         "facets": {
             "types": sorted(types),
             "maturities": sorted(maturities),
