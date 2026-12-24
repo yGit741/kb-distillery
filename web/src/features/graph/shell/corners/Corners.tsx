@@ -1,25 +1,32 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Sparkles } from "lucide-react";
+import { Brain, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDataSource } from "@/api";
 import { useFlag } from "@/flags/useFlag";
+import { useTheme } from "@/theme/theme";
 import { useUi } from "@/app/ui-store";
 import { cn } from "@/lib/utils";
 import { useApiQuery } from "@/lib/useApiQuery";
 import { useKb } from "@/lib/store";
 import { useCapabilities } from "../capabilities";
-import { useTheme } from "@/theme/theme";
 import { colorChannel, COLOR_TITLE } from "../../encoding/channels";
 import type { ToolHost } from "../../hostContext";
 import { layerGroups, type LayerGroup, type TypeRow } from "../../legendModel";
 import { predicateFn } from "../../publicPredicate";
-import type { GraphSchema } from "../../schema";
+import { defaultTypes, type GraphSchema } from "../../schema";
 import { useGraphUi } from "../../store";
 import { useFavorites } from "../../favorites/store";
-import { effectiveColorBy, METRIC_COLORS, RAMP_BY } from "../../style";
+import { BAR_BY, colorKey, effectiveColorBy, neutralRamp, RAMP_BY, RAMP_MEANING, RAMP_STEPS, useAreaPalette } from "../../style";
+import { dimensionsFor, withTopic, type GraphSubject } from "../../colourDimensions";
+import { useEmbedding } from "../../embedding/EmbeddingLayer";
+import { applyEmbed, embedSpec, leaveEmbed, sameEmbed, SUGGESTED, useEmbedView } from "../../embedding/store";
+import { liveEdgeStory } from "../../storyEdges";
+import { storyById, storyOffered } from "../../lab/views";
+import { applySubject, subjectOf } from "../../subject";
+import { SubjectToggle } from "./SubjectToggle";
 import type { GNode } from "../../types";
 import { ago, chatWhen, defaultFetch, listRecent, listSessions, listViews, pinView, renameView, unpinView, type Fetcher, type SessionRow } from "./api";
-import { ActionPill, CornerButton, MoreButton, PillAction, PushPin } from "./CornerButton";
+import { ActionPill, CornerButton, LinePin, MoreButton, PillAction, PushPin } from "./CornerButton";
 import { ColourDots } from "./ColourDots";
 import { useCorners, type Layer } from "./cornersStore";
 import { Fan, type FanCard } from "./Fan";
@@ -32,14 +39,26 @@ import { SEARCH_LINE_H, useShellTop } from "../layout";
 import { useShellStore } from "../shellStore";
 import { browserSessions, newChat, resumeSession } from "./sessions";
 import { useShellTour } from "./shellTour";
+import { useViewsTour } from "./viewsTour";
 import { ThinkIcon } from "./ThinkIcon";
 import { TypesCard } from "./TypesCard";
+import { PinLoop, type LoopCard } from "./PinLoop";
+import { artifactThumb } from "./Thumb";
+import { aboutArtifactView, aboutCitations, aboutEvidence, aboutSemantics } from "./viewAbout";
+import { useChatDock } from "../../tools/chatDockStore";
+import { QuickList, type QuickRow } from "./QuickList";
 import { useSparkPanel } from "../sparkPanelStore";
 import { useLayers } from "../../layers/store";
 import { applySpec, captureSpec, recognisedV1, suggestName } from "./viewSpec";
+import { leaveArtifacts, useArtifactLayer } from "../../artifacts/store";
+import type { ArtifactView } from "../../artifacts/types";
 
 export interface CornersProps {
   nodes: readonly GNode[];
+  /** the typed relation kinds the graph has: a view drawn from one (Citations: `cites`) is offered only with it */
+  relationKinds?: ReadonlySet<string>;
+  /** how many relations of each kind the graph has (the "?" of a view drawn from one says so) */
+  relationCounts?: ReadonlyMap<string, number>;
   visible: ReadonlySet<string>;
   schema: GraphSchema;
   /** the types drawn (null = every type) */
@@ -55,6 +74,27 @@ export interface CornersProps {
 }
 
 const LAYER_ORDER = ["concept", "collection", "source"] as const;
+/** flag graph-corners: the graph's own views, first in the pin's loop */
+const LEAD_VIEWS: readonly LoopCard[] = [
+  { id: "concepts", name: "Concepts", hint: "Concepts and the links between them", thumb: "concepts" },
+  { id: "sources", name: "Sources", hint: "Your sources: which kinds feed your concepts, and how much of each is digested", thumb: "sources" },
+  { id: "citations", name: "Citations", hint: "Papers joined by who cites whom", thumb: "citations" },
+  // the embedding view: pages placed by meaning (the meaning map), offered once the kb has an embedding
+  { id: "map", name: "Semantics", hint: "Pages placed by meaning, from the embedding", meta: "Embedding based", thumb: "map" },
+];
+/** flag graph-corners: three placeholder views after the pinned ones, keeping the loop's shape until more are pinned */
+const PLACEHOLDER_VIEWS: readonly LoopCard[] = ["V1", "V2", "V3"].map((name) => ({ id: `placeholder-${name.toLowerCase()}`, name, hint: `${name}: a placeholder for a view to come` }));
+/** flag graph.artifacts: the views tucked under a layer's card (Semantics is drawn on the concepts; Sources has none) */
+const PILE_OF: Readonly<Record<string, readonly string[]>> = { concepts: ["map"], sources: [] };
+/**
+ * flag graph.artifacts: the card of the intermediate layers, what is computed between the sources and the concepts: a
+ * template's artifact views, Evidence, and Citations (the papers' reference lists). It is not a view itself: it opens
+ * the first view under it.
+ */
+const INTERMEDIATE = "intermediate";
+const ARTIFACT_LAYER = "Intermediate layers";
+const NO_ROWS: readonly TypeRow[] = [];
+const NO_VIEWS: readonly ArtifactView[] = [];
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && t.matches("input, textarea, select, [contenteditable=true]");
 const BTN_ID = { pins: "corner-pins", think: "corner-think", agent: "corner-agent" } as const;
 const MORE = 6; // gap between a corner button and its "..."
@@ -66,16 +106,25 @@ const MORE = 6; // gap between a corner button and its "..."
  * Rules: the pinned list closes both fans and a fan closes the list; the two fans may be open together; Esc
  * closes the topmost layer; a click anywhere else closes all.
  */
-export function Corners({ nodes, visible, schema, shownTypes, stats, host, applyView, showPicked, fetchImpl }: CornersProps) {
+export function Corners({ nodes, relationKinds, relationCounts, visible, schema, shownTypes, stats, host, applyView, showPicked, fetchImpl }: CornersProps) {
   const f = fetchImpl ?? defaultFetch;
   const ds = useDataSource();
   const qc = useQueryClient();
   const ui = useGraphUi();
-  const theme = useTheme((s) => s.theme);
+  // flag graph-corners: four raised discs with line icons, and the graph's one theme switch in the bottom-right corner
+  const discs = useFlag("graph-corners");
+  // flag graph-corners: the legend opens on every page load, whatever an earlier visit folded
+  useEffect(() => {
+    if (discs) useCorners.getState().openLegendsOnce();
+  }, [discs]);
   const caps = useCapabilities();
   const server = ds.kind === "http" && caps.saveViews;
   const sparkChat = useFlag("spark-chat");
   const intent = useFlag("graph-intent");
+  // flag graph.artifacts: the artifact layer's views, the loop of one card per layer, the snapshot's view stack
+  const artFlag = useFlag("graph.artifacts");
+  // flag knowledge-health: Health is a lens on concepts (typed "health"); the switch stays Concepts / Sources
+  const health = useFlag("knowledge-health") && intent;
   const favSlugs = useFavorites((s) => s.slugs);
   const pinFanFlag = useFlag("pin-fan");
   // flag pin-fan: the pinned corner is a fan like Think and Agent, and the views panel steps aside
@@ -85,6 +134,8 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
   const menu = useCorners((s) => s.menu);
   const edit = useCorners((s) => s.edit);
   const activeView = useCorners((s) => s.activeView);
+  const pile = useCorners((s) => s.pile);
+  const about = useCorners((s) => s.about);
   const { toggle, openMenu, closeMenu, closeTop, closeAll, setActive } = useCorners.getState();
   const shellTop = useShellTop();
   const pinsOpen = order.includes("pins");
@@ -95,19 +146,31 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
 
   // ---- the screen's height: how many cards a fan may show, where the legend can sit
   const [areaHeight, setAreaHeight] = useState(() => (typeof window === "undefined" ? 800 : Math.max(320, window.innerHeight - 48)));
+  const [areaWidth, setAreaWidth] = useState(() => (typeof window === "undefined" ? 1280 : window.innerWidth));
   useEffect(() => {
     const el = root.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => el.clientHeight && setAreaHeight(el.clientHeight));
+    const ro = new ResizeObserver(() => {
+      if (el.clientHeight) setAreaHeight(el.clientHeight);
+      if (el.clientWidth) setAreaWidth(el.clientWidth);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   const cap = fanCapacity(areaHeight);
+  // flag graph.artifacts: the colour legend stands on the right edge and is as wide as its names, so an unfolded row stops before it
+  const [legendWidth, setLegendWidth] = useState(0);
 
   // ---- data
   const views = useQuery({ queryKey: ["corners", "views"], queryFn: () => listViews(f), enabled: server && pinsOpen, staleTime: 0 });
   // flag pin-fan; without the gallery (graph-intent off) a fan cannot reach views past its room, so that kb keeps the list
   const pinFan = pinFanFlag && (intent || (views.data?.length ?? 0) <= cap - 1);
+  // flag ui.embedding-views: the embedding behind the topic colouring and the three suggested views
+  const embedding = useEmbedding().report;
+  const suggestions = useMemo(
+    () => (server && embedding ? SUGGESTED.filter((sg) => !(views.data ?? []).some((v) => sameEmbed(v.spec, embedSpec(sg.view)))) : []),
+    [server, embedding, views.data],
+  );
   // a shared site has no server: its saved views are baked into the page and only opened here
   const readOnlyPins = !server && caps.readViews && ds.kind === "embedded";
   const sharedViews = useApiQuery(["views"], (d) => d.listViews(), { enabled: readOnlyPins && pinsOpen, retry: false });
@@ -145,6 +208,13 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
   const target = menu?.owner === "pins" ? (menu.id ?? activeView) : null;
   const targetView = views.data?.find((v) => v.id === target);
   const deps = useMemo(() => ({ applyView, showPicked }), [applyView, showPicked]);
+  const applySuggested = useCallback(
+    (view: (typeof SUGGESTED)[number]["view"]) => {
+      setActive(null);
+      if (!applySpec(embedSpec(view, view === "map" ? useEmbedView.getState().axes : undefined), deps)) setNotice("Nothing in this view can be restored here");
+    },
+    [deps, setActive],
+  );
   const pin = async (name: string) => {
     try {
       const res = await pinView(f, name, captureSpec(useGraphUi.getState(), intent ? useLayers.getState().stack : undefined) as unknown as Record<string, unknown>);
@@ -226,11 +296,18 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
     const cards = list.map((v) => ({ key: v.id, title: v.name, meta: v.id === activeView ? "open" : ago(v.created) }));
     const room = cap - 1;
     const rows = list.length > room && openGallery ? [...cards.slice(0, room - 1), { key: "__all", title: "All views", meta: String(list.length) }] : cards.slice(0, room);
-    return [fresh, ...rows];
-  }, [pinFan, views.data, activeView, cap, openGallery]);
+    // the embedding views, dashed, while they are not pinned (only as many as there is room for)
+    const sug: FanCard[] = suggestions.map((sg) => ({ key: `__sug-${sg.view}`, title: sg.name, meta: "from meaning", suggested: true, hint: sg.hint }));
+    return [fresh, ...rows, ...sug.slice(0, Math.max(0, room - rows.length))];
+  }, [pinFan, views.data, activeView, cap, openGallery, suggestions]);
   const pickPin = (key: string) => {
     if (key === "__new") return useCorners.getState().startEdit({ kind: "pin" });
     if (key === "__all") return openGallery?.();
+    const sg = SUGGESTED.find((x) => key === `__sug-${x.view}`);
+    if (sg) {
+      toggle("pins");
+      return applySuggested(sg.view);
+    }
     const v = views.data?.find((x) => x.id === key);
     if (!v) return;
     toggle("pins");
@@ -243,6 +320,27 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
     toggle("think");
     if (key === "__all") host.go("/think");
     else host.go("/think", { note: key });
+  };
+  // flag graph-corners: the quick lists under the spark and the brain (every chat or note, newest first)
+  const chatQuick = useMemo<QuickRow[]>(() => chatRows.map((r) => ({ key: r.id, title: r.title, meta: chatWhen(r), running: !!r.live || r.status === "running" })), [chatRows]);
+  const noteQuick = useMemo<QuickRow[]>(
+    () => [...(think.data?.notes ?? [])].sort((a, b) => b.mtime - a.mtime).map((n) => ({ key: n.name, title: n.name.replace(/\.md$/, ""), meta: ago(new Date(n.mtime * 1000).toISOString()) })),
+    [think.data],
+  );
+  const askNew = (text: string) => {
+    toggle("agent");
+    useChatDock.getState().ask(text);
+  };
+  // the list stays open (with what was typed) until the thought is saved, so a failed save loses nothing
+  const writeThought = (text: string) => {
+    void ds
+      .captureThink(text)
+      .then(() => {
+        if (useCorners.getState().has("think")) toggle("think");
+        setNotice("Saved to your Think inbox");
+        void qc.invalidateQueries({ queryKey: ["think"] });
+      })
+      .catch(() => setNotice("Could not save the thought"));
   };
   const pickAgent = (key: string) => {
     toggle("agent");
@@ -283,7 +381,8 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
 
   // ---- the legends (what the old Legend showed, now in the right-edge dots and the bottom card)
   const by = effectiveColorBy(ui.colorBy);
-  const ramp = RAMP_BY.has(by) ? theme : null;
+  const theme = useTheme((s) => s.theme);
+  const ramp = RAMP_BY.has(by) ? theme : null; // the ramp follows the light or dark ground
   const keyPool = useMemo(() => {
     if (!ui.hiddenKeys.size) return visible;
     const keep = predicateFn(ui.predicate);
@@ -291,17 +390,146 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
     for (const n of nodes) if ((!shownTypes || shownTypes.has(n.type)) && (!keep || keep(n))) pool.add(n.id);
     return pool;
   }, [nodes, visible, shownTypes, ui.hiddenKeys, ui.predicate]);
-  const key = useMemo(() => (by === "type" ? [] : colorChannel(by, { ramp }).rows(nodes.filter((n) => keyPool.has(n.id)))), [nodes, keyPool, by, ramp]);
+  // flag graph-intent, Sources view: the colour is the sources' (the concepts beside them are neutral), so the key
+  // lists the sources' values only
+  const sourcesOnly = intent && subjectOf(schema, shownTypes) === "sources";
+  const topicsLoaded = useEmbedView((s) => s.pc);
+  const areaHues = useAreaPalette(); // the area key follows the chosen area colours
+  const key = useMemo(
+    () => (by === "type" ? [] : colorChannel(by, { ramp }).rows(nodes.filter((n) => keyPool.has(n.id) && (!sourcesOnly || n.layer === "source")))),
+    // theme: the support and people colours have a value per ground, also when the colouring is not a ramp
+    [nodes, keyPool, by, ramp, sourcesOnly, topicsLoaded, areaHues, theme],
+  );
+  // hovering a colour value lights its drawn pages, the rest fade (the canvas' spotIds fade, as the page types do)
+  const spotKey = useCallback(
+    (label: string | null) =>
+      useGraphUi.setState({ spotIds: label ? new Set(nodes.filter((n) => keyPool.has(n.id) && (!sourcesOnly || n.layer === "source") && colorKey(n, by) === label).map((n) => n.id)) : null }),
+    [nodes, keyPool, by, sourcesOnly],
+  );
+  const hasKey = key.length > 0;
+  useEffect(() => {
+    const el = root.current?.querySelector<HTMLElement>('[data-corners="legend"]');
+    if (!el || typeof ResizeObserver === "undefined") return setLegendWidth(0);
+    const ro = new ResizeObserver(() => setLegendWidth(el.offsetWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasKey, by]);
   const groups = useMemo(() => layerGroups(nodes, visible, schema, shownTypes), [nodes, visible, schema, shownTypes]);
   const allTypes = useMemo(() => groups.flatMap((g) => g.rows.map((r) => r.id)), [groups]);
   const [concepts, sources] = useMemo((): [TypeRow[], TypeRow[]] => {
-    const c = groups.find((g: LayerGroup) => g.layer === "concept")?.rows ?? [];
+    const c = [...(groups.find((g: LayerGroup) => g.layer === "concept")?.rows ?? []), ...(groups.find((g) => g.layer === "artifact")?.rows ?? [])];
     const read = LAYER_ORDER.filter((l) => l !== "concept").flatMap((l) => groups.find((g) => g.layer === l)?.rows ?? []);
     return [c, read];
   }, [groups]);
+  // "Color by" offers the concept colourings, and the source ones once a source is on screen
+  const sourcesDrawn = useMemo(() => nodes.some((n) => n.layer === "source" && visible.has(n.id)), [nodes, visible]);
+  // flag graph-intent: the graph is about concepts or about sources (read from the drawn types), and each view has
+  // its own colourings and only the legends for what it draws
+  const subject = useMemo(() => subjectOf(schema, shownTypes, health ? by : undefined), [schema, shownTypes, health, by]);
+  const dimensions = useMemo(
+    () => withTopic(dimensionsFor(intent ? [subject] : sourcesDrawn ? ["concepts", "sources"] : ["concepts"]), !!embedding && (!intent || subject === "concepts")),
+    [intent, subject, sourcesDrawn, embedding],
+  );
+  const pickSubject = (s: GraphSubject) => void applySubject(s, schema, shownTypes);
+  // flag graph-corners: the graph's views open the pin's loop (Concepts, Sources, and Citations when the graph has cites
+  // relations), and a kb with an embedding adds Semantics (the meaning map) to them; three placeholders V1–V3 close the loop after the
+  // pinned ones (Topics and Missing links stay in the gallery). Which one is on: an embedding view, else the Citations
+  // links, else what the drawn types say (Health is a lens on Concepts)
+  const embedOn = useEmbedView((s) => s.view);
+  const edgeOn = useGraphUi((s) => liveEdgeStory(s.edgeStory, s.shownTypes, storyById));
+  const citationsStory = storyById("citations");
+  // one blue mark only: a pinned view on screen is the one marked, not the built-in view it happens to look like
+  // flag knowledge-health: for now the Sources card is the way into Health (the concepts by source support, with
+  // the dial of source kinds); without the flag it is the sources alone
+  // a knowledge base with an artifact layer: its template's views close the loop in place of the placeholders
+  const artViews = useArtifactLayer((s) => (artFlag ? s.views : NO_VIEWS));
+  const artEvidence = useArtifactLayer((s) => artFlag && s.evidence);
+  const artCode = useArtifactLayer((s) => (artFlag ? s.code : null));
+  const artInfo = useArtifactLayer((s) => (artFlag ? s.info : null));
+  const embedAxes = useEmbedView((s) => s.axes);
+  const currentView: string = artCode ? `artifact:${artCode}` : embedOn ?? (edgeOn === "citations" ? "citations" : subject === "health" || (subject === "sources" && shownTypes) ? "sources" : "concepts");
+  const markView = activeView ? null : currentView;
+  // flag graph.artifacts: Citations only when the graph has the relations it draws (cites)
+  const citesDrawn = !!citationsStory && storyOffered(citationsStory) && (!artFlag || (citationsStory.edges ?? []).some((k) => relationKinds?.has(k)));
+  // flag graph.artifacts: one card per layer (Concepts, Sources, the intermediate layer); a layer's other views are tucked
+  // under its card and unfold into a row. No placeholders: the loop is as long as the knowledge base has layers.
+  const piles = artFlag && discs && intent;
+  const leadCards = useMemo((): LoopCard[] => {
+    const all = LEAD_VIEWS.filter((v) => (v.id === "citations" ? citesDrawn : v.id === "map" ? !!embedding : true)).map((v): LoopCard => ({ ...v, on: v.id === markView }));
+    if (!piles) return all;
+    // a tucked card: no small grey text, its own picture, and what the "?" on it says
+    const tucked = (id: string): LoopCard[] =>
+      all
+        .filter((c) => c.id === id)
+        .map(({ meta: _, ...c }): LoopCard =>
+          id === "citations"
+            ? { ...c, thumb: "arcs", about: aboutCitations({ papers: nodes.filter((n) => (citationsStory?.types ?? ["paper"]).includes(n.type)).length, cites: relationCounts?.get("cites") }) }
+            : id === "map"
+              ? { ...c, about: aboutSemantics(embedding ?? undefined, embedAxes) }
+              : c,
+        );
+    const layers = all.filter((v) => v.id in PILE_OF).map((v): LoopCard => ({ ...v, subs: PILE_OF[v.id]!.flatMap(tucked) }));
+    const inter: LoopCard[] = [
+      ...artViews.map((v): LoopCard => ({ id: `artifact:${v.id}`, name: v.name, hint: v.hint || v.name, thumb: artifactThumb(v), on: markView === `artifact:${v.id}`, about: aboutArtifactView(v, artInfo) })),
+      ...(artEvidence ? [{ id: "artifact:evidence", name: "Evidence", hint: "Pages beside the code their facts cite", thumb: "facts" as const, on: markView === "artifact:evidence", about: aboutEvidence(artInfo) }] : []),
+      ...tucked("citations"),
+    ];
+    if (!inter.length) return layers;
+    return [...layers, { id: INTERMEDIATE, name: ARTIFACT_LAYER, hint: `${ARTIFACT_LAYER}: opens ${inter[0]!.name}`, thumb: "layers", subs: inter }];
+  }, [citesDrawn, embedding, embedAxes, markView, piles, artViews, artEvidence, artInfo, nodes, citationsStory, relationCounts]);
+  const tailCards = useMemo(
+    (): readonly LoopCard[] =>
+      piles
+        ? []
+        : artViews.length
+          ? [
+              ...artViews.map((v): LoopCard => ({ id: `artifact:${v.id}`, name: v.name, hint: v.hint || v.name, meta: "Code", thumb: v.nest === "none" ? "flow" : "code", on: markView === `artifact:${v.id}` })),
+              ...(artEvidence ? [{ id: "artifact:evidence", name: "Evidence", hint: "Pages beside the code their facts cite", thumb: "evidence" as const, on: markView === "artifact:evidence" }] : []),
+            ]
+          : PLACEHOLDER_VIEWS,
+    [piles, artViews, artEvidence, markView],
+  );
+  const pickView = (v: string): void => {
+    // the layer's card opens the first view under it
+    if (v === INTERMEDIATE) return pickView(artViews[0] ? `artifact:${artViews[0].id}` : "citations");
+    if (v.startsWith("artifact:")) {
+      setActive(null);
+      return useArtifactLayer.getState().go(v.slice("artifact:".length), null);
+    }
+    // leaving the artifacts puts the concept view back as it was; another graph view is one more pick from there
+    if (artCode) {
+      setActive(null);
+      leaveArtifacts();
+      useArtifactLayer.getState().go(null);
+      // flag graph.artifacts: Citations lies in the same row as the artifact views, so it opens in the same press
+      if (piles && v === "citations") useGraphUi.getState().applyStory("citations");
+      return;
+    }
+    const placeholder = PLACEHOLDER_VIEWS.find((p) => p.id === v);
+    if (placeholder) return setNotice(`${placeholder.name} is a placeholder for a view to come`);
+    setActive(null);
+    // the built-in view already on screen (under a pinned one): the mark moves to it, nothing is applied again
+    if (v === currentView) return;
+    if (embedOn) leaveEmbed();
+    if (v === "citations") return useGraphUi.getState().applyStory("citations");
+    const embed = SUGGESTED.find((sg) => sg.view === v)?.view;
+    // a view built on meaning sits on the concepts: leaving Citations or Sources first puts the concepts back
+    const to: GraphSubject = v === "sources" ? (health ? "health" : "sources") : "concepts";
+    applySubject(to, schema, shownTypes, currentView === "citations" || (!!embed && subject !== "concepts"));
+    if (embed) applyEmbed({ view: embed, axes: embed === "map" ? [...useEmbedView.getState().axes] as [number, number] : undefined });
+  };
+  // The legend's changes leave the view's story. While the drawn types still come from that story, pin them first:
+  // hiding a colour or changing the colouring must never change which types are drawn.
+  const pinTypes = () => (useGraphUi.getState().shownTypes === undefined ? { shownTypes: shownTypes ? new Set(shownTypes) : null } : {});
   useShellTour(`${server}|${allTypes.length > 0}`);
+  useViewsTour(discs, health, piles);
   const spot = useCallback((types: readonly string[] | null) => useGraphUi.setState({ spotlight: types ? new Set(types) : null }), []);
-  useEffect(() => () => useGraphUi.setState({ spotlight: null }), []);
+  // a double click on a type name puts the drawn types, and the story they belonged to, back exactly as they were
+  const keepTypes = useCallback(() => {
+    const { shownTypes: t, story, edgeStory } = useGraphUi.getState();
+    return () => useGraphUi.setState({ shownTypes: t, story, edgeStory });
+  }, []);
+  useEffect(() => () => useGraphUi.setState({ spotlight: null, spotIds: null }), []);
 
   const placeMenu = (side: "left" | "right", corner: "top" | "bottom"): React.CSSProperties => ({
     position: "absolute",
@@ -316,14 +544,50 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
   const menuOpen = (o: Layer) => menu?.owner === o;
 
   return (
-    <div ref={root} data-corners="root" data-testid="graph-corners" className="pointer-events-none absolute inset-0 z-20">
+    <div ref={root} data-corners="root" data-testid="graph-corners" className={cn("pointer-events-none absolute inset-0 z-20", discs && "kb-corners")}>
       <span className="sr-only" data-testid="graph-stats">
         {stats}
       </span>
 
       {server && (
         <>
-          {viewsPanel ? (
+          {discs ? (
+            <>
+              <PinLoop
+                open={pinsOpen}
+                lead={intent ? leadCards : undefined}
+                tail={intent ? tailCards : undefined}
+                onPick={pickView}
+                views={views.data ?? []}
+                active={activeView}
+                areaHeight={areaHeight}
+                areaWidth={areaWidth - legendWidth}
+                pile={pile}
+                onPile={useCorners.getState().setPile}
+                about={about}
+                onAbout={useCorners.getState().setAbout}
+                onReach={useCorners.getState().setPileReach}
+                wheelTurns={piles}
+                empty={views.isLoading ? "Loading pinned views" : "Nothing pinned yet. Type /pin in the search line to pin this view."}
+                onApply={(id) => {
+                  const v = views.data?.find((x) => x.id === id);
+                  if (!v) return;
+                  setActive(v.id);
+                  if (!applySpec(v.spec, deps, { name: v.name })) setNotice("Nothing in this view can be restored here");
+                }}
+              />
+              {pinsOpen && edit && (
+                <div style={placeMenu("left", "top")} className="pointer-events-auto z-[30] flex h-7 w-[220px] items-center rounded-full border bg-card px-3 shadow-[var(--shadow)]">
+                  <NameInput
+                    key={edit.kind === "rename" ? edit.id : "pin"}
+                    initial={editName}
+                    label={edit.kind === "rename" ? "New name for the pinned view" : "Name for the pinned view"}
+                    onSubmit={(n) => (edit.kind === "rename" ? void rename(edit.id, n) : void pin(n))}
+                  />
+                </div>
+              )}
+            </>
+          ) : viewsPanel ? (
             <div
               role="group"
               aria-label="Views panel"
@@ -369,6 +633,8 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
                   onRecentOpen={setRecentOn}
                   canApply={recognised}
                   favorites={favorites}
+                  suggested={suggestions}
+                  onSuggest={applySuggested}
                   onFavorite={focusFavorite}
                   onAllViews={openGallery}
                 />
@@ -405,13 +671,15 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
               onRecentOpen={setRecentOn}
               canApply={recognised}
               favorites={favorites}
+              suggested={suggestions}
+              onSuggest={applySuggested}
               onFavorite={focusFavorite}
                   onAllViews={openGallery}
             />
           )}
           {!chatOpen && (
-            <CornerButton id={BTN_ID.pins} label="Pinned views" data-tour="graph-views" on={pinsOpen} style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
-              <PushPin />
+            <CornerButton id={BTN_ID.pins} label="Pinned views" data-tour="graph-views" on={pinsOpen} disc={discs} className={discs ? "z-[17]" : undefined} style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
+              {discs ? <LinePin /> : <PushPin />}
             </CornerButton>
           )}
           {pinsOpen && (
@@ -434,10 +702,24 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
             </>
           )}
 
-          <CornerButton id={BTN_ID.think} label="Think notes" data-tour="graph-think" on={thinkOpen} style={{ position: "absolute", right: EDGE, top: EDGE }} onClick={() => toggle("think")}>
-            <ThinkIcon />
+          <CornerButton id={BTN_ID.think} label="Think notes" data-tour="graph-think" on={thinkOpen} disc={discs} style={{ position: "absolute", right: EDGE, top: EDGE }} onClick={() => toggle("think")}>
+            {discs ? <Brain aria-hidden data-icon="think" className="size-[18px]" strokeWidth={1.6} /> : <ThinkIcon />}
           </CornerButton>
-          <Fan kind="think" open={thinkOpen} label="Think notes" cards={thinkCards} empty={think.isLoading ? "Loading notes" : "No think notes yet"} onPick={pickThink} />
+          {discs ? (
+            thinkOpen && (
+              <QuickList
+                corner="top-right"
+                label="Think notes"
+                placeholder="Write a thought, or find a note"
+                rows={noteQuick}
+                icon={() => <Brain className="size-3" strokeWidth={1.8} />}
+                onPick={pickThink}
+                onSubmit={writeThought}
+              />
+            )
+          ) : (
+            <Fan kind="think" open={thinkOpen} label="Think notes" cards={thinkCards} empty={think.isLoading ? "Loading notes" : "No think notes yet"} onPick={pickThink} />
+          )}
           {thinkOpen && (
             <>
               <MoreButton label="Think options" on={menuOpen("think")} style={moreAt("right", "top")} onClick={() => (menu?.owner === "think" ? closeMenu() : openMenu("think"))} />
@@ -467,11 +749,25 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
           )}
 
           {!chatOpen && (
-            <CornerButton id={BTN_ID.agent} label="Agent chats" data-tour="graph-agent" on={agentOpen} style={{ position: "absolute", left: EDGE, bottom: EDGE }} onClick={() => toggle("agent")}>
-              <Sparkles className="size-[22px]" strokeWidth={1.75} aria-hidden />
+            <CornerButton id={BTN_ID.agent} label="Agent chats" data-tour="graph-agent" on={agentOpen} disc={discs} style={{ position: "absolute", left: EDGE, bottom: EDGE }} onClick={() => toggle("agent")}>
+              <Sparkles className={discs ? "size-[18px]" : "size-[22px]"} strokeWidth={discs ? 1.6 : 1.75} aria-hidden />
             </CornerButton>
           )}
-          <Fan kind="agent" open={agentOpen} label="Agent chats" cards={agentCards} empty={sessions.isLoading ? "Loading chats" : "No chats yet"} onPick={pickAgent} />
+          {discs ? (
+            agentOpen && (
+              <QuickList
+                corner="bottom-left"
+                label="Chats"
+                placeholder="Ask something new, or find a chat"
+                rows={chatQuick}
+                icon={() => <Sparkles className="size-3" strokeWidth={1.8} />}
+                onPick={pickAgent}
+                onSubmit={askNew}
+              />
+            )
+          ) : (
+            <Fan kind="agent" open={agentOpen} label="Agent chats" cards={agentCards} empty={sessions.isLoading ? "Loading chats" : "No chats yet"} onPick={pickAgent} />
+          )}
           {agentOpen && (
             <>
               <MoreButton label="Agent options" on={menuOpen("agent")} style={moreAt("left", "bottom")} onClick={() => (menu?.owner === "agent" ? closeMenu() : openMenu("agent"))} />
@@ -502,7 +798,39 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
         </>
       )}
 
-      {readOnlyPins && (
+      {readOnlyPins && discs && artFlag && (
+        <>
+          <PinLoop
+            open={pinsOpen}
+            lead={intent ? leadCards : undefined}
+            tail={intent ? tailCards : undefined}
+            onPick={pickView}
+            views={sharedViews.data?.views ?? []}
+            active={activeView}
+            areaHeight={areaHeight}
+            areaWidth={areaWidth - legendWidth}
+            pile={pile}
+            onPile={useCorners.getState().setPile}
+            about={about}
+            onAbout={useCorners.getState().setAbout}
+            onReach={useCorners.getState().setPileReach}
+            wheelTurns={piles}
+            empty={sharedViews.isLoading ? "Loading saved views" : "No saved views in this snapshot."}
+            onApply={(id) => {
+              const v = sharedViews.data?.views.find((x) => x.id === id);
+              if (!v) return;
+              setActive(v.id);
+              if (!applySpec(v.spec, deps, { name: v.name })) setNotice("Nothing in this view can be restored here");
+            }}
+          />
+          {!chatOpen && (
+            <CornerButton id={BTN_ID.pins} label="Saved views" data-tour="graph-views" on={pinsOpen} disc={discs} className="z-[17]" style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
+              <LinePin />
+            </CornerButton>
+          )}
+        </>
+      )}
+      {readOnlyPins && !(discs && artFlag) && (
         <>
           <PinList
             readOnly
@@ -524,8 +852,8 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
             onAllViews={openGallery}
           />
           {!chatOpen && (
-            <CornerButton id={BTN_ID.pins} label="Saved views" data-tour="graph-views" on={pinsOpen} style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
-              <PushPin />
+            <CornerButton id={BTN_ID.pins} label="Saved views" data-tour="graph-views" on={pinsOpen} disc={discs} style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
+              {discs ? <LinePin /> : <PushPin />}
             </CornerButton>
           )}
         </>
@@ -542,16 +870,28 @@ export function Corners({ nodes, visible, schema, shownTypes, stats, host, apply
         </div>
       )}
 
+      {/* flag graph-corners: the theme switch is the app bar's own, right of Tours; this corner stays empty */}
+
       <ColourDots
         rows={key}
-        title={COLOR_TITLE[by].toLowerCase()}
+        title={dimensions.find((d) => d.by === by)?.label ?? COLOR_TITLE[by].toLowerCase()}
+        by={by}
+        dimensions={dimensions}
+        onPick={(c) => useGraphUi.setState({ ...pinTypes(), colorBy: c, hiddenKeys: new Set(), story: "" })}
+        bar={ramp && BAR_BY.has(by) && RAMP_MEANING[by] ? { stops: Array.from({ length: RAMP_STEPS }, (_, i) => neutralRamp(i / (RAMP_STEPS - 1), ramp === "dark")), low: RAMP_MEANING[by]!.low, high: RAMP_MEANING[by]!.high } : undefined}
         hidden={ui.hiddenKeys}
-        toggleable={!METRIC_COLORS.has(by)}
-        onToggle={(label) => ui.toggleKey(label)}
+        toggleable={!BAR_BY.has(by)}
+        onSpot={spotKey}
+        onToggle={(label) => {
+          useGraphUi.setState(pinTypes());
+          ui.toggleKey(label);
+        }}
         areaHeight={areaHeight}
         thinkCards={Math.max(1, thinkCards.length)}
       />
-      <TypesCard concepts={concepts} sources={sources} onToggle={(types, on) => ui.setLayerTypes(types, on, allTypes, schema.defaultVisible)} onSpot={spot} />
+      {/* the switch is always Concepts / Sources; Health is a lens on concepts, reached by typing "health" */}
+      {intent && !discs && <SubjectToggle subject={subject === "health" ? "concepts" : subject} onPick={(s) => (subject === "health" && s === "concepts" ? undefined : pickSubject(s))} top={shellTop} />}
+      <TypesCard concepts={discs && intent && subject === "sources" && shownTypes ? NO_ROWS : concepts} sources={intent && subject !== "sources" ? NO_ROWS : sources} onToggle={(types, on) => ui.setLayerTypes(types, on, allTypes, [...defaultTypes(schema, nodes)])} keep={keepTypes} onSpot={spot} />
     </div>
   );
 }

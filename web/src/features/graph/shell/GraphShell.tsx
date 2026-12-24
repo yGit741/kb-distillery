@@ -12,6 +12,7 @@ import {
   Maximize,
   MessageSquare,
   Network,
+  Lightbulb,
   Pin,
   RefreshCw,
   Search,
@@ -38,10 +39,12 @@ import { useGraphUi } from "../store";
 import { useChatDock } from "../tools/chatDockStore";
 import { chatContextDraft } from "./chatContext";
 import { useVisibleTools } from "../tools";
-import type { GLink, GNode } from "../types";
+import { degreeOf, type GLink, type GNode } from "../types";
 import { Chips } from "../layers/Chips";
 import { makeLayer, newLayerId, type Layer, type ViewStack } from "../layers/model";
 import { ResolvedLine } from "../layers/ResolvedLine";
+import { completeName, putName } from "../layers/nameComplete";
+import { readableLine, resolveNames, uniqueTitles } from "../layers/names";
 import { needsMeaning } from "../layers/meaning";
 import { anchorLayers, applyLayers, isAnchored, readyCard, specLayers, stackLines, type ReadyCard } from "../layers/readyViews";
 import { Gallery } from "../views/Gallery";
@@ -53,6 +56,7 @@ import { ACTION_ITEMS, setActionItems, type MenuContext } from "../menu";
 import { NodeMenu } from "../NodeMenu";
 import { exportPages } from "../export/runExport";
 import { planSentence, type Plan } from "../layers/sentenceRun";
+import { suggestViews } from "./viewSuggest";
 import { buildCommands, closestCommands, filterCommands, GROUP_ORDER, MIN_CLOSEST, type Command, type CommandIcon } from "./commands";
 import type { LineRoute } from "./lineRoute";
 import { useLineRoute } from "./useLineRoute";
@@ -63,6 +67,8 @@ import { optionId, SearchPanel, type PanelRow, type PanelStatus, type ViewChoice
 import { activeCard, type ViewCard } from "./corners/panelModel";
 import { marker, pillText, sameMarker } from "./shape";
 import { looksLikeShape, parseMode, requestShape, useShellStore } from "./shellStore";
+import type { GraphSubject } from "../colourDimensions";
+import { subjectWord } from "../subject";
 import { useShape } from "./useShape";
 import { usePageResults } from "./usePageResults";
 import { useTextHits } from "./useTextHits";
@@ -72,8 +78,10 @@ import { formatOfPath } from "../corpusRows";
 import { useLayer } from "../layerStore";
 import { favoriteRows, groupedRows } from "./groupedRows";
 import { useFavorites } from "../favorites/store";
+import { useProtect } from "../protect/store";
 import { buildSearchIndex, withNames, type RowTarget } from "./searchGroups";
-import { SHELL_TOP } from "./layout";
+import { placeFor, SHELL_TOP, useFrameWidth, viewSwitchBox } from "./layout";
+import { useViewSwitchPlace } from "./corners/SubjectToggle";
 
 const ICONS: Record<CommandIcon, ReactNode> = {
   fit: <Maximize aria-hidden className="size-4" strokeWidth={1.6} />,
@@ -108,10 +116,20 @@ interface Props {
   onFocus: (id: string) => void;
   /** Shift+Enter on a page: read it in the side reader. */
   onRead: (id: string) => void;
-  /** Draw exactly these pages, replacing the pages on screen (free-text shaping). */
-  onShowExact: (ids: string[]) => void;
+  /** Draw exactly these pages, replacing the pages on screen (free-text shaping); `select: false` draws them
+   * without selecting them (a layer view). */
+  onShowExact: (ids: string[], opts?: { select?: boolean }) => void;
+  /** The pages the screen draws before any view (every filter but an applied one): a `>` hide takes from these.
+   * Absent: the pages of the shown types. */
+  drawnBase?: ReadonlySet<string>;
+  /** The pages drawn right now; a preview can light only these. Absent: the pages of the shown types. */
+  onScreen?: ReadonlySet<string>;
   /** The types drawn now (free-text shaping hides some). */
   shownTypes: ReadonlySet<string> | null;
+  /** `> concepts` / `> sources` (flag graph-intent): switch the graph's view; false when it is already on. */
+  onSubject?: (s: GraphSubject) => boolean;
+  /** flag knowledge-health: "health" is a view word too */
+  healthWord?: boolean;
   /** "Show pages mentioning ...". */
   onShowMentions: (q: string) => void;
   onFit: () => void;
@@ -132,13 +150,18 @@ interface Props {
  * centre unfolds, on focus or Cmd/Ctrl+K, into recent steps and pinned views at rest, live page results while
  * typing, commands after a slash, and two free-text rows (ask the agent, shape the graph).
  */
-export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onShowExact, shownTypes, onShowMentions, onFit, onZoom, onReheat, onRefresh, setParams, top = SHELL_TOP, views, onPickView }: Props) {
+export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onShowExact, drawnBase, onScreen, shownTypes, onSubject, healthWord, onShowMentions, onFit, onZoom, onReheat, onRefresh, setParams, top = SHELL_TOP, views, onPickView }: Props) {
   const ds = useDataSource();
   const qc = useQueryClient();
   const host = useToolHost();
   const tools = useVisibleTools();
   const calm = useFlag("calm-graph");
   const intent = useFlag("graph-intent");
+  // flag graph-algos: the "Read as" row and page names completed inside a `>` line
+  const algos = useFlag("graph-algos");
+  // the Concepts / Sources switch sits beside the line (flag graph-intent): the line makes room for it
+  // (Corners draws it whenever graph-intent is on; both read the same place and the same graph-area width)
+  const switchPlace = useViewSwitchPlace();
   // flag line-routing: Enter on a plain line (or a / line no command fits) reads it by itself
   const caps = useCapabilities();
   // (not on a shared site: it cannot write a view or ask a model)
@@ -152,6 +175,10 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
   const [idx, setIdx] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const frameW = useFrameWidth(box);
+  // flag graph-corners: the views live in the pin, so the line keeps its whole width
+  const viewsInPin = useFlag("graph-corners");
+  const lineBox = viewSwitchBox(intent && onSubject && !viewsInPin ? placeFor(switchPlace, frameW) : null);
   const notice = useShellStore((s) => s.notice);
   const shaping = useShellStore((s) => s.shaping);
   const shape = useShellStore((s) => s.shape);
@@ -159,6 +186,28 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
   const canUndo = useShellStore((s) => s.undo !== null);
   const layersUndo = useLayers((s) => s.history.length > 0);
   const preview = useLayers((s) => s.preview);
+  // the graph's link kinds, most links first: edge suggestions name only kinds that exist
+  const linkKinds = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const l of links ?? []) n.set(l.kind, (n.get(l.kind) ?? 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  }, [links]);
+  // the previewed pages a type filter of the current view hides: the preview cannot light them, applying draws them
+  // (flag graph-algos: a page on a shortest path is brought in, faded, and named instead of counted)
+  const { previewOffScreen, previewVia } = useMemo(() => {
+    if (!preview?.ids) return { previewOffScreen: 0, previewVia: "" };
+    const drawnNow = (id: string) => (onScreen ? onScreen.has(id) : !shownTypes || shownTypes.has(byId.get(id)?.type ?? ""));
+    const onPath = new Set((preview.pathLinks ?? []).flat());
+    let n = 0;
+    const via: string[] = [];
+    for (const id of preview.ids) if (!drawnNow(id)) (onPath.has(id) ? via.push(id) : n++);
+    const ordered = [...onPath].filter((id) => via.includes(id));
+    // named by their page type when they share one ("goes through 1 book: ..."), else as hidden pages
+    const types = new Set(ordered.map((id) => byId.get(id)?.type ?? ""));
+    const type = types.size === 1 ? [...types][0] || null : null;
+    const text = ordered.length ? LINE_COPY.preview.via(ordered.map((id) => byId.get(id)?.title ?? id), type) : "";
+    return { previewOffScreen: n, previewVia: text };
+  }, [preview, onScreen, shownTypes, byId]);
   // the sentence (with its op) the preview answers; editing the text retires the preview
   const previewKey = useRef("");
   const [editingLine, setEditingLine] = useState(false);
@@ -187,12 +236,15 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
       nodes,
       links: links ?? [],
       favorites: favsLoaded ? favs : undefined,
-      show: (ids) => showRef.current(ids),
+      // what the screen draws before any layer (the host's own set, else its type filter; null: every page)
+      drawn: drawnBase ?? (shownTypes ? new Set(nodes.filter((n) => shownTypes.has(n.type)).map((n) => n.id)) : undefined),
+      // a layer view is what the graph draws, not a pick: hundreds of pages must not all become selected
+      show: (ids) => showRef.current(ids, { select: false }),
       applyLegacy: (spec) => pickRef.current?.({ id: "legacy", name: "", count: "", spec }),
       similar: meaningOn ? async ({ q, slug, k }) => (await ds.searchSimilar({ q, slug, k })).hits.map((h) => h.slug) : undefined,
     });
     return () => useLayers.getState().setGraph(null);
-  }, [intent, nodes, links, favs, favsLoaded, meaningOn, ds]);
+  }, [intent, nodes, links, favs, favsLoaded, meaningOn, ds, shownTypes, drawnBase]);
 
   // a shared site cannot change the view by writing: `>` is dropped and the rest is searched (with one quiet line saying so)
   const sentenceBlocked = intent && !caps.sentences && raw.startsWith(">");
@@ -226,7 +278,10 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
   );
   const kbName = kbQ.data?.name ?? "Knowledge Base";
   useEffect(() => {
-    if (intent && (live || caps.favoriteMark)) void useFavorites.getState().load();
+    if (intent && (live || caps.favoriteMark)) {
+      void useFavorites.getState().load();
+      void useProtect.getState().load();
+    }
   }, [intent, live, caps.favoriteMark, nodes, kbQ.data?.id]);
   // flag graph-intent: the tier-1 index, built once per graph load (page entries) and joined with the small name lists
   const baseIndex = useMemo(() => (intent ? buildSearchIndex(nodes) : null), [intent, nodes]);
@@ -294,12 +349,28 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
   );
 
   // ---- open and close
+  /** Select the whole line once it has rendered, while it still has the focus: typing next replaces it. */
+  const selectLine = useCallback(
+    () =>
+      requestAnimationFrame(() => {
+        const el = input.current;
+        if (el && document.activeElement === el && el.value) el.select();
+      }),
+    [],
+  );
   const close = useCallback((clear = true) => {
     setOpen(false);
     if (clear) setRaw("");
     input.current?.blur();
   }, []);
   const openPanel = useCallback(() => setOpen(true), []);
+  // who read the previewed line into layers: the "Read as" row says so (flag graph-algos)
+  // with the model's one-sentence account of its reading (what it left out, say); it belongs to the preview of `key`
+  // and to no other, so a preview reached another way is never labelled with an old reading
+  const [readInfo, setReadInfo] = useState<{ key: string; by: "rules" | "model"; note: string }>({ key: "", by: "rules", note: "" });
+  // titles that name one page each: a line shows and completes pages by these, the rest by slug
+  const unique = useMemo(() => (algos ? uniqueTitles(nodes) : new Set<string>()), [algos, nodes]);
+  const readable = useCallback((l: string) => readableLine(l, byId, unique), [byId, unique]);
   const focusBar = useCallback((value?: string) => {
     if (value !== undefined) setRaw(value);
     setOpen(true);
@@ -307,7 +378,10 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
   }, []);
 
   // flag graph-intent: a `>` sentence the rules cannot read is read by the model (POST /api/graph/layers)
-  const llm = useLlmLayers({ nodes, onPlan: (plan, typed, op) => settleSentence(plan, typed, op, {}) });
+  const llm = useLlmLayers({
+    nodes,
+    onPlan: (plan, typed, op, explanation) => settleSentence(plan, typed, op, {}, "model", explanation),
+  });
   // an answer on its way is dropped when the panel closes
   const cancelLlm = llm.cancel;
   useEffect(() => {
@@ -438,10 +512,35 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
             close();
             return;
           }
+          // the two view words switch the view itself (the same as the Concepts / Sources switch on the graph)
+          const word = onSubject ? subjectWord(parsed.text, healthWord) : null;
+          if (word && onSubject) {
+            const changed = onSubject(word);
+            useShellStore.getState().say(changed ? LINE_COPY.subject[word] : LINE_COPY.subjectAlready[word]);
+            close();
+            return;
+          }
           if (useLayers.getState().preview && previewKey.current === `${parsed.op ?? "replace"}:${parsed.text}`) return commitPreview(parsed.text);
           runSentence(parsed.text, parsed.op ?? "replace", {});
+          // a line the rules cannot read waits for the model with the text still in the box: selected, so a new
+          // line typed meanwhile replaces it instead of joining it
+          selectLine();
         },
       });
+      // flag graph-algos: the line ends in a page name being typed ("near learning th"): the pages it may be, under
+      // the line's own row so Enter still runs the line; Tab or a pick puts the title in. A previewed line is done.
+      const previewed = preview && previewKey.current === `${parsed.op ?? "replace"}:${parsed.text}`;
+      const named = algos && !previewed ? completeName(raw, nodes) : null;
+      if (named)
+        for (const [i, n] of named.pages.entries())
+          out.push({
+            key: `name:${n.id}`,
+            section: LINE_COPY.names.heading,
+            label: n.title || n.id,
+            hint: i === 0 ? LINE_COPY.names.hint : undefined,
+            lead: <NodeSwatch type={n.type} color={swatchColor(n, colorBy)} className="size-3.5" />,
+            run: () => focusBar(putName(raw, named.slot, n, unique)),
+          });
       return out;
     }
 
@@ -583,6 +682,28 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
           run: done(() => runView(v)),
         });
       }
+      // lines to try: each fills the line, Enter runs it (only where the view can be changed)
+      if (intent && caps.sentences) {
+        // the best-linked concept that is not a person (a topic or an idea), never a source or a collection
+        // and whose title no other page shares, so the example runs without a "did you mean"
+        const titles = new Map<string, number>();
+        for (const n of nodes) titles.set((n.title || n.id).toLowerCase(), (titles.get((n.title || n.id).toLowerCase()) ?? 0) + 1);
+        const hub = nodes.filter((n) => n.layer === "concept" && n.type !== "person" && titles.get((n.title || n.id).toLowerCase()) === 1).reduce<GNode | null>((b, n) => (!b || degreeOf(n) > degreeOf(b) ? n : b), null);
+        for (const ex of LINE_COPY.examples.lines) {
+          if ("shape" in ex && !(live && caps.shape)) continue;
+          if ("algos" in ex && !algos) continue;
+          if (ex.line.includes("{hub}") && !hub) continue;
+          const line = ex.line.replace("{hub}", hub?.title || hub?.id || "");
+          out.push({
+            key: `example:${ex.line}`,
+            section: LINE_COPY.examples.heading,
+            label: line,
+            hint: ex.hint,
+            lead: <Lightbulb aria-hidden className="size-4" strokeWidth={1.6} />,
+            run: () => focusBar(line),
+          });
+        }
+      }
       return out;
     }
 
@@ -591,6 +712,7 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
     const shapeRow: PanelRow = {
       key: "shape",
       section: "Actions",
+      wrap: true,
       label: (
         <>
           Shape the graph: <span className="text-muted-foreground">{text}</span>
@@ -610,6 +732,7 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
       : {
           key: "ask",
           section: "Actions",
+          wrap: true,
           label: intent ? (
             <>
               {LINE_COPY.askRow} <span className="text-muted-foreground">"{text}"</span>
@@ -625,6 +748,37 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
           run: done(() => useChatDock.getState().ask(intent ? chatContextDraft(text) : text)),
         };
     if (intent && index) {
+      // a word about the graph's shape ("orp", "hubs", "edges") offers view lines: a row previews its line, the next
+      // Enter applies it. They go first only when the line clearly means the view (./viewSuggest)
+      const views = caps.sentences ? suggestViews(text, linkKinds) : { rows: [], first: false };
+      const viewRows: PanelRow[] = views.rows.map((s) => ({
+        // "view-first:" marks rows put first on purpose (the line clearly means the view): only those take Enter
+        key: `${views.first ? "view-first" : "view-suggest"}:${s.line}`,
+        section: LINE_COPY.viewSuggest.heading,
+        label: s.whole ? (
+          <>
+            {LINE_COPY.viewSuggest.whole} <span className="text-muted-foreground">{s.line}</span>
+          </>
+        ) : (
+          `> ${s.line}`
+        ),
+        hint: s.hint,
+        wrap: s.whole,
+        lead: <Wand2 aria-hidden className="size-4" strokeWidth={1.6} />,
+        run: () => {
+          // the start of a line that needs page names: put it in the line, where the names complete
+          if (s.fill) {
+            setRoutedHint(null);
+            return focusBar(`> ${s.line}`);
+          }
+          focusBar(`> ${s.line}`);
+          // the typed line itself, read as a view: said the way the line routing says it
+          setRoutedHint(s.line.toLowerCase() === text.toLowerCase() ? LINE_COPY.route.view(s.line) : null);
+          runSentence(s.line, "replace", {});
+          selectLine();
+        },
+      }));
+      if (views.first) out.push(...viewRows);
       // grouped, in a fixed order, each action row after them (./groupedRows)
       if (canShape && asksShape && /^match\b/i.test(text)) out.push(shapeRow);
       out.push(
@@ -667,6 +821,7 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
           },
         }),
       );
+      if (!views.first) out.push(...viewRows);
       if (canShape && asksShape && !/^match\b/i.test(text)) out.push(shapeRow);
       if (askRow) out.push(askRow);
       return out;
@@ -710,7 +865,7 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
     if (askRow) out.push(askRow);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slash, viewMode, intent, routing, index, line, text, commands, recentQ.data, viewsQ.data, results, colorBy, onFocus, onRead, onShowMentions, record, close, shaping, canUndo, layersUndo, undoShape, live, didYou, nodes, favs, byId, ready, focusBar, meaning, textHits, router]);
+  }, [slash, viewMode, intent, routing, index, line, text, commands, linkKinds, caps.sentences, recentQ.data, viewsQ.data, results, colorBy, onFocus, onRead, onShowMentions, record, close, shaping, canUndo, layersUndo, undoShape, live, didYou, nodes, favs, byId, ready, focusBar, meaning, textHits, router, algos, raw, preview, unique]);
 
   /** A recent step: a command runs again; anything else goes back into the box to be edited or run. */
   function runRecent(s: RecentStep) {
@@ -790,6 +945,13 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
     record(layers.map((l) => l.text).join(" · "), { stack: useLayers.getState().stack, lines: layers.map((l) => l.text) });
     close();
   }
+  /** Written lines name pages by title or slug: each to its page, or why it cannot apply (flag graph-algos). */
+  function resolveWritten(layers: Layer[]): Layer[] | string {
+    const r = resolveNames(layers, nodes, { focus: focusOne(), slugFirst: true });
+    const a = r.ambiguous[0];
+    if (!a) return r.layers;
+    return a.options.length ? LINE_COPY.preview.whichPage(a.name, a.options.map((o) => o.title)) : LINE_COPY.preview.noPage(a.name);
+  }
   /** The one focused page; none when nothing or several are focused. */
   function focusOne(): string | undefined {
     const sel = useKb.getState().selection;
@@ -801,10 +963,11 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
     settleSentence(planSentence(typed, nodes, { focus, chosen }), typed, op, { focus, chosen });
   }
 
-  function settleSentence(plan: Plan, typed: string, op: "replace" | "stack", ctx: { focus?: string; chosen?: Record<string, string> }) {
+  function settleSentence(plan: Plan, typed: string, op: "replace" | "stack", ctx: { focus?: string; chosen?: Record<string, string> }, by: "rules" | "model" = "rules", explanation = "") {
     const say = useShellStore.getState().say;
     if (plan.kind === "ready") {
       setDidYou(null);
+      setReadInfo({ key: `${op}:${typed}`, by, note: by === "model" ? explanation : "" });
       // first Enter: show it on the canvas without applying; the second Enter (the same row) commits
       const key = `${op}:${typed}`;
       previewKey.current = key;
@@ -883,6 +1046,7 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
       focusBar(`> ${r.text}`);
       setRoutedHint(LINE_COPY.route.view(r.text));
       runSentence(r.text, "replace", {});
+      selectLine();
     } else if (r.intent === "ask") {
       useChatDock.getState().ask(chatContextDraft(r.text));
       close();
@@ -905,6 +1069,7 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
       if (parseMode(rawNow.current).mode !== "search") {
         // a `/` line: it becomes a plain line, and its page results show
         focusBar(r.text);
+        selectLine();
         return setRoutedHint(LINE_COPY.route.search(r.text));
       }
       // the search's own first page, from the rows of the line as typed
@@ -912,10 +1077,20 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
       if (top) {
         top.run(false);
         say(LINE_COPY.route.search(typeof top.label === "string" ? top.label : r.text));
-      } else setRoutedHint(LINE_COPY.route.nothing(r.text));
+      } else {
+        // the line stays for editing, selected so a new line typed next replaces it instead of joining it
+        selectLine();
+        setRoutedHint(LINE_COPY.route.nothing(r.text));
+      }
     }
   }
 
+  /** The page row Tab would put in: the highlighted one, else the first; none unless the caret is at the end. */
+  const nameRow = (el: HTMLInputElement): PanelRow | null => {
+    if (!open || el.selectionStart !== el.value.length) return null;
+    const at = rows[idx];
+    return at?.key.startsWith("name:") ? at : (rows.find((r) => r.key.startsWith("name:")) ?? null);
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -939,9 +1114,16 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
       // a bare `/views`: Enter shows the list; only a row picked by arrow keys applies
       if (slash && intent && /^views\s*$/i.test(line.slice(1)) && !picked.current) return setOpen(true);
       // flag line-routing: a row picked with the arrows or the pointer runs as picked
-      const routed = routing && !e.shiftKey && !picked.current && idx === 0 ? routableLine() : null;
+      // a view suggestion on top (only there when the line clearly means the view: "orp", or a sentence the rules read)
+      // runs as shown, no routing needed
+      const suggested = idx === 0 && rows[0]?.key.startsWith("view-first:");
+      const routed = routing && !e.shiftKey && !picked.current && idx === 0 && !suggested ? routableLine() : null;
       if (routed) lineRoute.route(routed);
       else rows[idx]?.run(e.shiftKey);
+    } else if (e.key === "Tab" && !e.shiftKey && nameRow(e.currentTarget)) {
+      // a page name being typed: Tab puts in the highlighted page, or the first one
+      e.preventDefault();
+      nameRow(e.currentTarget)!.run(false);
     } else if (e.key === "Tab" && intent && useLayers.getState().preview && !e.shiftKey) {
       e.preventDefault();
       setEditingLine(true);
@@ -972,9 +1154,9 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
   return (
     <div
       ref={box}
-      className="pointer-events-auto absolute left-1/2 z-30 -translate-x-1/2"
+      className="pointer-events-auto absolute z-30"
       // one width open or closed: the line never jumps when it gets focus
-      style={{ top, width: "min(640px, calc(100% - 9rem))" }}
+      style={{ top, left: lineBox.barLeft, width: lineBox.barWidth }}
       data-testid="graph-shell"
       onBlur={(e) => {
         const to = e.relatedTarget as HTMLElement | null;
@@ -995,9 +1177,11 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
         inputRef={input}
         placeholder={intent ? (caps.sentences ? LINE_COPY.placeholder : LINE_COPY.placeholderShare) : `Search ${kbName}`}
         notice={open ? undefined : notice?.text}
+        keys={intent ? (caps.sentences ? LINE_COPY.keys : LINE_COPY.keysShare) : undefined}
+        square={lineBox.square}
       />
       {intent && <Chips byId={byId} />}
-      {intent && open && viewMode && <ResolvedLine lines={preview?.lines ?? null} count={preview?.count ?? 0} editing={editingLine} onEditing={setEditingLine} onApply={applyWritten} />}
+      {intent && open && viewMode && <ResolvedLine lines={preview?.lines ?? null} count={preview?.count ?? 0} offScreen={previewOffScreen} via={algos ? previewVia : ""} editing={editingLine} onEditing={setEditingLine} onApply={applyWritten} readAs={algos} by={readInfo.key === previewKey.current ? readInfo.by : "rules"} note={readInfo.key === previewKey.current ? readInfo.note : ""} display={algos ? readable : undefined} resolve={algos ? resolveWritten : undefined} />}
       {open && <SearchPanel rows={rows} idx={idx} onHover={setIdx} empty={empty} status={status} hint={routedHint ?? (sentenceBlocked ? LINE_COPY.sentenceUnavailable : hintMode ? LINE_COPY.hints[hintMode] : undefined)} onMenu={intent ? (i, at) => rows[i]?.actions && openMenu(rows[i]!.actions!, at) : undefined} />}
       {menu &&
         createPortal(

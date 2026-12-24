@@ -421,10 +421,12 @@ def _log_step(root, op, target, summary, dirty):
 
 
 def commit_op(op, target, summary=None, paths=None, lint=True, trailers=None, root=ROOT, _locked=False,
-              push=True, confirm_favorite=False):
+              push=True, confirm_favorite=False, confirm_protected=False):
     """Commit one knowledge operation. Returns the new sha, or None if nothing changed.
 
     `paths` = files this operation changed (see knowledge_state / changed_since).
+    `confirm_favorite` lets the step delete a favorite page; `confirm_protected` says the owner approved a change to a
+    protected page (meta/protect.json, see kb_distillery.ops.protect), recorded in a KB-Protect-Approved trailer.
     Generated files and meta/log.md are added when dirty; think/ and files owned by
     other open sessions are never included. The step is pushed right away (see push_main)
     so main never sits ahead of origin waiting for the night.
@@ -450,6 +452,11 @@ def commit_op(op, target, summary=None, paths=None, lint=True, trailers=None, ro
         if chosen and op not in ("undo", "restore"):
             from . import favorite          # lazy: favorite imports this module for the step itself
             chosen += favorite.apply_to_step(root, chosen, confirm_favorite)
+            from . import protect           # lazy, like favorite
+            extra, approved = protect.apply_to_step(root, chosen, confirm_protected)
+            chosen += extra
+            if approved:
+                trailers = {**(trailers or {}), protect.TRAILER: ", ".join(approved)}
         if not chosen:
             return None
         version = cp.next_version(root)
@@ -532,14 +539,14 @@ def begin(op, target, summary=None, root=ROOT):
     return session
 
 
-def commit(summary=None, root=ROOT, confirm_favorite=False):
+def commit(summary=None, root=ROOT, confirm_favorite=False, confirm_protected=False):
     s = current_session(root)
     if not s:
         raise OpsError("no ops session open — use `pixi run ops -- begin <op> <target> \"why\"`")
     baseline = {k: tuple(v) if v else None for k, v in s["baseline"].items()}
     paths = changed_since(baseline, root)
     sha = commit_op(s["op"], s["target"], summary or s.get("summary"), paths=paths, root=root,
-                    confirm_favorite=confirm_favorite)
+                    confirm_favorite=confirm_favorite, confirm_protected=confirm_protected)
     _clear(root, "current.json")
     if not sha:
         print("nothing changed since begin — session closed")
@@ -857,12 +864,29 @@ def sync_hygiene(root=ROOT, failed=False, error=None, head_before=None, rc=None)
         except Exception as e:  # noqa: BLE001 — a broken report falls back to the plain hygiene mail
             print(f"note: nightly report failed — {type(e).__name__}: {e}")
             run.step("report", "error", error=f"{type(e).__name__}: {e}")
-        outcome = notify.notify_report(report, root, sync_failed=failed or bool(error), error=error, tail=tail, doc=doc)
+        status = doc.status if doc else "error" if failed or report.errors else "warn" if report.findings else "ok"
+        extra = ""
+        if status == "error":
+            try:            # the mail must go out whatever the auto-fix does
+                fixed = nightly_autofix(root, {**run.record, "status": "error", "hygiene": report.as_dict()})
+                if fixed is not None:
+                    results, why = fixed
+                    head = None
+                    if doc is not None and (results or why):
+                        from . import nightly_report
+                        head = nightly_report.apply_autofix(doc, results, why)
+                    run.step("autofix", "error" if why else "ok", issues=len(results), outcome=head or why)
+                    extra = head or why
+            except Exception as e:  # noqa: BLE001 — a broken auto-fix never costs the night its mail
+                print(f"note: nightly autofix failed — {type(e).__name__}: {e}")
+                run.step("autofix", "error", error=f"{type(e).__name__}: {e}")
+                extra = "autofix-crashed"
+        outcome = notify.notify_report(report, root, sync_failed=failed or bool(error), error=error, tail=tail, doc=doc,
+                                       fingerprint_extra=extra)
         run.step("notify", "ok" if outcome in ("sent", "clean", "throttled") else "warn", outcome=outcome)
         run.set(hygiene=report.as_dict(), threads=[t.as_dict() for t in threads], notify=outcome,
                 deploy=_deploy_state(root))
-        run.finish(status=doc.status if doc else
-                   "error" if failed or report.errors else "warn" if report.findings else "ok")
+        run.finish(status=status)          # the night as it ran: a fix does not turn a red night green
         return outcome
     except Exception as e:  # noqa: BLE001 — hygiene must never fail the sync
         print(f"note: hygiene checks failed — {type(e).__name__}: {e}")
@@ -872,6 +896,69 @@ def sync_hygiene(root=ROOT, failed=False, error=None, head_before=None, rc=None)
             except Exception:  # noqa: BLE001 — the log is best effort
                 pass
         return None
+
+
+AUTOFIX_LOG = os.path.expanduser("~/Library/Logs/kb-distillery-autofix.log")
+AUTOFIX_TIMEOUT = 75 * 60      # the mail waits for the fixer: it queues its merge (CI finishes after the mail)
+
+
+def nightly_autofix(root=ROOT, record=None, run=subprocess.run):
+    """Flag `nightly-autofix` (off by default): before the nightly mail goes out, a red night opens or reuses one
+    `nightly-fail` issue per failure and hands engine failures to the fixer (`python -m kb_distillery.autofix nightly`,
+    a separate process: services is not ours to import), so the one mail says what happened. Runs in the foreground
+    (launchd would end a detached child), logs to AUTOFIX_LOG and never fails the sync.
+
+    Returns None when the flag is off, else (results, error): `results` is the fixer's summary list (see
+    `kb_distillery.autofix.__main__.summary`), `error` a short reason when it did not finish."""
+    from kb_distillery.config.flags import runtime
+    if not runtime.effective("nightly-autofix"):
+        return None
+    # only the real nightly (daily_sync.main sets KB_NIGHTLY=1) and never a test: a sync run by a test or by another
+    # command must not open issues or start the fixer
+    if os.environ.get("KB_NIGHTLY") != "1" or "PYTEST_CURRENT_TEST" in os.environ:
+        return None
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="kb-autofix-") as tmp:
+        run_json, summary = os.path.join(tmp, "run.json"), os.path.join(tmp, "summary.json")
+        with open(run_json, "w", encoding="utf-8") as f:
+            json.dump(record or {}, f, default=str)
+        cmd = [sys.executable, "-m", "kb_distillery.autofix", "nightly", "--kb-root", root]
+        if record:
+            cmd += ["--run-json", run_json]
+        cmd += ["--summary", summary]
+        why = ""
+        try:
+            with open(AUTOFIX_LOG, "a", encoding="utf-8") as log:
+                proc = run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False, timeout=AUTOFIX_TIMEOUT)
+            if proc.returncode:
+                why = f"exit {proc.returncode}, see the auto-fix log"
+        except subprocess.TimeoutExpired:
+            why = f"timed out after {AUTOFIX_TIMEOUT // 60} min, see the issue and the auto-fix log"
+        except (OSError, subprocess.SubprocessError) as e:
+            why = f"did not start: {type(e).__name__}"
+        try:
+            with open(summary, encoding="utf-8") as f:
+                results = json.load(f)
+        except (OSError, ValueError):
+            results = []
+    results = [r for r in results if isinstance(r, dict)] if isinstance(results, list) else []
+    print(f"autofix: {why or 'finished'} (log: {AUTOFIX_LOG})")
+    return results, why
+
+
+def _hold_back_protected(root, paths):
+    """Leftovers nobody approved never carry a change to a protected page: those stay uncommitted, named here, and the
+    rest of the sync (the other leftovers, the push) goes on."""
+    from . import protect
+    try:
+        keep, held = protect.hold_back(root, paths)
+    except OpsError as e:
+        print(f"leftovers not committed: {e}")
+        return []
+    for slug, why in sorted(held.items()):
+        print(f"leftovers: {slug} is protected and {why}: left uncommitted until the owner commits it "
+              "(`ops commit --confirm-protected`) or reverts it")
+    return keep
 
 
 def _sync(push, dry_run, root, prefer=None):
@@ -889,6 +976,7 @@ def _sync(push, dry_run, root, prefer=None):
             print("open sessions — leftovers wait for the next sync")
         else:
             leftovers = [p for p in changed_paths(root)["knowledge"] if not is_human_path(p)]
+            leftovers = _hold_back_protected(root, leftovers)
             if leftovers:
                 pending = _read(root, "pending.json") or {}
                 commit_op(pending.get("op", "refine"), pending.get("target", "leftovers"),

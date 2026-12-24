@@ -11,7 +11,8 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 Op = Literal[">=", ">", "<=", "<", "="]
-ColorBy = Literal["type", "layer", "depth", "status", "area", "degree", "evidence", "score", "none"]
+ColorBy = Literal["type", "layer", "depth", "status", "area", "degree", "evidence", "score", "none", "format", "recency", "added", "support",
+                  "community", "component"]
 SizeBy = Literal["connections", "in", "out", "uniform", "tier", "evidence", "score", "gap", "logdeg"]
 Width = Literal["thin", "normal", "thick"]
 
@@ -53,6 +54,11 @@ class FavoriteCond(Strict):
     t: Literal["favorite"]
 
 
+class FavoriteFocusCond(Strict):
+    """The favorites and the fewest pages that join them (a short tree over the links)."""
+    t: Literal["favoriteFocus"]
+
+
 class AboutCond(Strict):
     t: Literal["about"]
     phrase: str
@@ -80,6 +86,55 @@ class PathsCond(Strict):
     n: int
 
 
+class ShortestCond(Strict):
+    t: Literal["shortest"]
+    a: str
+    b: str
+    all: bool | None = Field(None, description="every shortest path, not one")
+
+
+class CommonCond(Strict):
+    t: Literal["common"]
+    a: str
+    b: str
+
+
+class ComponentCond(Strict):
+    t: Literal["component"]
+    of: str | None = Field(None, description="the component holding this page; absent: by size, `rank`")
+    rank: int | None = Field(None, description="1 is the largest component of the drawn pages")
+
+
+class CliqueCond(Strict):
+    t: Literal["clique"]
+    min: int = Field(..., ge=2, description="pages in a maximal clique of at least this many drawn pages")
+
+
+class CoreCond(Strict):
+    t: Literal["core"]
+    k: int = Field(..., ge=1, description="the k-core of the drawn pages")
+
+
+class CutCond(Strict):
+    t: Literal["cut"]
+
+
+class BridgeCond(Strict):
+    t: Literal["bridge"]
+
+
+class TopCond(Strict):
+    t: Literal["top"]
+    by: Literal["degree", "betweenness", "pagerank", "closeness"]
+    n: int = Field(..., ge=1)
+
+
+class CommunityCond(Strict):
+    t: Literal["community"]
+    of: str | None = Field(None, description="the community holding this page; absent: by size, `rank`")
+    rank: int | None = Field(None, description="1 is the largest community of the drawn pages")
+
+
 class HasEdgeCond(Strict):
     t: Literal["hasEdge"]
     type: str
@@ -101,8 +156,9 @@ class NotCond(Strict):
 
 
 NodeCond = Annotated[
-    Union[TypeCond, DegreeCond, HopsCond, NameCond, TextCond, FavoriteCond, AboutCond, InAreaCond, CreatedWithinCond,
-          LinkedFromTypeCond, PathsCond, HasEdgeCond, MentionedInCond, NotCond, AllNodesCond],
+    Union[TypeCond, DegreeCond, HopsCond, NameCond, TextCond, FavoriteCond, FavoriteFocusCond, AboutCond, InAreaCond, CreatedWithinCond,
+          LinkedFromTypeCond, PathsCond, ShortestCond, CommonCond, ComponentCond, CliqueCond, CoreCond, CutCond, BridgeCond,
+          TopCond, CommunityCond, HasEdgeCond, MentionedInCond, NotCond, AllNodesCond],
     Field(discriminator="t")]
 NotCond.model_rebuild()
 
@@ -159,6 +215,8 @@ class Layer(Strict):
     target: Literal["nodes", "edges"]
     subgraph: Subgraph
     style: LayerStyle | None = None
+    expand: int | None = Field(None, ge=1, description="nodes layers only: also the pages this many links away from the "
+                               "ones kept; ignored on edges layers")
     text: str = Field(..., description="plain words for the chip; empty lets the app describe the layer")
 
 

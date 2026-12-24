@@ -1,3 +1,4 @@
+import type { ArtifactGraph } from "./artifacts";
 import type * as T from "./types";
 
 /** Everything a screen may ask for. Screens depend on this interface only, never on fetch or globals. */
@@ -8,6 +9,8 @@ export interface DataSource {
   getLifecycle(): Promise<T.LifecycleSnapshot>;
   getShareStatus(): Promise<T.ShareStatus>;
   getHealth(): Promise<T.HealthSnapshot>;
+  /** Knowledge health: anomaly groups over the wiki graph, computed per request. */
+  getKnowledgeHealth(opts?: { minJaccard?: number; limit?: number }): Promise<T.KnowledgeHealth>;
   /** Embedding health (store vs cards), near-duplicates, clusters by meaning and the 2D map points. */
   getEmbedding(): Promise<T.EmbeddingReport>;
   /** Random page pairs whose cosine is in [lo, hi); `seed` picks which ones. */
@@ -17,6 +20,10 @@ export interface DataSource {
   /** The knowledge base this app serves (kb.toml, folder, git, types) and the ones the explorer can load. */
   getKb(): Promise<T.KbInfo>;
   listKbs(): Promise<T.KbList>;
+  /** Local app only: the graph size (concepts, sources, concept-to-concept edges) of each knowledge base it can show. */
+  getKbStats(): Promise<T.KbGraphSizes>;
+  /** Local app only: star (or unstar) a knowledge base of the bases dir; answers with the fresh list. */
+  starKb(id: string, starred: boolean): Promise<T.KbList>;
   /** Local app only: dry run of importing an OKF bundle (.zip upload or git URL) as a new knowledge base. */
   previewKbImport(req: T.KbImportRequest): Promise<T.KbImportPreview>;
   /** Local app only: import it. */
@@ -41,6 +48,8 @@ export interface DataSource {
   /** Vault nodes: layer, type, depth, status, areas. */
   getGraphNodes(): Promise<T.GraphNode[]>;
   getCitations(): Promise<T.CitationGraph>;
+  /** The artifact layer (a builder's artifacts/graph.json plus which page cites which fact); null: the KB has none. */
+  getArtifacts(opts?: { kb?: string }): Promise<ArtifactGraph | null>;
   /** Read-only graph queries (local app only): the named ones, a Cypher query (supported subset), a named one. */
   listGraphQueries(): Promise<T.NamedQuery[]>;
   runCypher(query: string): Promise<T.QueryTable>;
@@ -112,6 +121,14 @@ export interface DataSource {
   deletePageFlag(slug: string, id: string): Promise<void>;
   /** One proposal that addresses every open flag; the flags are resolved by it. */
   fixPageFlags(slug: string): Promise<T.PageFlagFixReply>;
+  /** Unsure-formula marks (`[!](mark:<sha12>/p0188/3)`, flag parsed-pdf): `ref` is the part after `mark:`. */
+  getMark(ref: string): Promise<T.MarkDetail>;
+  /** "Correct as is": the mark link leaves the page, the formula stays (one knowledge step). */
+  resolveMark(ref: string, slug: string, expectedCurrent?: string): Promise<T.MarkStepResult>;
+  /** "Fix me": the model's corrected formula; nothing is saved. */
+  fixMark(ref: string, body: T.MarkFixRequest): Promise<T.MarkFixReply>;
+  /** Approve a fix: the formula is replaced and the mark leaves the page (one knowledge step). */
+  applyMark(ref: string, slug: string, replacement: string, expectedCurrent?: string): Promise<T.MarkStepResult>;
   /** Pages for the @mention picker. */
   searchMentions(q: string): Promise<T.MentionHit[]>;
   /** The page file as stored (frontmatter and body); the OKF export copies it. */
@@ -133,6 +150,10 @@ export interface DataSource {
   rawThumbUrl(path: string, width: number): string | null;
   /** The raw file itself (local only). */
   rawFileUrl(path: string): string | null;
+  /** The stored transcript of a raw PDF as Markdown (`available` false when there is none; local app only). */
+  getRawTranscript(path: string): Promise<T.RawTranscript>;
+  /** A raw text file (a clipped post) as text (local app only). */
+  getRawText(path: string): Promise<string>;
   digestRaw(path: string): Promise<T.DigestResult>;
   /** Digest jobs (local app only). A preview makes no model call; `backend` picks one of subscription | api | batch, else the billing defaults choose. */
   previewDigest(raws: string[], backend?: string): Promise<T.DigestPreview>;

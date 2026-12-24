@@ -2,7 +2,33 @@
 export type LineMode = "search" | "view" | "command";
 
 export const LINE_COPY = {
-  placeholder: "Search everything · > change the view · / commands",
+  placeholder: "Explore Your Knowledge",
+  /** Page names inside a `>` line (flag graph-algos): pages the name being typed may be, Tab puts one in. */
+  names: { heading: "Pages", hint: "Tab puts it in" },
+  /** View lines a plain line's words suggest (flag graph-intent): a row previews its line, Enter applies it. */
+  viewSuggest: { heading: "View", whole: "Change the view:" },
+  /** Lines to try, shown on an empty line; a row fills the line, Enter runs it. `{hub}` is the best-linked concept. */
+  examples: {
+    heading: "Try",
+    lines: [
+      { line: "> only orphans", hint: "pages with no links" },
+      { line: "> exclude all orphans", hint: "hide pages with no links" },
+      { line: "> papers with more than 5 links", hint: "filter by links" },
+      { line: "> only pages within 2 hops of {hub}", hint: "a neighbourhood" },
+      { line: "> colour by maturity", hint: "style" },
+      { line: "> size by links", hint: "style" },
+      { line: "show me the papers with lots of links and hide the people", hint: "free text, read by the model", shape: true },
+      /** Flag graph-algos. */
+      { line: "> communities", hint: "colour each group of closely linked pages", algos: true },
+      { line: "> top 10 by betweenness", hint: "the pages that bridge the most", algos: true },
+      { line: "> near {hub}", hint: "a page and its neighbours", algos: true },
+    ],
+  },
+  /** The key caps at the line's right end while it has the focus and nothing is typed yet. */
+  keys: [
+    { key: ">", label: "change the view" },
+    { key: "/", label: "commands" },
+  ],
   /** One quiet line per mode, shown the first time that mode is used. */
   hints: {
     search: "Type to search pages, or ask a question.",
@@ -22,10 +48,14 @@ export const LINE_COPY = {
   /** The last row under the closest options; `text` is what was typed after the slash. */
   searchInstead: (text: string) => `Search for '${text}' instead`,
   viewRow: "Change the view:",
+  subject: { concepts: "Showing concepts and the links between them.", sources: "Showing sources beside the concepts they feed.", health: "Showing how well sources back each concept." },
+  subjectAlready: { concepts: "The graph already shows concepts.", sources: "The graph already shows sources.", health: "The graph already shows health." },
   /** Shown in place of the `>` mode on a shared site, where the view cannot be changed by writing. */
   sentenceUnavailable: "Changing the view is not available here",
   /** The placeholder of the line on a shared site: no `>` segment. */
-  placeholderShare: "Search everything · / commands",
+  placeholderShare: "Explore Your Knowledge",
+  /** A shared site cannot change the view by writing, so only the commands key is offered. */
+  keysShare: [{ key: "/", label: "commands" }],
   viewEmpty: "Describe the view you want after >, for example colour by area.",
   /** A `>` sentence the rules could not read goes to the model; this says so while it works. */
   asking: "Not a sentence I can read by rules, so I am asking a model.",
@@ -74,6 +104,12 @@ export const LINE_COPY = {
     mark: "Favorite",
     toggle: (on: boolean) => (on ? "Remove from favorites" : "Add to favorites"),
   },
+  /** The lock beside the star: a page's protection (meta/protect.json). */
+  protect: {
+    toggle: (level: "none" | "structure" | "content") =>
+      level === "none" ? "Not protected: click to protect its structure" : level === "structure" ? "Structure protected: merging, splitting, renaming or deleting it needs your accept. Click to protect every change" : "Content protected: every change needs your accept. Click to lift the protection",
+    mark: (level: "structure" | "content") => (level === "structure" ? "Structure protected" : "Content protected"),
+  },
   /** The reader's stepper over a set of pages. */
   reader: { of: (i: number, n: number) => `${i} of ${n}`, prev: "Previous page", next: "Next page", nav: "Pages in this set" },
   /** A layer made by Expand. */
@@ -116,6 +152,10 @@ export const LINE_COPY = {
     pinFailed: "Could not pin this view.",
   },
   favoritesCommand: { label: "Favorites", hint: "the pages you marked" },
+  /** Favorite Focus: the favorites and the fewest pages that join them. */
+  favoriteFocus: { label: "Favorite Focus", hint: "your favorites and the pages that join them" },
+  /** Flag graph-corners: pin the view on screen (the pinned corner holds only what was pinned). */
+  pinCommand: { label: "Pin this view", hint: "keep it in the pinned corner" },
   exportNone: "Could not read those pages to export.",
   exportFailed: "Could not copy to the clipboard.",
   exported: (n: number) => `Copied ${n} ${n === 1 ? "page" : "pages"} as an OKF bundle.`,
@@ -125,6 +165,23 @@ export const LINE_COPY = {
   preview: {
     count: (n: number) => (n === 1 ? "1 node" : `${n} nodes`),
     hint: "Enter applies · Esc cancels · Tab edits",
+    /** Some of the pages the sentence keeps are not drawn now (a type the current view hides): applying draws them. */
+    offScreen: (n: number, total: number) => (n === total ? "none drawn now" : `${n} not drawn now`),
+    /** Flag graph-algos: a shortest path runs through pages the view hides; the preview brings them in, faded. */
+    via: (titles: string[], type: string | null) => {
+      const one = type ? type.replace(/-/g, " ") : "hidden page";
+      const noun = titles.length === 1 ? one : one === "person" ? "people" : `${one}s`;
+      const named = titles.slice(0, 2).join(", ") + (titles.length > 2 ? ` and ${titles.length - 2} more` : "");
+      return `goes through ${titles.length} ${noun}: ${named}`;
+    },
+    /** Flag graph-algos: the "Read as" row, labelled by who read the line. */
+    readAs: "Read as",
+    readByModel: "Model read as",
+    readAsWaiting: "Enter shows the query this line becomes.",
+    more: (n: number) => `${n} more in the edit field`,
+    /** A written line names a page that is not there, or could be several. */
+    noPage: (name: string) => `No page is called "${name}".`,
+    whichPage: (name: string, options: string[]) => `"${name}" could be ${options.slice(0, 3).join(", ")}: write the full title.`,
     edit: "Edit the resolved sentence",
     editLabel: "Resolved sentence",
     editHint: "One line per layer. Enter applies exactly what is written.",

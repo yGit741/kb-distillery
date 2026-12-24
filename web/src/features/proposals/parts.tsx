@@ -145,9 +145,12 @@ function CorrectBox({ initial, onSave, onCancel }: { initial: string; onSave: (c
 /** The muted line under a block: why the producer made the change and the pages it drew on. */
 export function WhyLine({ hunk, extra }: { hunk: Hunk; extra?: ReactNode }) {
   const links = [...hunk.links_added.map((l) => `link added: ${l}`), ...hunk.links_removed.map((l) => `link removed: ${l}`)];
-  if (!hunk.reason && !hunk.sources.length && !links.length && !extra) return null;
+  // the server marks a change to a protected page (meta/protect.json): never accepted for the owner
+  const guarded = hunk.needs_owner;
+  if (!guarded && !hunk.reason && !hunk.sources.length && !links.length && !extra) return null;
   return (
     <p className="mt-1.5 text-xs leading-5 text-muted-foreground" data-testid="why-line">
+      {guarded && <span className="text-warn">protected page: needs your own accept{hunk.reason || hunk.sources.length || links.length ? " · " : ""}</span>}
       {hunk.reason && <span>why: {hunk.reason}</span>}
       {hunk.sources.length > 0 && (
         <span>

@@ -1,7 +1,7 @@
 import { node, sampleLinks, sampleNodes } from "../fixtures";
 import type { ViewSpecV1 } from "../shell/corners/viewSpec";
 import { QUICK_OFF } from "../quickFilters";
-import { describe as words, evaluate, fromViewSpecV1, legendRows, makeLayer, mainParam, remove, replace, stack, update, withParam, EMPTY_STACK, type Layer } from "./model";
+import { describe as words, evaluate, fromViewSpecV1, joinTree, legendRows, makeLayer, mainParam, remove, replace, stack, update, withParam, EMPTY_STACK, type Layer } from "./model";
 
 const show = (text: string, nodes: Layer["subgraph"]["nodes"] = [], id?: string): Layer => ({ ...makeLayer("show", "nodes", { nodes }, text), ...(id ? { id } : {}) });
 const hide = (text: string, nodes: Layer["subgraph"]["nodes"] = []): Layer => makeLayer("hide", "nodes", { nodes }, text);
@@ -58,6 +58,39 @@ describe("evaluate", () => {
     const ev = evaluate(stack(EMPTY_STACK, [hide("people", [{ t: "type", value: "person" }])]), graph);
     expect(ev.nodeIds!.has("jane-doe")).toBe(false);
     expect(ev.nodeIds!.size).toBe(sampleNodes.length - 1);
+  });
+
+  it("a hide with no show takes from the pages the screen draws, never adding the ones it hides", () => {
+    const drawn = new Set(sampleNodes.filter((n) => n.type !== "paper").map((n) => n.id));
+    const ev = evaluate(stack(EMPTY_STACK, [hide("people", [{ t: "type", value: "person" }])]), { ...graph, drawn });
+    expect(ev.nodeIds!.has("jane-doe")).toBe(false);
+    expect(ev.nodeIds!.has("2019-fine-grained")).toBe(false);
+    expect(ev.nodeIds!.size).toBe(drawn.size - 1);
+    // a show still finds pages the screen does not draw
+    const papers = evaluate(stack(EMPTY_STACK, [show("papers", [{ t: "type", value: "paper" }])]), { ...graph, drawn }).nodeIds!;
+    expect([...papers].sort()).toEqual(["2019-fine-grained", "2020-listed-paper"]);
+  });
+
+  it("with the drawn pages given, a drawn page counts its links to drawn pages only; a hidden page only with a type", () => {
+    // a - b - c, and d - b: hide b, and a, c, d look alone
+    const g = {
+      nodes: ["a", "b", "c", "d"].map((id) => node(id)),
+      links: [
+        { source: "a", target: "b", kind: "wikilink" as const },
+        { source: "b", target: "c", kind: "wikilink" as const },
+        { source: "d", target: "b", kind: "wikilink" as const },
+      ],
+    };
+    const orphans = (drawn?: Set<string>) => [...evaluate(stack(EMPTY_STACK, [show("none", [{ t: "degree", op: "=", n: 0 }])]), { ...g, drawn }).nodeIds!].sort();
+    expect(orphans()).toEqual([]);
+    expect(orphans(new Set(["a", "c", "d"]))).toEqual(["a", "c", "d"]);
+    // b is hidden: a bare degree judges the drawn pages only, so b is not "busy"; named by its type, b counts all
+    // three of its links ("papers with more than 2 links" from a view that hides papers)
+    const drawn = new Set(["a", "c", "d"]);
+    const busy = evaluate(stack(EMPTY_STACK, [show("busy", [{ t: "degree", op: ">", n: 2 }])]), { ...g, drawn }).nodeIds!;
+    expect([...busy]).toEqual([]);
+    const typed = evaluate(stack(EMPTY_STACK, [show("busy", [{ t: "type", value: g.nodes[1]!.type }, { t: "degree", op: ">", n: 2 }])]), { ...g, drawn }).nodeIds!;
+    expect([...typed]).toEqual(["b"]);
   });
 
   it("degree counts the distinct pages a page is linked with", () => {
@@ -179,5 +212,48 @@ describe("a style layer never restricts the pages", () => {
     const ev = evaluate(replace(styled, [show("papers", [{ t: "type", value: "paper" }])]), graph);
     expect(ev.patch.colorBy).toBe("type");
     expect(ev.nodeIds?.size).toBe(2);
+  });
+});
+
+describe("Favorite Focus", () => {
+  // a - b - c - d     e - f     g (alone)
+  //     |       |
+  //     x - y - z
+  const pairs: [string, string][] = [["a", "b"], ["b", "c"], ["c", "d"], ["b", "x"], ["x", "y"], ["y", "z"], ["z", "d"], ["e", "f"]];
+  const adj = new Map<string, Set<string>>();
+  for (const [u, v] of pairs) {
+    adj.set(u, (adj.get(u) ?? new Set()).add(v));
+    adj.set(v, (adj.get(v) ?? new Set()).add(u));
+  }
+  const ids = (marked: string[]) => [...joinTree(adj, marked).ids].sort();
+
+  it("joins the favorites by the fewest links and keeps every page on them", () => {
+    expect(ids(["a", "d"])).toEqual(["a", "b", "c", "d"]);
+    expect(joinTree(adj, ["a", "d"]).links).toHaveLength(3);
+    // y hangs off the a-d path by its nearest page, not by a second path to a
+    expect(ids(["a", "d", "y"])).toEqual(["a", "b", "c", "d", "x", "y"]);
+    expect(joinTree(adj, ["a", "d", "y"]).links).toHaveLength(5);
+  });
+
+  it("is a tree per part of the graph, and keeps a favorite nothing reaches", () => {
+    const r = joinTree(adj, ["a", "c", "e", "f", "g"]);
+    expect([...r.ids].sort()).toEqual(["a", "b", "c", "e", "f", "g"]);
+    expect(r.links).toHaveLength(3);
+    expect(ids(["g"])).toEqual(["g"]);
+    expect(ids([])).toEqual([]);
+  });
+
+  it("is a page condition: the view shows the tree and marks its links", () => {
+    const nodes = ["a", "b", "c", "d", "x", "y", "z", "e", "f", "g"].map((id) => node(id));
+    const links = pairs.map(([source, target]) => ({ source, target, kind: "wikilink" as const }));
+    const view = { v: 2 as const, layers: [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] })] };
+    const out = evaluate(view, { nodes, links, favorites: new Set(["a", "d", "gone"]) });
+    expect([...out.nodeIds!].sort()).toEqual(["a", "b", "c", "d"]);
+    expect(out.pathLinks).toHaveLength(3);
+    expect(evaluate(view, { nodes, links }).skipped[0]).toMatch(/favorites \(not loaded/);
+    const none = evaluate(view, { nodes, links, favorites: new Set() });
+    expect(none.skipped[0]).toMatch(/no favorite page yet/);
+    expect(none.nodeIds?.size).toBe(nodes.length); // the layer is skipped, so the graph is not blanked
+    expect(words(view.layers[0]!)).toBe("Show pages: favorites and the pages that join them");
   });
 });

@@ -93,7 +93,7 @@ describe("flag spark-chat: the left chat panel", () => {
         // the shell frame starts to its right, so nothing overlaps
         expect(screen.getByTestId("graph-shell").parentElement).toHaveStyle({ left: "400px" });
         // the composer
-        await waitFor(() => expect(screen.getByPlaceholderText("Type / for commands")).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByPlaceholderText(/^Ask, or type \/ for a mode/)).toBeInTheDocument());
         const mic = screen.getByRole("button", { name: "Voice input" });
         expect(mic).toBeDisabled();
         expect(mic).toHaveAttribute("title", "Voice input is not available yet");
@@ -118,10 +118,10 @@ describe("flag spark-chat: the left chat panel", () => {
         await screen.findByTestId("graph-shell");
         act(() => newChat());
         await screen.findByTestId("spark-panel");
-        await waitFor(() => expect(screen.getByPlaceholderText("Type / for commands")).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByPlaceholderText(/^Ask, or type \/ for a mode/)).toBeInTheDocument());
         if (marked) {
           expect(screen.getByTestId("chat-needs-claude")).toHaveTextContent("Needs Claude");
-          expect(screen.getByPlaceholderText("Type / for commands")).toBeEnabled();      // nothing hidden, nothing disabled
+          expect(screen.getByPlaceholderText(/^Ask, or type \/ for a mode/)).toBeEnabled();      // nothing hidden, nothing disabled
         } else {
           expect(screen.queryByTestId("chat-needs-claude")).not.toBeInTheDocument();
         }
@@ -157,7 +157,7 @@ describe("flag spark-chat: the left chat panel", () => {
         act(() => useChatDock.getState().ask("About tensor rank: "));
         await screen.findByTestId("spark-panel");
         expect(useChatDock.getState().open).toBe(false);
-        await waitFor(() => expect(screen.getByPlaceholderText("Type / for commands")).toHaveValue("About tensor rank: "));
+        await waitFor(() => expect(screen.getByPlaceholderText(/^Ask, or type \/ for a mode/)).toHaveValue("About tensor rank: "));
         act(() => useChatDock.getState().set({ open: true }));
         expect(useChatDock.getState().open).toBe(false);
         expect(screen.getAllByRole("complementary", { name: "Chat" })).toHaveLength(1);
@@ -269,7 +269,7 @@ describe("cites: the pages an answer links light up on the graph beside the pane
         await screen.findByTestId("spark-panel");
         await waitFor(() => expect(useCites.getState().fitTick).toBe(1));
         // send: the old answer's pages stay lit, nothing re-zooms while the new answer streams
-        const box = await screen.findByPlaceholderText(/^Type \/ for commands/);
+        const box = await screen.findByPlaceholderText(/^Ask, or type \/ for a mode/);
         await userEvent.type(box, "And the gap?{Enter}");
         await act(async () => push("It is [Idea six](idea-006.md)."));
         await new Promise((r) => setTimeout(r, 250));

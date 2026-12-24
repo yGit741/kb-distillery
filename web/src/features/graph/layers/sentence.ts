@@ -1,5 +1,7 @@
+import { flag } from "@/flags";
 import { FAVORITES, FOCUS, makeLayer, type EdgeCond, type Layer, type NodeCond, type Op } from "./model";
 import { print } from "./grammar";
+import { algoClause } from "./algoWords";
 import { LINE_COPY } from "../shell/copy";
 
 /**
@@ -49,7 +51,20 @@ const EDGE_WORDS: Record<string, string> = { mentions: "mentions", supports: "su
 /** Plural or loose page type words. */
 const TYPE_WORDS: Record<string, string> = { papers: "paper", paper: "paper", ideas: "idea", idea: "idea", questions: "question", question: "question", people: "person", person: "person", courses: "course", course: "course", topics: "topic", topic: "topic", books: "book", book: "book", concepts: "concept", concept: "concept", claims: "claim", claim: "claim" };
 /** Spoken colour and size fields to the graph's own. */
-const COLOR_FIELDS: Record<string, string> = { kind: "type", links: "degree", connections: "degree", maturity: "status" };
+/** The legend's own names, its field names and loose words, to the colour mode they mean ("type" on the legend is the
+ * page's format; colour mode "type" draws as the theme, so it is never the answer). */
+const COLOR_FIELDS: Record<string, string> = {
+  type: "format", types: "format", kind: "format", kinds: "format", format: "format",
+  theme: "area", themes: "area", area: "area", areas: "area",
+  maturity: "status", status: "status",
+  "digest status": "depth", digest: "depth", depth: "depth",
+  recency: "recency", recent: "recency", "date added": "added", added: "added", date: "added",
+  "source count": "evidence", evidence: "evidence", "source support": "support", support: "support",
+  links: "degree", connections: "degree", degree: "degree",
+  score: "score", layer: "layer", none: "none",
+};
+/** Words the rules key on, so a small typo in one still reads ("orphnas", "colur", "theams"). Never page names. */
+const VOCAB = ["orphans", "orphan", "isolated", "leaves", "favorites", "favourites", "contradictions", "colour", "color", "coloured", "colored", "theme", "themes", "maturity", "connections", "exclude"];
 const SIZE_FIELDS: Record<string, string> = { degree: "connections", links: "connections", connections: "connections", same: "uniform" };
 const WIDTHS: Record<string, "thick" | "thin"> = { thicken: "thick", widen: "thick", thicker: "thick", bolden: "thick", thin: "thin", thinner: "thin", thinnen: "thin" };
 const SINCE: [RegExp, (m: RegExpMatchArray) => number][] = [
@@ -84,9 +99,12 @@ function take(work: { s: string }, re: RegExp): RegExpMatchArray | null {
 function filterClause(clause: string): Layer | null {
   let rest = clause.trim();
   let kind: "show" | "hide" = "show";
-  if (/^hide\s+/i.test(rest)) {
+  // "hide", and the ways people say it: "exclude all orphans", "filter out hubs", "no leaves", "without favorites"
+  // ("no question notes" stays the "with no … notes" condition below, never a hide)
+  const HIDE = /^(?:hide|exclude|remove|drop|filter out|(?:don['’]?t|do not|never) show|(?:without|no)(?!\s+[\w-]+\s+notes?\b))\s+/i;
+  if (HIDE.test(rest)) {
     kind = "hide";
-    rest = rest.replace(/^hide\s+/i, "");
+    rest = rest.replace(HIDE, "");
   }
   rest = rest.replace(/^(?:only|just|show(?: me)?|find|keep)\s+/i, "");
   const work = { s: rest };
@@ -95,7 +113,8 @@ function filterClause(clause: string): Layer | null {
   const has = rest.match(/^(?:nodes|pages)?\s*(?:that |which )?(?:share|have|has|with|having)\s+an?\s+([\w-]+)\s+(?:edge|link)s?$/i);
   if (has) return makeLayer(kind, "nodes", { nodes: [{ t: "hasEdge", type: has[1]!.toLowerCase() }] });
 
-  const edgeWord = rest.match(/\b([\w-]+)\s+(?:edges?|links?)\b/i);
+  // a link type is a word, never a count: "more than 5 links" counts links
+  const edgeWord = rest.match(/\b([a-z][\w-]*)\s+(?:edges?|links?)\b/i);
   const bareEdge = Object.keys(EDGE_WORDS).find((w) => new RegExp(`^${w}\\b`, "i").test(rest));
   const edges = !!edgeWord || (kind === "hide" && !!bareEdge);
 
@@ -145,10 +164,19 @@ function filterClause(clause: string): Layer | null {
 
 function clauseLayers(clause: string): Layer[] | null {
   const c = clause.trim();
-  let m = c.match(/^(?:colou?r)(?:ed)?(?: the)?(?: nodes| pages)? by ([\w-]+)$/i);
+  // Favorite Focus: "favorite focus", "connect my favorites", "how my favourites connect"
+  if (/^(?:show |open |draw )?(?:me )?(?:the |my )?favou?rites? focus$/i.test(c) || /^(?:connect|join|link) (?:the |my |all )?favou?rites$/i.test(c) || /^how (?:do )?(?:the |my )?favou?rites (?:are )?connect(?:ed)?$/i.test(c))
+    return [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] })];
+  // graph-theory words first (flag graph-algos): shortest paths, components, "and their neighbours"
+  const algo = algoClause(c, clauseLayers);
+  if (algo !== undefined) return algo;
+  let m = c.match(/^(?:colou?r)(?:ed)?(?: the)?(?: nodes| pages)? by (?:the )?([\w-]+(?: [\w-]+)?)$/i);
   if (m) {
+    // the legend's name or a loose word, a small typo forgiven ("theams" -> theme); anything else is for the model
     const f = m[1]!.toLowerCase();
-    return [makeLayer("style", "nodes", {}, "", { style: { color: ((COLOR_FIELDS[f] ?? f) as never) } })];
+    const key = f in COLOR_FIELDS ? f : closest(f, Object.keys(COLOR_FIELDS));
+    if (!key) return null;
+    return [makeLayer("style", "nodes", {}, "", { style: { color: COLOR_FIELDS[key] as never } })];
   }
   m = c.match(/^(?:size|scale)(?: the)?(?: nodes| pages)? by ([\w-]+)$/i);
   if (m) {
@@ -183,15 +211,90 @@ function clauseLayers(clause: string): Layer[] | null {
   return f ? [f] : null;
 }
 
+/** Edit distance (insert, delete, substitute, swap two neighbours), stopping early past `max`. */
+export function distance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0]![j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) {
+      const sub = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + sub);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, d[i - 2]![j - 2]! + 1);
+      d[i]![j] = v;
+    }
+  return d[a.length]![b.length]!;
+}
+
+/** The closest of `words` to `w` within a small typo (one letter in a short word, two in a long one), else null. */
+function closest(w: string, words: readonly string[]): string | null {
+  const max = w.length >= 6 ? 2 : w.length >= 4 ? 1 : 0;
+  if (!max) return null;
+  let best: string | null = null;
+  let bestD = max + 1;
+  for (const k of words) {
+    const dd = distance(w, k, max);
+    if (dd < bestD) [best, bestD] = [k, dd];
+  }
+  return best;
+}
+
+/** A small typo in one of the rules' own words, put right; any other word (a page name) is left alone. */
+const KNOWN = new Set([
+  ...VOCAB,
+  ...Object.keys(COLOR_FIELDS).flatMap((k) => k.split(" ")),
+  ...Object.keys(SIZE_FIELDS),
+  ...Object.keys(TYPE_WORDS),
+  ...Object.keys(EDGE_WORDS),
+  ...Object.keys(NUM_OPS).flatMap((k) => k.split(" ")),
+  ...Object.keys(WIDTHS),
+  ...STOP,
+  ...["only", "hide", "show", "by", "size", "scale", "more", "than", "less", "hops", "hop", "within", "hubs", "hub", "leaf", "orphan"],
+  ...["favorite", "favourite", "named", "name", "about", "text", "mentioning", "similar", "neighbours", "neighbors", "paths", "path"],
+  ...["created", "added", "month", "week", "today", "days", "last", "this", "new", "dont", "don't", "never", "without", "remove", "drop", "filter"],
+]);
+function mendTypos(src: string): string {
+  // a page name, a phrase or a quote follows these: nothing from there on is mended ("about Colorado" stays)
+  // flag graph-algos: "from", "near" and "around" take a page name too
+  const cut = src.search(flag("graph-algos") ? /\b(?:of|to|from|between|like|near|around|about|named?|text|mentioning)\b|["“]/i : /\b(?:of|to|between|like|about|named?|text|mentioning)\b|["“]/i);
+  const head = cut < 0 ? src : src.slice(0, cut);
+  const mended = head.replace(/[A-Za-z]+/g, (w) => {
+    const lw = w.toLowerCase();
+    if (KNOWN.has(lw) || lw.length < 4) return w;
+    return closest(lw, VOCAB) ?? w;
+  });
+  return cut < 0 ? mended : mended + src.slice(cut);
+}
+
+/** Where one clause ends and the next begins: a comma or "then", and also before a style ("only orphans colour by
+ * theme") or a second verb ("only papers and hide people"), so a line reads without commas. */
+const CLAUSE_BREAK = /\s*[,;]\s*|\s+then\s+|\s+(?:and\s+)?(?=(?:colou?r(?:ed)?|size|scale)\s+(?:the\s+)?(?:nodes\s+|pages\s+)?by\b)|\s+and\s+(?=(?:hide|show|only|exclude|don['’]?t show)\b)/i;
+
+/** Inside a quoted name ("Signal and noise", "Bias, variance"), the characters the rules split on stand in for
+ * themselves as private-use marks, so a quoted title stays one name; `unmask` puts them back in what was read
+ * (flag graph-algos). */
+const MASK: Record<string, string> = { " ": "\uE000", ",": "\uE001", ";": "\uE002" };
+const UNMASK = Object.fromEntries(Object.entries(MASK).map(([k, v]) => [v, k]));
+const maskQuotes = (s: string) => s.replace(/"[^"]*"|“[^”]*”/g, (q) => q.replace(/[ ,;]/g, (ch) => MASK[ch]!));
+const unmaskText = (s: string) => s.replace(/[\uE000-\uE002]/g, (ch) => UNMASK[ch]!);
+function unmask<T>(x: T): T {
+  if (typeof x === "string") return unmaskText(x) as T;
+  if (Array.isArray(x)) return x.map(unmask) as T;
+  if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, unmask(v)])) as T;
+  return x;
+}
+
 /** Casual English as layers. `op` is the prefix the line was typed with; every operation reads the words the same way. */
 export function fromSentence(text: string, op: "replace" | "stack" | "remove" = "replace"): Sentence {
   void op;
-  const src = text.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ");
+  const mended = mendTypos(text.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " "));
+  // flag graph-algos: a quoted name is one name, whatever commas or "and" it holds
+  const src = flag("graph-algos") ? maskQuotes(mended) : mended;
   const layers: Layer[] = [];
-  for (const clause of src.split(/\s*[,;]\s*|\s+then\s+/i).filter(Boolean)) {
+  for (const clause of src.split(CLAUSE_BREAK).filter(Boolean)) {
     const ls = clauseLayers(clause);
     if (!ls) return { layers: [], lines: [], unknown: text.trim() };
-    layers.push(...ls);
+    layers.push(...ls.map(unmask));
   }
   if (!layers.length) return { layers: [], lines: [], unknown: text.trim() };
   return { layers, lines: layers.map(print) };

@@ -136,7 +136,7 @@ created = 2026-11-04
 expires = 2027-01-31
 kind = "runtime"
 default = false
-envs = { local = true, private = false, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "spark-chat"
@@ -176,7 +176,7 @@ created = 2026-11-05
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "views-panel"
@@ -186,7 +186,7 @@ created = 2026-11-05
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "pin-fan"
@@ -196,7 +196,7 @@ created = 2026-11-08
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "legend-counts"
@@ -206,7 +206,7 @@ created = 2026-11-05
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "calm-graph"
@@ -216,7 +216,7 @@ created = 2026-11-05
 expires = 2027-02-01
 kind = "runtime"
 default = false
-envs = { local = true, private = true, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "graph-intent"
@@ -226,7 +226,7 @@ created = 2026-11-06
 expires = 2027-02-04
 kind = "runtime"
 default = false
-envs = { local = true, private = false, public = false }
+envs = { local = true, private = true, public = true }
 
 [[flag]]
 name = "screen.first-run"
@@ -264,6 +264,16 @@ description = "Agent proposals: review, accept and apply agent changes to the wi
 owner = "maintainer"
 created = 2026-11-08
 expires = 2027-05-08
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
+
+[[flag]]
+name = "ui.review-deck"
+description = "Review deck: every pending proposal hunk as a card (accept, reject, rewrite in words, /merge, /split), applied in one batch"
+owner = "maintainer"
+created = 2026-11-20
+expires = 2027-02-15
 kind = "runtime"
 default = false
 envs = { local = true, private = false, public = false }
@@ -319,6 +329,16 @@ default = false
 envs = { local = true, private = false, public = false }
 
 [[flag]]
+name = "ui.data-system-split"
+description = "Split System by owner: Ingest owns the data (tiles Inbox, Queue, Lint, Version; tabs Overview, Pipeline, Health, History), System owns the machine (Nightly, Deploy, Open work; tabs Overview, Knowledge bases, Dev). Off: the nine-tab System as before."
+owner = "maintainer"
+created = 2026-11-14
+expires = 2027-02-12
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
+
+[[flag]]
 name = "ui.page-flags"
 description = "Pages: mark a sentence inaccurate with a short note while reading, see the flags on the page in one of three looks, and fix every flagged passage with one proposal (needs ui.proposals)."
 owner = "maintainer"
@@ -354,6 +374,96 @@ description = "Pages: review a proposal inside the page it changes. The page sho
 owner = "maintainer"
 created = 2026-11-11
 expires = 2027-02-09
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
+
+[[flag]]
+name = "knowledge-health"
+description = "Graph: the second view is Health instead of Sources. Concepts are coloured by how many sources back them, a dial lists the source kinds with how much of each is digested, and pressing a kind draws its sources and the concepts they feed on the graph itself (needs graph-intent)."
+owner = "maintainer"
+created = 2026-11-14
+expires = 2027-02-12
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
+
+[[flag]]
+name = "ui.embedding-views"
+description = "Graph: three views built on the page embedding, offered as suggested rows in the pinned views: colour concepts by topic (embedding cluster), the meaning map (pages placed by two principal components) and missing links (pages close in meaning with no link, plus semantic orphans)."
+owner = "maintainer"
+created = 2026-11-14
+expires = 2027-02-11
+kind = "runtime"
+default = true
+envs = { local = true, private = true, public = false }
+
+[[flag]]
+name = "nightly-autofix"
+description = "A red nightly run opens or reuses one nightly-fail GitHub issue per failure signature on the engine repo; engine failures go to an automated fixer whose PR merges itself unless the diff gate holds it for the owner."
+owner = "maintainer"
+created = 2026-11-14
+expires = 2027-02-11
+kind = "runtime"
+default = false
+envs = { local = true, private = false, public = false }
+
+[[flag]]
+name = "citations-meaning"
+description = "Graph, Citations view: papers grouped by meaning (embedding topics). Each topic's uncited papers form a quiet clump on the outer rim, labelled on its outer side; cited papers and their thin, lightly arced citation links fill the middle. Needs ui.embedding-views (the topics) and a built embedding."
+owner = "maintainer"
+created = 2026-11-14
+expires = 2027-02-12
+kind = "runtime"
+default = true
+envs = { local = true, private = true, public = false }
+
+[[flag]]
+name = "graph-corners"
+description = "Graph: the unified corners. Four raised discs with line icons (pin, brain, spark, theme) and one theme switch on the graph; the spark and the brain open quick lists, the pin a loop of pinned views. Steps 5 to 8 of the unified graph screen, released by flipping this flag."
+owner = "maintainer"
+created = 2026-11-14
+expires = 2027-02-12
+kind = "runtime"
+default = false
+envs = { local = true, private = true, public = true }
+
+[[flag]]
+name = "graph-algos"
+description = "Graph: graph-theory words in a > line: shortest paths, common neighbours, components and 'and their neighbours' (expand), read by the rules (needs graph-intent). The flag gates the plain words; the language lines themselves (Tab edit, saved views) read them always. Tracked in round 364."
+owner = "maintainer"
+created = 2026-11-15
+expires = 2027-02-12
+kind = "runtime"
+default = false
+envs = { local = true, private = true, public = true }
+
+[[flag]]
+name = "edge-select"
+description = "Graph: every edge lights up like a citation does in Citations, in every view and for every kind (links to, related, part of, shared sources, cites, typed relations): hover shows it, a click keeps it, Cmd- or Shift-click adds or removes it, and a kept edge brings its two pages into the selection."
+owner = "maintainer"
+created = 2026-11-15
+expires = 2027-02-12
+kind = "runtime"
+default = false
+envs = { local = true, private = true, public = true }
+
+[[flag]]
+name = "graph.artifacts"
+description = "Graph: the artifact layer, an optional intermediate layer between concepts and sources (<kb>/artifacts/graph.json, written by a builder: nodes, links, views and fact cards; pages cite facts by id). Its views are cards in the pin's loop next to the concept views, plus Evidence (the pages beside what their facts cite); a view drills in under a breadcrumb and gives the graph settings back on the way out; a selected page offers Code (N). The loop shows one card per layer (Concepts, Sources, Intermediate layers) and a layer's other views unfold from its card; a snapshot's pinned corner opens the same loop. Needs graph-corners and graph-intent for the loop. Tracked in round 390."
+owner = "maintainer"
+created = 2026-11-20
+expires = 2027-02-17
+kind = "runtime"
+default = false
+envs = { local = false, private = false, public = false }
+
+[[flag]]
+name = "ui.review-page"
+description = "Pages: a reviewed paper (frontmatter review:) opens on four tabs: Summary, Raw Source (the PDF), Ingested Source (its checked transcript) and the reviewer's post. Local only; a page without review: is unchanged."
+owner = "maintainer"
+created = 2026-12-12
+expires = 2027-03-12
 kind = "runtime"
 default = false
 envs = { local = true, private = false, public = false }

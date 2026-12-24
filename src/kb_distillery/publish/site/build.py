@@ -594,19 +594,43 @@ def bake_raw_cards(data, raw_of, profile):
 
 def bake_line_data(data, profile):
     """What the read-only half of the graph line needs on a site with no server (flag graph-intent): the kit's ready
-    views (both profiles), the pinned views and the favorite marks of pages the site carries (private only: personal curation). Nothing here is ever written back by the site."""
+    views (both profiles), the pinned views and the favorite and protect marks of pages the site carries (private only:
+    personal curation). Nothing here is ever written back by the site."""
     from kb_distillery.services import views as views_svc
     from kb_distillery.vault import favorites as favorites_vault
+    from kb_distillery.vault import protect as protect_vault
     from kb_distillery.vault import views as views_vault
     root = os.environ.get("KB_ROOT", ".")
-    pinned, marked = [], []
-    if profile == "private":      # a pin and a favorite are personal curation: the public site shows neither
+    pinned, marked, levels = [], [], {}
+    if profile == "private":      # pins, favorites and locks are personal curation: the public site shows none
         try:
             pinned = views_vault.load(root)
             marked = [s for s in favorites_vault.load(root) if s in data["pages"]]
         except Exception:         # a damaged file must not stop a share build; the line just has none
             pinned, marked = [], []
-    return {"views": pinned, "readyViews": views_svc.ready_views()["views"], "favorites": marked}
+        try:
+            levels = {s: v for s, v in protect_vault.load(root).items() if s in data["pages"]}
+        except Exception:
+            levels = {}
+    return {"views": pinned, "readyViews": views_svc.ready_views()["views"], "favorites": marked, "protected": levels}
+
+
+ARTIFACTS_FLAG = "graph.artifacts"
+
+
+def bake_artifacts(data, root, profile):
+    """The artifact layer (services.artifacts) of the kb at `root`, with the cited facts of the pages this build kept
+    only; {} when the kb has none or flag graph.artifacts is off for `profile` (the layer names code paths and
+    addresses, so a site carries it only where the owner turned it on)."""
+    from kb_distillery.services import artifacts
+    if not flags.value(ARTIFACTS_FLAG, profile):
+        return {}
+    art = artifacts.load(root)
+    if art is None:
+        return {}
+    pages = data.get("pages") or {}
+    art["cites"] = {slug: fids for slug, fids in art.get("cites", {}).items() if slug in pages}
+    return {"artifacts": art}
 
 
 def inner_build_app(args):
@@ -630,6 +654,7 @@ def inner_build_app(args):
     data = apply_home(data, home, view=args.view)   # Home cards + tour from the share config `[home]`, --view
     data["rawCards"] = bake_raw_cards(data, raw_of, args.profile)
     data.update(bake_line_data(data, args.profile))
+    data.update(bake_artifacts(data, os.environ.get("KB_ROOT", "."), args.profile))
     cfg = kbconfig.current()
     page = app_page(Path(args.app_index).read_text(encoding="utf-8"), data, fields, title=(cfg.name if cfg else "") or DEFAULT_TITLE)
     out = Path(args.out)

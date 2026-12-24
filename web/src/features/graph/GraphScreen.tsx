@@ -1,4 +1,5 @@
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
+import { EmbeddingLayer } from "./embedding/EmbeddingLayer";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDataSource } from "@/api";
@@ -16,17 +17,21 @@ import { swatchColor } from "./nodeColor";
 import { Finder, FINDER_ID } from "./Finder";
 import { HostContext, type ToolHost } from "./hostContext";
 import { useLayer } from "./layerStore";
+import { neighboursOf } from "./selection";
+import { useShellStore } from "./shell/shellStore";
 import "./tools/register";
 import { askAbout, useChatDock } from "./tools/chatDockStore";
 import "./directions/register";
 import { extendView, makeView, parsePages, scopeIds, type GraphView } from "./pageSearch";
 import { buildNeighborMap } from "./graphData";
+import { liveEdgeStory, withStoryEdges } from "./storyEdges";
 import { GraphCanvas, type CanvasHandle } from "./GraphCanvas";
 import { Inspector } from "./Inspector";
 import { computeImportance } from "./lab/importance";
 import { HoverCard } from "./lab/HoverCard";
 import { LabRail } from "./lab/LabRail";
 import { DIVE_PARAMS, initialView } from "./defaultView";
+import { leaveEmbed, useEmbedView } from "./embedding/store";
 import { CALM_STORY, DEFAULT_STORY, isCalmStory, storyById, storyKnown, storyOffered, storyTypes } from "./lab/views";
 import { viewCards, type ViewCard } from "./shell/corners/panelModel";
 import { applySpecV1 } from "./shell/corners/viewSpec";
@@ -34,11 +39,15 @@ import { Legend } from "./Legend";
 import { predicateFn } from "./publicPredicate";
 import { ViewsBar } from "./views/ViewsBar";
 import { NodeMenu } from "./NodeMenu";
+import { OutsideGroup } from "./OutsideGroup";
+import { RimList } from "./RimList";
 import { applyQuick } from "./quickFilters";
 import { computeVisible } from "./rules";
-import { assignAreaColors, colorKey, effectiveColorBy } from "./style";
+import { assignAreaColors, assignSupport, colorKey, effectiveColorBy, useAreaPalette } from "./style";
 import { registerTypeMarks } from "./encoding/spec";
-import { parseSchema, withDataTypes } from "./schema";
+import { defaultTypes, parseSchema, withDataTypes } from "./schema";
+import { applySubject, settledColour, sourceCounts, subjectOf } from "./subject";
+import { HealthLayer } from "./health/HealthLayer";
 import { SideReader, type ReaderStep } from "./SideReader";
 import { useGraphUi } from "./store";
 import { Panels } from "./Panels";
@@ -50,7 +59,7 @@ import { relationIndex } from "./relationGroups";
 import { TOOLS, toolOn, useVisibleTools, type GraphToolContext } from "./tools";
 import { useExperiments } from "./tools/experiments";
 import { toModel, type GNode } from "./types";
-import { LAYER_TYPES, type Layer } from "@/api/model";
+import { LAYER_TYPES, PAGE_LAYERS, type Layer } from "@/api/model";
 import "./tours";
 import { GraphShell } from "./shell/GraphShell";
 import { HeaderFold } from "./shell/HeaderFold";
@@ -65,6 +74,14 @@ import { chatPanelWidth, paneWidth, useShellTop } from "./shell/layout";
 import { useFullChat } from "./shell/useFullChat";
 import { chatInPanel, useSparkPanel } from "./shell/sparkPanelStore";
 import { SparkPanelHost, useSparkOpen } from "./shell/SparkPanelHost";
+import { stackCurrent, useLayers } from "./layers/store";
+import { marker } from "./shell/shape";
+import { useEdgeSelect } from "./edgeSelect";
+import { registerArtifactMarks } from "./encoding/spec";
+import { EVIDENCE, citedByPage, drillable, evidenceScene, indexArtifacts, permalink, viewScene, type ArtifactIndex, type ArtifactScene } from "./artifacts/model";
+import { artifactInfo, enterArtifacts, inArtifacts, leaveArtifacts, useArtifactLayer } from "./artifacts/store";
+import { ArtifactBar } from "./artifacts/ArtifactBar";
+import { ArtifactCard } from "./artifacts/ArtifactCard";
 
 /** The right pane keeps at least 320px, and the chat (with its list) at least 480px. */
 const clampPane = (w: number, total: number) => Math.round(Math.max(320, Math.min(total - 480, w)));
@@ -154,6 +171,9 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
   // The model is rebuilt only when the wiki changed (etag), not on every poll.
   const etag = snap?.etag;
   const model = useMemo(() => (snap ? toModel(snap) : null), [etag, snap?.layer]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a view that draws a relation (Citations: `cites`) swaps the links for it; every other view draws the model as is
+  const edgeStory = useGraphUi((s) => liveEdgeStory(s.edgeStory, s.shownTypes, storyById));
+  const drawn = useMemo(() => (model ? withStoryEdges(model, storyById(edgeStory)) : null), [model, edgeStory]);
   // the kit's types, plus any type the pages carry that the kit does not define (an imported OKF bundle's), so the
   // Map, the legend and the marks treat them as real types
   const schema = useMemo(() => {
@@ -192,9 +212,44 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
   useEffect(() => {
     if (!kbsKey || !etag) return;
     const shown = useGraphUi.getState().shownTypes;
-    if (shown && schema.defaultVisible.some((t) => !shown.has(t)))
-      useGraphUi.setState({ shownTypes: new Set([...shown, ...schema.defaultVisible]) });
+    const defaults = [...defaultTypes(schema, model?.nodes ?? [])];
+    if (shown && defaults.some((t) => !shown.has(t))) useGraphUi.setState({ shownTypes: new Set([...shown, ...defaults]) });
   }, [kbsKey, etag]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the intermediate layer (a template's artifacts/graph.json) of the one knowledge base on the graph, the server's own
+  // or a picked one (several on one canvas have none): `?code=` draws a template view of it (or the Evidence view) in
+  // place of the pages, `?in=` the artifact drilled into. Flag graph.artifacts: off, nothing is asked and nothing changes
+  const artFlag = useFlag("graph.artifacts");
+  const artKb = kbs.length === 1 ? kbs[0] : "";
+  const artQ = useApiQuery(["artifacts", artKb], (d) => d.getArtifacts(artKb ? { kb: artKb } : undefined), { enabled: artFlag && kbs.length <= 1, staleTime: 60_000, retry: false });
+  const ix = useMemo(() => {
+    const none = !artFlag || kbs.length > 1 || !artQ.data?.nodes?.length;
+    // like registerTypeMarks above: the marks follow the layer on the graph, and go when it does
+    registerArtifactMarks(none ? {} : (artQ.data!.types ?? {}));
+    if (none) return null;
+    return indexArtifacts(artQ.data!);
+  }, [artQ.data, kbs.length, artFlag]);
+  const code = ix && search.code ? search.code : null;
+  const scene = useMemo((): ArtifactScene | null => {
+    if (!ix || !code || !model) return null;
+    if (code === EVIDENCE) return evidenceScene(ix, model, schema);
+    const view = ix.views.find((v) => v.id === code);
+    return view ? viewScene(ix, view, search.in ?? null) : null;
+  }, [ix, code, search.in, model, schema]);
+  const goArtifacts = useCallback((to: string | null, at?: string | null) => host.setParams({ code: to ?? undefined, in: at ?? undefined, select: undefined, focus: undefined }), [host]);
+  const lastScene = useRef<ArtifactScene | null>(null);
+  useLayoutEffect(() => {
+    const was = lastScene.current;
+    lastScene.current = scene;
+    if (!scene && !was) return;
+    useKb.getState().clearSelection();
+    if (scene) enterArtifacts(scene.types, scene.colorBy);
+    else leaveArtifacts();
+    useGraphUi.getState().fit();
+  }, [scene]);
+  const artInfo = useMemo(() => (ix ? artifactInfo(ix.graph, ix.pageNodes.size) : null), [ix]);
+  useEffect(() => useArtifactLayer.getState().register(ix?.views ?? [], !!ix?.pageNodes.size, scene ? code : null, goArtifacts, artInfo), [ix, scene, code, goArtifacts, artInfo]);
+  useEffect(() => () => leaveArtifacts(), []);
 
   if (noneShown)
     return (
@@ -222,8 +277,9 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
   return (
     <FullBleed>
       <Loaded
-        model={model}
-        schema={schema}
+        model={scene?.model ?? drawn ?? model}
+        schema={scene?.schema ?? schema}
+        art={ix ? { ix, scene, code, go: goArtifacts, pages: model } : undefined}
         host={kbHost}
         search={search}
         generatedAt={snap.generated_at}
@@ -235,6 +291,13 @@ export function GraphScreen({ search, host }: { search: GraphSearch; host: Graph
     </FullBleed>
   );
 }
+
+/** flag graph-corners: Concepts by theme was applied in this page load (module state: a reload starts over) */
+let openedOnConcepts = false;
+/** for tests: start over as on a reload */
+export const resetOpenedOnConcepts = (): void => {
+  openedOnConcepts = false;
+};
 
 /** The screen sits under the 48px header and fills the rest of the viewport (the graph needs the room); while the bar is folded away (flag header-fold) it takes the whole viewport. */
 function FullBleed({ children }: { children: React.ReactNode }) {
@@ -266,14 +329,17 @@ const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && t.matche
 function Loaded({
   model,
   schema,
-  host,
+  host: pageHost,
   search,
   generatedAt,
   refreshing,
   onRefresh,
   dsKind,
+  art,
 }: {
   model: ReturnType<typeof toModel>;
+  /** the artifact layer, when the knowledge base has one; `scene` is set while a view of it is drawn */
+  art?: { ix: ArtifactIndex; scene: ArtifactScene | null; code: string | null; go: (code: string | null, at?: string | null) => void; pages: ReturnType<typeof toModel> };
   schema: ReturnType<typeof parseSchema>;
   host: GraphHost;
   search: GraphSearch;
@@ -282,6 +348,23 @@ function Loaded({
   onRefresh: () => void;
   dsKind: string;
 }) {
+  const scene = art?.scene ?? null;
+  // while artifacts are drawn, opening one goes to its code at its source host; a page (the Evidence view) opens as ever
+  const host = useMemo<GraphHost>(() => {
+    if (!art?.scene) return pageHost;
+    const ix = art.ix;
+    const arts = new Set(art.scene.model.nodes.filter((n) => n.layer === "artifact").map((n) => n.id));
+    const isArt = (id: string) => arts.has(id);
+    return {
+      ...pageHost,
+      openPage: (id, kb) => {
+        if (!isArt(id)) return pageHost.openPage(id, kb);
+        const href = permalink(ix.graph, ix.byId.get(id));
+        if (href) window.open(href, "_blank", "noreferrer");
+      },
+      pageHref: (id, kb) => (isArt(id) ? (permalink(ix.graph, ix.byId.get(id)) ?? "#") : pageHost.pageHref(id, kb)),
+    };
+  }, [pageHost, art]);
   const caps = useCapabilities();
   const visibleTools = useVisibleTools();
   const shell = useFlag("graph-shell");
@@ -298,6 +381,19 @@ function Loaded({
   const shellTop = useShellTop();
   const sparkOpen = useSparkOpen();
   const { full: fullChat, folded: foldedChat } = useFullChat();
+  const cornersFlag = useFlag("graph-corners");
+  // flag graph-corners: every page load opens on Concepts coloured by theme, whatever view an earlier visit left
+  // (a link that names a view still wins). Set before the first render builds the canvas, like the calm default.
+  // A load that opens on a named view uses up the chance too, so coming back to a bare graph later in the same page
+  // load keeps whatever was picked meanwhile.
+  // The Concepts view is a calm-graph view, so this follows that flag as the first-visit default does.
+  if (cornersFlag && calm && !openedOnConcepts) {
+    openedOnConcepts = true;
+    if (firstBare.current) {
+      if (useEmbedView.getState().view) leaveEmbed(false);
+      useGraphUi.getState().applyStory(CALM_STORY);
+    }
+  }
   const sparkPanelW = useChatFull((s) => s.panelW);
   const explorerOpen = useChatFull((s) => s.explorerOpen);
   const paneW = useChatFull((s) => s.paneW);
@@ -322,15 +418,40 @@ function Loaded({
   const [note, setNote] = useState("");
 
   // area colours by size, before anything below colours a node, a hull or a key row
-  useMemo(() => assignAreaColors(model.nodes), [model]);
+  // variant area-colours: Current, Field or Clear, with the light or dark set to match the theme on screen
+  const areaHues = useAreaPalette();
+  useMemo(() => assignAreaColors(model.nodes, areaHues), [model, areaHues]);
   const byId = useMemo(() => new Map(model.nodes.map((n) => [n.id, n] as const)), [model]);
   const neighbors = useMemo(() => buildNeighborMap(model.links), [model]);
+  // the source count behind each concept, kept in ./style for the "support" colouring; set while rendering (not in
+  // an effect) so the colour memos below already read it
+  useMemo(() => assignSupport(sourceCounts(model.nodes, neighbors)), [model, neighbors]);
   const relations = useMemo(() => (model.relations ? relationIndex(model.relations) : undefined), [model]);
+  const relationCounts = useMemo(() => (model.relations ?? []).reduce((m, r) => m.set(r.kind, (m.get(r.kind) ?? 0) + 1), new Map<string, number>()), [model]);
+  const relationKinds = useMemo(() => new Set(relationCounts.keys()), [relationCounts]);
   const shownTypes = useMemo(() => {
+    if (scene) return scene.types;
     if (ui.shownTypes !== undefined) return ui.shownTypes;
     // a view that names layers (Map) draws those layers of this kb's own schema, whatever its kit
-    return storyTypes(storyById(ui.story), schema) ?? new Set(schema.defaultVisible);
-  }, [ui.shownTypes, ui.story, schema]);
+    const fromStory = storyTypes(storyById(ui.story), schema);
+    if (fromStory) return fromStory;
+    return defaultTypes(schema, model.nodes);
+  }, [ui.shownTypes, ui.story, schema, model, scene]);
+  // flag knowledge-health (with graph-intent): concepts alone, coloured by source support, is the Health view
+  const intentFlag = useFlag("graph-intent");
+  // a `>` view that restricts the pages owns the screen: its chips under the line say what is drawn, so the view
+  // pill does not float over the graph as well (flag graph-intent, the shell)
+  const stackLayers = useLayers((s) => s.stack.layers.length);
+  const stackApplied = useLayers((s) => s.applied);
+  const stackLive = useGraphUi((s) => stackCurrent(stackApplied, marker(s)));
+  const layerView = !!shell && intentFlag && stackLayers > 0 && stackLive;
+  const healthOn = useFlag("knowledge-health") && intentFlag;
+  const healthView = healthOn && subjectOf(schema, shownTypes, effectiveColorBy(ui.colorBy)) === "health";
+  // the Health colouring restored outside Health (a saved view, a typed shape, the flag off) falls back to the view's own
+  useEffect(() => {
+    const settled = settledColour(effectiveColorBy(ui.colorBy), healthOn, schema, shownTypes);
+    if (settled) useGraphUi.setState({ colorBy: settled });
+  }, [ui.colorBy, healthOn, schema, shownTypes]);
   const filtered = useMemo(
     () =>
       computeVisible(model.nodes, {
@@ -347,26 +468,50 @@ function Loaded({
       }),
     [model, shownTypes, ui.shownDepths, ui.search, ui.rules, ui.view, ui.revealed, ui.predicate, ui.hiddenKeys, ui.colorBy],
   );
+  // what the screen draws before any view: a `>` hide takes pages out of this, never out of every page (flag graph-intent)
+  const baseDrawn = useMemo(
+    () =>
+      computeVisible(model.nodes, {
+        shownTypes,
+        shownDepths: ui.shownDepths,
+        search: ui.search,
+        rules: ui.rules,
+        restrict: null,
+        force: false,
+        revealed: ui.revealed,
+        keep: predicateFn(ui.predicate),
+        hiddenKeys: ui.hiddenKeys,
+        keyOf: (n) => colorKey(n, effectiveColorBy(ui.colorBy)),
+      }),
+    [model, shownTypes, ui.shownDepths, ui.search, ui.rules, ui.revealed, ui.predicate, ui.hiddenKeys, ui.colorBy],
+  );
   // the legend's one-click filters run last, on what the others left (./quickFilters)
   const visible = useMemo(() => applyQuick(filtered, byId, neighbors, selection, ui.quick), [filtered, byId, neighbors, selection, ui.quick]);
+  // a view that draws a relation (Citations) shows the pages no such link reaches as one small group at the side
+  const drawsEdges = !!liveEdgeStory(ui.edgeStory, ui.shownTypes, storyById);
+  const outside = useMemo(
+    () => (drawsEdges ? [...filtered].filter((id) => !visible.has(id) && !neighbors.get(id)?.length).map((id) => byId.get(id)!).filter(Boolean) : []),
+    [drawsEdges, filtered, visible, neighbors, byId],
+  );
   const imp = useMemo(() => computeImportance({ visible, byId, neighbors, cfg: ui.lab }), [visible, byId, neighbors, ui.lab]);
   const wide = useWide();
   const stats = `${visible.size} of ${model.nodes.length} pages · ${model.links.length} links · ${generatedAt.slice(0, 16).replace("T", " ")}${dsKind === "embedded" ? " · snapshot" : ""}`;
 
   // ---- views (search, picked pages, scope)
   const setView = useCallback(
-    (view: GraphView | null, emptyNote = "") => {
+    (view: GraphView | null, emptyNote = "", select = true) => {
       useGraphUi.setState({ view });
       setNote(view ? "" : emptyNote);
-      if (view) useKb.getState().setSelection(view.hits);
+      if (view && select) useKb.getState().setSelection(view.hits);
+      else if (view) useKb.getState().clearSelection();
     },
     [],
   );
   const showPicked = useCallback(
-    (ids: string[], exact = false) => {
+    (ids: string[], exact = false, select = true) => {
       const next = makeView("picked", "picked", ids, byId, neighbors);
       // a Home subgraph is shown as drawn: exactly its pages (no extra hop), replacing any earlier pick
-      if (exact && next) setView({ ...next, shown: new Set(next.hits) }, "No such pages in the graph.");
+      if (exact && next) setView({ ...next, shown: new Set(next.hits) }, "No such pages in the graph.", select);
       else setView(extendView(useGraphUi.getState().view, next), "No such pages in the graph.");
     },
     [byId, neighbors, setView],
@@ -468,7 +613,7 @@ function Loaded({
     homeViewTried.current = true;
     if (view && view !== lastView.current) applyView(view, true);
     if (search.raw === "1" && dsKind !== "embedded") useLayer.getState().setRaw(true);
-    if (search.layer && search.layer in LAYER_TYPES) {
+    if (search.layer && (PAGE_LAYERS as string[]).includes(search.layer)) {
       useGraphUi.setState({ shownTypes: new Set<string>(LAYER_TYPES[search.layer as Layer]) });
     }
     if (search.search) void showMentions(search.search);
@@ -509,7 +654,62 @@ function Loaded({
     useGraphUi.setState({ readerSlug: null, detailsOpen: false });
   }, []);
   const selected = useMemo(() => [...selection].map((id) => byId.get(id)).filter((n): n is GNode => !!n), [selection, byId]);
+  // ---- the artifact layer: a double click steps inside an artifact (or opens its code), a page opens as ever
+  const isArtifact = useCallback((id: string) => byId.get(id)?.layer === "artifact", [byId]);
+  const sceneView = scene && art?.code ? art.ix.views.find((v) => v.id === art.code) : undefined;
+  const canDrill = useCallback((id: string) => !!art && drillable(art.ix, sceneView, id), [sceneView, art]);
+  const openArtifact = useCallback(
+    (id: string) => {
+      if (canDrill(id)) return art?.go(art.code, id);
+      const href = art && permalink(art.ix.graph, art.ix.byId.get(id));
+      if (href) window.open(href, "_blank", "noreferrer");
+    },
+    [art, canDrill],
+  );
+  const pagesBySlug = useMemo(() => new Map((art?.pages.nodes ?? []).map((n) => [n.slug ?? n.id, n] as const)), [art?.pages]);
+  /** a page from an artifact card: on the concept graph, selected and in view */
+  const showPage = useCallback(
+    (slug: string) => {
+      const page = pagesBySlug.get(slug);
+      if (!page) return;
+      if (byId.has(page.id)) {
+        useKb.getState().setSelection([page.id]);
+        return focus(page.id);
+      }
+      leaveArtifacts();
+      art?.go(null);
+      window.setTimeout(() => {
+        useKb.getState().setSelection([page.id]);
+        focus(page.id);
+      }, 120);
+    },
+    [pagesBySlug, byId, art, focus],
+  );
+  const oneArtifact = selected.length === 1 && selected[0]!.layer === "artifact" ? selected[0]!.id : null;
+  const citesCode = !scene && art && selected.length === 1 ? citedByPage(art.ix, selected[0]!.slug ?? selected[0]!.id) : null;
+  // flag edge-select: the edges kept on the canvas, whose pages are among the selected
+  const keptLinks = useEdgeSelect((s) => s.shown);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // node menu: draw what is one link away in one layer, concepts or sources, and not on the canvas yet. It starts from
+  // the page, or from the whole selection when the page is part of it; the Selection panel's Collapse takes it back.
+  const growBy = useCallback(
+    (id: string, layer: "concept" | "source") => {
+      const picked = useKb.getState().selection;
+      const from = picked.has(id) && picked.size > 1 ? [...picked] : [id];
+      const found = neighboursOf(from, neighbors, (m) => byId.get(m)?.layer === layer && !visible.has(m));
+      const what = layer === "concept" ? "concept" : "source";
+      // the shell's own line says it; the old bar's note carries a "Clear view" button that would drop the view
+      const tell = (text: string) => (shell ? useShellStore.getState().say(text) : setNote(text));
+      if (!found.length) {
+        tell(`No more ${what}s to add: all of them are drawn.`);
+        return;
+      }
+      useGraphUi.setState((s) => ({ revealed: new Set([...s.revealed, ...found]) }));
+      useLayer.getState().pushExpansion(found);
+      tell(`Added ${found.length} ${what}${found.length === 1 ? "" : "s"}.`);
+    },
+    [neighbors, byId, visible, shell],
+  );
 
   // the empty-space menu closes like any menu: Escape (even from the search line) or a press outside it
   const bgMenuRef = useRef<HTMLDivElement>(null);
@@ -564,13 +764,16 @@ function Loaded({
         canvas.current?.zoomBy(1 / 1.25);
       } else if ((e.key === "e" || e.key === "E") && useKb.getState().selection.size === 1) {
         host.openPage([...useKb.getState().selection][0] as string);
+      } else if (e.key === "Backspace" && art?.scene && art.scene.crumbs.length > 2) {
+        // one step up the drilled path
+        art.go(art.code, art.scene.crumbs[art.scene.crumbs.length - 2]!.id);
       }
       const tool = TOOLS.find((t) => t.shortcut === e.key && toolOn(t, useExperiments.getState().on));
       if (tool) st.openFlyout(tool.id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [host]);
+  }, [host, art]);
 
   const toolContext = useMemo<GraphToolContext>(
     () => ({
@@ -610,7 +813,7 @@ function Loaded({
 
   const menuNode = menu ? byId.get(menu.id) : undefined;
   const reader = ui.readerSlug ? byId.get(ui.readerSlug) : undefined;
-  const showDetails = ui.detailsOpen && selected.length > 0;
+  const showDetails = ui.detailsOpen && selected.length > 0 && !oneArtifact;
 
   const legend = (
     <Legend nodes={model.nodes} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} quickHidden={filtered.size - visible.size} selected={selection.size} />
@@ -634,7 +837,7 @@ function Loaded({
 
   return (
     <HostContext.Provider value={host}>
-      <div className="absolute inset-0" data-testid="graph-area">
+      <div className="kb-canvas absolute inset-0" data-testid="graph-area">
       {/* the full chat leaves the canvas the top of the right pane */}
       <div className="absolute" style={fullChat ? { left: chatPanelWidth(true, false, undefined, paneW), right: 0, top: 0, bottom: viewerShown ? `${viewerH}%` : 0 } : { inset: 0 }}>
       <GraphCanvas
@@ -643,20 +846,29 @@ function Loaded({
         byId={byId}
         neighbors={neighbors}
         visible={visible}
+        sourcesView={subjectOf(schema, shownTypes) === "sources"}
         imp={imp}
         className="absolute inset-0"
-        onOpenMenu={(id, x, y) => setMenu({ id, x, y })}
+        onOpenMenu={(id, x, y) => (isArtifact(id) ? undefined : setMenu({ id, x, y }))}
         onBackgroundContext={(x, y) => {
           closeMenu();
           closePanels();
           useKb.getState().clearSelection();
           setBgMenu({ x, y });
         }}
-        onClickNode={fullChat ? openReader : undefined}
-        onOpenReader={fullChat ? (id) => useChatFull.getState().mentionPage(id, byId.get(id)?.title || id) : openReader}
+        onClickNode={fullChat ? (id) => (isArtifact(id) ? undefined : openReader(id)) : undefined}
+        onOpenReader={(id) => (isArtifact(id) ? openArtifact(id) : fullChat ? useChatFull.getState().mentionPage(id, byId.get(id)?.title || id) : openReader(id))}
         onOpenPile={(format) => useLayer.getState().openDrawer({ kind: "format", format })}
       />
       </div>
+      {drawsEdges && !model.links.length && (
+        <p className="pointer-events-none absolute inset-x-0 top-1/2 z-[5] mx-auto max-w-sm -translate-y-1/2 px-4 text-center text-sm text-muted-foreground" data-testid="no-citation-links">
+          This knowledge base has no citation links yet. Fetch them with the citations command, or switch the view back to Concepts.
+        </p>
+      )}
+      {outside.length > 0 && (
+        <OutsideGroup nodes={outside} colorBy={ui.colorBy} noun="papers" empty={!model.links.length} onShow={() => useGraphUi.setState({ quick: { ...ui.quick, connected: 0 } })} />
+      )}
       {/* the search box lives in the app header when there is one (the embed has none: it floats over the canvas) */}
       {shell ? (
         // the search line and the corner controls share one frame: it narrows while the side reader is open, so the reader never covers them
@@ -674,12 +886,16 @@ function Loaded({
           <GraphShell
             nodes={model.nodes}
             links={model.links}
+            drawnBase={baseDrawn}
+            onScreen={visible}
             byId={byId}
             colorBy={ui.colorBy}
             onFocus={(id) => (visible.has(id) ? focus(id) : showPicked([id]))}
             onRead={openReader}
-            onShowExact={(ids) => showPicked(ids, true)}
+            onShowExact={(ids, o) => showPicked(ids, true, o?.select ?? true)}
             shownTypes={shownTypes}
+            onSubject={(s) => applySubject(s, schema, shownTypes)}
+            healthWord={healthOn}
             onShowMentions={(query) => void showMentions(query)}
             onFit={() => ui.fit()}
             onZoom={(f) => canvas.current?.zoomBy(f)}
@@ -690,7 +906,10 @@ function Loaded({
             views={calmViews}
             onPickView={pickView}
           />
-          <Corners nodes={model.nodes} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} host={host} applyView={applyView} showPicked={showPicked} />
+          <EmbeddingLayer nodes={model.nodes} neighbors={neighbors} />
+          <Corners nodes={model.nodes} relationKinds={relationKinds} relationCounts={relationCounts} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} host={host} applyView={applyView} showPicked={showPicked} />
+          <RimList byId={byId} colorBy={ui.colorBy} />
+          {healthView && <HealthLayer nodes={model.nodes} neighbors={neighbors} byId={byId} />}
         </div>
       ) : headerSlot ? (
         createPortal(finder, headerSlot)
@@ -698,10 +917,10 @@ function Loaded({
         finder
       )}
       {!shell && <ViewsBar model={model} visible={visible} onPick={applyView} />}
-      {(ui.view || note) && (
+      {((ui.view && !layerView) || note) && (
         <div className={cn("pointer-events-auto absolute left-1/2 z-10 flex max-w-[min(28rem,calc(100%-8rem))] -translate-x-1/2 items-center gap-2 rounded-lg border bg-card px-2.5 py-1 text-xs shadow-[var(--shadow)]", shell ? "top-32" : headerSlot ? "top-14" : "top-24")} role="status">
           <span className="min-w-0 truncate">
-            {ui.view ? (
+            {ui.view && !layerView ? (
               <>
                 <b>{ui.view.hits.size}</b>{" "}
                 {ui.view.kind === "search"
@@ -767,15 +986,39 @@ function Loaded({
           </button>
         </div>
       )}
-      {selected.length > 0 && !showDetails && !reader && (
-        <div data-tour="graph-selection" className="pointer-events-auto absolute bottom-14 left-1/2 [.gt-active_&]:bottom-24 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border bg-card px-3 py-1 text-sm shadow-[var(--shadow)]">
-          <span>{selected.length === 1 ? (selected[0]?.title || selected[0]?.id) : `${selected.length} selected`}</span>
+      {art && <ArtifactBar ix={art.ix} code={scene ? art.code : null} crumbs={scene?.crumbs ?? []} hidden={scene?.hidden ?? 0} onGo={(to, at) => {
+        if (!to && inArtifacts()) leaveArtifacts();
+        art.go(to, at);
+      }} />}
+      {art && oneArtifact && (
+        <ArtifactCard ix={art.ix} id={oneArtifact} pages={pagesBySlug} canDrill={canDrill(oneArtifact)} onDrill={(id) => art.go(art.code, id)} onPage={showPage} onClear={() => useKb.getState().clearSelection()} />
+      )}
+      {selected.length > 0 && !showDetails && !reader && !oneArtifact && (
+        <div data-tour="graph-selection" className={cn("pointer-events-auto absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border bg-card px-3 py-1 text-sm shadow-[var(--shadow)]", art ? "bottom-32" : "bottom-14 [.gt-active_&]:bottom-24")}>
+          <span>
+            {selected.length === 1 ? (selected[0]?.title || selected[0]?.id) : `${selected.length} selected`}
+            {keptLinks > 0 && ` · ${keptLinks} link${keptLinks === 1 ? "" : "s"}`}
+          </span>
           <Button size="sm" variant="ghost" onClick={() => ui.set({ detailsOpen: true })}>
             Details
           </Button>
           {caps.ask && (
             <Button size="sm" variant="ghost" onClick={() => useChatDock.getState().ask(askAbout(selected))}>
               Ask
+            </Button>
+          )}
+          {citesCode && citesCode.facts > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              title={`This page cites ${citesCode.facts} fact${citesCode.facts === 1 ? "" : "s"} about ${citesCode.nodes.length} artifact${citesCode.nodes.length === 1 ? "" : "s"}: see them in the Evidence view`}
+              onClick={() => {
+                const id = selected[0]!.id;
+                art?.go(EVIDENCE);
+                window.setTimeout(() => useKb.getState().setSelection([id]), 120);
+              }}
+            >
+              Code ({citesCode.facts})
             </Button>
           )}
           <Button size="sm" variant="ghost" onClick={() => useKb.getState().clearSelection()}>
@@ -798,6 +1041,7 @@ function Loaded({
           onToggleSources={(ids) => ui.toggleReveal(ids)}
           relations={relations}
           clearOfEdge={shell}
+          clearOfCorner={shell && cornersFlag}
         />
       )}
       {reader && !fullChat && <SideReader slug={reader.slug ?? reader.id} kb={host.foreignKb?.(reader.id)} title={reader.title || reader.id} pageHref={host.pageHref(reader.id)} onClose={() => ui.set({ readerSlug: null, readerSet: [] })} step={readerStep} />}
@@ -815,6 +1059,8 @@ function Loaded({
               if (!useKb.getState().selection.has(id)) useKb.getState().setSelection([id]);
               useGraphUi.setState({ detailsOpen: true });
             },
+            addConcepts: (id) => growBy(id, "concept"),
+            addSources: (id) => growBy(id, "source"),
           }}
         />
       )}

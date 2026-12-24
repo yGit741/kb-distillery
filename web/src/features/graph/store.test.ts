@@ -1,3 +1,4 @@
+import { withFlag } from "@/flags/testing";
 import { DEFAULT_PREFS, loadPrefs, savePrefs, useGraphUi } from "./store";
 
 const ALL = ["paper", "course", "topic", "idea", "person"];
@@ -113,5 +114,22 @@ describe("views (user stories)", () => {
   it("an unknown view only clears the name", () => {
     useGraphUi.getState().applyStory("nope");
     expect(useGraphUi.getState().story).toBe("");
+  });
+  it("Citations keeps drawing its cites links through a legend click, and drops them on another view", () => {
+    const g = useGraphUi.getState;
+    // with the uncited papers drawn as clumps (flag citations-meaning) the view drops its Connected filter
+    withFlag("citations-meaning", false, () => g().applyStory("citations"));
+    expect(g().quick.connected).toBe(1);
+    withFlag("citations-meaning", true, () => g().applyStory("citations"));
+    expect(g().quick.connected).toBe(0);
+    expect(g().edgeStory).toBe("citations");
+    g().toggleKey("Ingest only");
+    expect(g().story).toBe("");
+    expect(g().edgeStory).toBe("citations");
+    g().applyStory("questions");
+    expect(g().edgeStory).toBe("");
+    g().applyStory("citations");
+    g().resetFilters();
+    expect(g().edgeStory).toBe("");
   });
 });

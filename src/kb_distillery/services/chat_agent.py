@@ -106,8 +106,8 @@ How to research a question in this knowledge base (always applies):
   `python3 -m kb_distillery.search.query mocs` for broad questions), read `wiki/index.md`, then only the section index you need,
   then Grep `wiki/` for the exact terms. Never say the vault has nothing on a topic before both the
   index and candidates were checked.
-- Read 3–8 pages with Read on `wiki/<slug>.md`. Prefer `theme-*` and `q-*` pages for high-level
-  questions and `paper-`, `part-`, `lecture-`, `article-`, `mail-`, `chat-` pages for citations.
+- Read the pages the question needs with Read on `wiki/<slug>.md`: often one or two for a focused question,
+  more for a broad one. Prefer `theme-*` and `q-*` pages for high-level questions and source pages for citations.
   Follow `related:` and the page links (`[Title](slug.md)`) when they matter. An unknown slug may be an alias:
   `python3 -m kb_distillery.ingest resolve <slug>`.
 - Structural questions (what links to X, which ideas share sources, paths between pages) go to the
@@ -116,17 +116,19 @@ How to research a question in this knowledge base (always applies):
   query: `python3 -m kb_distillery.search.cypher list` shows which this knowledge base has (always `gaps`,
   `shortest-path`, `neighbourhood`), then `… named <name> --param key=value`. A rejected query says what
   to use instead.
-- Prefer the wiki over your own knowledge. Cite a page as [Title](slug.md) with its exact slug whenever you
-  draw on it. Note gaps: `to-read` papers, queued raw files, open `q-*` questions.
-- If the wiki does not cover something, say so plainly before adding anything from general
-  knowledge, and mark that part as not from the KB.
+- Prefer the wiki over your own knowledge. Cite a page as [Title](slug.md) with its exact slug when you
+  draw on it. Mention gaps (undigested raw files, open `q-*` questions) only when they matter to the question.
+- If the wiki does not cover something, say so in a short line; anything you add from general
+  knowledge, mark as not from the KB.
 - Raw through one door: the wiki is what you read. To look at a source (an undigested file, a
   contradiction between pages, an explicit request) run
   `python3 -m kb_distillery.search.explore_raw find|read|check|recommend …` — never Read a PDF. Attribute every
   sentence drawn from a source with its raw path and the reason you opened it; when the file is
   undigested say so and give a tier recommendation (skip, easy, full or deep).
 - Write math in LaTeX with $…$ and $$…$$. Answer in the chat; do not create or edit files, do not
-  run git, and do not try other tools — only Read, Grep, Glob and the python commands above."""
+  run git, and do not try other tools — only Read, Grep, Glob and the python commands above.
+
+""" + chat_data.ANSWER_STYLE
 
 
 # ── Environment ────────────────────────────────────────────────────────────
@@ -184,16 +186,76 @@ def agent_env(key, ca_path=None):
     return llm_agent.agent_env(key, ca)
 
 
-def build_agent_system(system_text, scope=None):
+def build_agent_system(system_text, scope=None, other_kbs=()):
     """User-editable template + KB theme map + the research workflow nobody can remove
-    (+ the Scope block when `scope` — a scopes.scope_context dict — is set)."""
+    (+ the Scope block when `scope` — a scopes.scope_context dict — is set; + the other knowledge bases picked)."""
     index = query.parse_index()
     themes = [f"- {links.link(s, m.get('title') or s)} — {m['summary']}" for s, m in sorted(index.items()) if s.startswith("theme-")]
     kb_map = "Research themes in this KB:\n" + "\n".join(themes) if themes else ""
     parts = [(system_text or "").strip(), kb_map, AGENT_WORKFLOW]
     if scope:
         parts.append(chat_data.scope_section(scope, index, agent=True))
+    elif other_kbs:
+        parts.append(other_kbs_section(other_kbs))
     return "\n\n".join(p for p in parts if p)
+
+
+# ── Other knowledge bases ──────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class OtherKb:
+    id: str
+    name: str
+    root: str
+
+    @property
+    def wiki(self):
+        return os.path.join(self.root, "wiki")
+
+    @property
+    def raw(self):
+        return os.path.join(self.root, "raw")
+
+
+OTHER_KBS = contextvars.ContextVar("chat_other_kbs", default=())    # the running turn's extra knowledge bases
+
+
+def resolve_other_kbs(ids, listing=None):
+    """The OtherKb of each requested id that /api/kb/list knows, loads, and is not this app's own knowledge base."""
+    if not ids:
+        return ()
+    if listing is None:
+        from kb_distillery.services import kb as kb_svc
+        listing = kb_svc.listing()
+    rows = {r["id"]: r for r in listing.get("kbs", [])}
+    out = []
+    for i in dict.fromkeys(ids):
+        r = rows.get(i)
+        if r and not r.get("error") and not r.get("active") and os.path.isdir(os.path.join(r["root"], "wiki")):
+            out.append(OtherKb(i, r.get("name") or i, os.path.realpath(r["root"])))
+    return tuple(out)
+
+
+def other_kbs_section(kbs):
+    lines = ["Other knowledge bases for this question (read-only, same layout as this one):"]
+    for k in kbs:
+        lines.append(f"- {k.name} (`{k.id}`): pages in `{k.wiki}/`, catalog `{k.wiki}/index.md`, sources in `{k.raw}/`")
+    lines += ["Search them too: read their `index.md`, Grep with `path` set to their `wiki/` folder, then Read the pages. "
+              "The python search commands cover only this knowledge base. Their pages cannot be linked from this chat: "
+              "name one as **Title** (knowledge base name) instead of a `[Title](slug.md)` link, and say which "
+              "knowledge base each point comes from."]
+    return "\n".join(lines)
+
+
+def _other_readable(real, allow_dirs=False):
+    for k in OTHER_KBS.get():
+        if allow_dirs and os.path.isdir(real) and (_under(real, k.wiki) or _under(real, k.raw)):
+            return True
+        if _under(real, k.wiki):
+            return True
+        if _under(real, k.raw):
+            return os.path.splitext(real)[1].lower() in RAW_TEXT_EXT
+    return False
 
 
 # ── Tool policy ────────────────────────────────────────────────────────────
@@ -261,7 +323,7 @@ def _readable(real, allow_dirs=False):
         return True
     if _under(real, RAW):
         return os.path.splitext(real)[1].lower() in RAW_TEXT_EXT
-    return False
+    return _other_readable(real, allow_dirs)
 
 
 # Citation graph (src/kb_distillery/search/citations.py): the read-only subcommands only, never `fetch` (network writes).
@@ -1098,8 +1160,9 @@ ask the user with AskUserQuestion instead of guessing; track a multi-step plan w
 
 async def _run(question, *, model, system, key, session_id, history, emit, stop_event, log, billing="api",
                scope=None, effort=None, budget=None, agent_mode=False, run=None, live=None, attachments=(),
-               attachment_session=None, skills=None):
+               attachment_session=None, skills=None, other_kbs=()):
     index = query.parse_index()
+    OTHER_KBS.set(() if scope else tuple(other_kbs))
     agent_skills.set_active(skills)      # this turn's subset of the whitelist (None = all of it)
     if agent_mode:
         run = run or RunContext(agent_mode=True, emit=emit, session=session_id,
@@ -1160,7 +1223,7 @@ def _live_for(emit):
 
 def stream_agent(question, *, model, system, key, session_id=None, history=None, log=None, billing="api",
                  scope=None, effort=None, budget=None, agent_mode=None, attachments=(), attachment_session=None,
-                 skills=None):
+                 skills=None, other_kbs=()):
     """Sync generator of (event, data) for serve.py's SSE loop. Closing it stops the agent.
     `key=None` with `billing="subscription"` runs on the `claude login` account.
     `agent_mode=None` reads the runtime flag: off keeps today's read-only tool set."""
@@ -1187,7 +1250,7 @@ def stream_agent(question, *, model, system, key, session_id=None, history=None,
                              history=history, emit=emit, stop_event=stop_event, log=log, billing=billing,
                              scope=scope, effort=effort, budget=budget, agent_mode=agent_mode, run=run,
                              live=live, attachments=attachments, attachment_session=attachment_session,
-                             skills=skills))
+                             skills=skills, other_kbs=other_kbs))
         except Exception as e:
             q.put(("error", {"error": f"agent: {e}"}))
         finally:

@@ -20,6 +20,12 @@ function message(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** `<sha12>/p0188/3` (a mark link's target after `mark:`) as the route's path params. */
+const markPath = (ref: string) => {
+  const [sha12 = "", page = "", id = ""] = ref.split("/");
+  return { sha12, page, mark_id: Number(id) };
+};
+
 const encodePath = (p: string) => p.split("/").map(encodeURIComponent).join("/");
 
 /** Live backend, typed from the generated OpenAPI `paths`. Paths already start with /api. */
@@ -89,11 +95,19 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
     getLifecycle: () => run(() => client.GET("/api/lifecycle"), "/api/lifecycle"),
     getShareStatus: () => run(() => client.GET("/api/share/status"), "/api/share/status"),
     getHealth: () => run(() => client.GET("/api/health"), "/api/health"),
+    getKnowledgeHealth: (opts) =>
+      run(
+        () => client.GET("/api/health/knowledge", { params: { query: { ...(opts?.minJaccard != null ? { min_jaccard: opts.minJaccard } : {}), ...(opts?.limit != null ? { limit: opts.limit } : {}) } } }),
+        "/api/health/knowledge",
+      ),
     getEmbedding: () => run(() => client.GET("/api/embedding"), "/api/embedding"),
     getEmbeddingPairs: (lo, hi, seed = 0) => run(() => client.GET("/api/embedding/pairs", { params: { query: { lo, hi, n: 8, seed } } }), "/api/embedding/pairs"),
     nameEmbedding: (backend) => run(() => client.POST("/api/embedding/names", { body: backend ? { backend } : {} }), "/api/embedding/names"),
     getKb: () => run(() => client.GET("/api/kb"), "/api/kb"),
     listKbs: () => run(() => client.GET("/api/kb/list"), "/api/kb/list"),
+    getKbStats: () => run(() => client.GET("/api/kb/stats"), "/api/kb/stats"),
+    starKb: (id, starred) =>
+      run(() => client.PUT("/api/kb/{kb_id}/star", { params: { path: { kb_id: id } }, body: { starred } }), `/api/kb/${id}/star`),
     previewKbImport: (req) => postImport<T_.KbImportPreview>("/api/kb/import/validate", req),
     importKb: (req) => postImport<T_.KbImportResult>("/api/kb/import", req),
     getKbLibrary: () => run(() => client.GET("/api/kb/library"), "/api/kb/library"),
@@ -120,6 +134,15 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
       ),
     getGraphNodes: async () => (await run(() => client.GET("/api/graph"), "/api/graph")).nodes,
     getCitations: () => run(() => client.GET("/api/citations"), "/api/citations"),
+    getArtifacts: async (opts) => {
+      // 404: the knowledge base has no artifact layer (or is unknown), which is no error for the graph
+      try {
+        return await run(() => client.GET("/api/artifacts", { params: { query: opts?.kb ? { kb: opts.kb } : {} } }), "/api/artifacts");
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return null;
+        throw e;
+      }
+    },
     listGraphQueries: () => run(() => client.GET("/api/graph/queries"), "/api/graph/queries"),
     runCypher: (query) => run(() => client.POST("/api/graph/cypher", { body: { query, limit: 500 } }), "/api/graph/cypher"),
     runGraphQuery: (name, params) =>
@@ -211,6 +234,26 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
     },
     fixPageFlags: (slug) =>
       run(() => client.POST("/api/pages/{slug}/flags/fix", { params: { path: { slug } }, body: {} }), `/api/pages/${slug}/flags/fix`),
+    getMark: (ref) => {
+      const p = markPath(ref);
+      return run(() => client.GET("/api/marks/{sha12}/{page}/{mark_id}", { params: { path: p } }), `/api/marks/${ref}`);
+    },
+    resolveMark: (ref, slug, expectedCurrent) =>
+      run(
+        () => client.POST("/api/marks/{sha12}/{page}/{mark_id}/resolve", { params: { path: markPath(ref) }, body: { slug, expected_current: expectedCurrent ?? null } }),
+        `/api/marks/${ref}/resolve`,
+      ),
+    fixMark: (ref, body) =>
+      run(() => client.POST("/api/marks/{sha12}/{page}/{mark_id}/fix", { params: { path: markPath(ref) }, body }), `/api/marks/${ref}/fix`),
+    applyMark: (ref, slug, replacement, expectedCurrent) =>
+      run(
+        () =>
+          client.POST("/api/marks/{sha12}/{page}/{mark_id}/apply", {
+            params: { path: markPath(ref) },
+            body: { slug, replacement, expected_current: expectedCurrent ?? null },
+          }),
+        `/api/marks/${ref}/apply`,
+      ),
     searchMentions: async (q) =>
       (await run(() => client.GET("/api/pages/mentions", { params: { query: { q } } }), "/api/pages/mentions")).pages,
     getPageSource: async (slug) => {
@@ -254,6 +297,19 @@ export function createHttpDataSource(fetchImpl: Fetch = (...a) => fetch(...a), b
     },
     rawThumbUrl: (path, width) => `${baseUrl ?? (globalThis.location?.origin || "")}/api/raw/${encodePath(path)}/thumb?w=${width}`,
     rawFileUrl: (path) => `${baseUrl ?? (globalThis.location?.origin || "")}/api/raw/${encodePath(path)}/file`,
+    getRawTranscript: (path) =>
+      run(() => client.GET("/api/raw/{path}/transcript", { params: { path: { path } } }), `/api/raw/${path}/transcript`),
+    getRawText: async (path) => {
+      const url = `/api/raw/${encodePath(path)}/file`;
+      let res: Response;
+      try {
+        res = await fetchImpl(url, { cache: "no-store" });
+      } catch (e) {
+        throw new ApiError(`Could not reach ${url}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (!res.ok) throw new ApiError(`${url} answered ${res.status}`, res.status);
+      return res.text();
+    },
     getRawPreview: (path) =>
       run(() => client.GET("/api/raw/{path}", { params: { path: { path } } }), `/api/raw/${path}`),
     getVideo: (path) =>

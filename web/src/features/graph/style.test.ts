@@ -1,8 +1,9 @@
 import type { GNode } from "./types";
 import { node } from "./fixtures";
-import { AREA_PALETTE, areaHue, assignAreaColors, colorKey, colorOf, layeredRadii, nodeRadius, NONE_GREY, OTHER_GREY } from "./style";
+import { AREA_PALETTE, areaHue, areaPalette, areaSlots, useAreaPalette, assignAreaColors, assignSupport, colorKey, colorOf, layeredRadii, nodeRadius, NONE_GREY, OTHER_GREY, PERSON_INK, PERSON_INK_DARK, supportOf } from "./style";
 import { RING_BOOST } from "./encoding/spec";
-import { TYPE_COLORS, DEPTH_COLORS, LAYER_COLORS, UNKNOWN_COLOR } from "@/theme/palette";
+import { useTheme } from "@/theme/theme";
+import { TYPE_COLORS, DEPTH_COLORS, LAYER_COLORS, SUPPORT_COLORS, SUPPORT_COLORS_DARK, UNKNOWN_COLOR } from "@/theme/palette";
 
 describe("colorOf", () => {
   const paper = node("p", { type: "paper", layer: "source", depth: "deep", status: "digested", areas: ["info-theory"], inDegree: 7, outDegree: 6 });
@@ -18,7 +19,7 @@ describe("colorOf", () => {
     expect(colorKey(node("z"), "degree")).toBe("0–1 links");
   });
   it("names the key per colouring", () => {
-    expect(colorKey(paper, "depth")).toBe("deep");
+    expect(colorKey(paper, "depth")).toBe("Deep digest");
     expect(colorKey(node("c"), "depth")).toBe("(not a source)");
     assignAreaColors([paper]);
     expect(colorKey(paper, "area")).toBe("Information theory");
@@ -124,5 +125,83 @@ describe("a kb without areas (an imported OKF bundle)", () => {
     // and the Full Graph of a kb with areas keeps its pages without one grey
     assignAreaColors([node("x", "concept", ["math"]), loose]);
     expect(colorKey(loose, "area")).toBe("No area");
+  });
+});
+
+describe("colour by source support (the Health view)", () => {
+  const idea = (id: string) => node(id, { type: "idea" });
+  afterEach(() => void assignSupport(new Map()));
+
+  it("a concept with no source is the problem colour, one source the warning, two or more stay grey", () => {
+    assignSupport(new Map([["one", 1], ["many", 4]]));
+    expect(colorOf(idea("none"), "support")).toBe(SUPPORT_COLORS.none);
+    expect(colorOf(idea("one"), "support")).toBe(SUPPORT_COLORS.one);
+    expect(colorOf(idea("many"), "support")).toBe(SUPPORT_COLORS.many);
+    expect(colorKey(idea("none"), "support")).toBe("No source");
+    expect(colorKey(idea("one"), "support")).toBe("One source");
+    expect(colorKey(idea("many"), "support")).toBe("Two or more sources");
+  });
+
+  it("on the dark ground the same meanings take the lifted set, and people a slate instead of the deep ink", () => {
+    assignSupport(new Map([["one", 1], ["many", 4]]));
+    useTheme.setState({ theme: "dark" });
+    try {
+      expect(colorOf(idea("none"), "support")).toBe(SUPPORT_COLORS_DARK.none);
+      expect(colorOf(idea("one"), "support")).toBe(SUPPORT_COLORS_DARK.one);
+      expect(colorOf(idea("many"), "support")).toBe(SUPPORT_COLORS_DARK.many);
+      expect(colorOf(node("jane", { type: "person" }), "support")).toBe(PERSON_INK_DARK);
+      expect(colorOf(node("jane", { type: "person" }), "area")).toBe(PERSON_INK_DARK);
+      // the key's words are the theme's business, never the ground's
+      expect(colorKey(idea("one"), "support")).toBe("One source");
+    } finally {
+      useTheme.setState({ theme: "light" });
+    }
+    expect(colorOf(idea("one"), "support")).toBe(SUPPORT_COLORS.one);
+    expect(colorOf(node("jane", { type: "person" }), "area")).toBe(PERSON_INK);
+  });
+
+  it("sources, collections and people are not counted", () => {
+    expect(supportOf(node("p", { type: "paper", layer: "source" }))).toBeNull();
+    expect(supportOf(node("b", { type: "book", layer: "collection" }))).toBeNull();
+    expect(supportOf(node("jane", { type: "person" }))).toBeNull();
+    expect(colorOf(node("jane", { type: "person" }), "support")).toBe(PERSON_INK);
+    expect(colorKey(node("jane", { type: "person" }), "support")).toBe("People");
+    expect(colorOf(node("p", { type: "paper", layer: "source" }), "support")).toBe(UNKNOWN_COLOR);
+  });
+});
+
+describe("area colour variants", () => {
+  const nodes = ["a", "a", "a", "b", "b", "c"].map((area, i) => ({ id: `n${i}`, type: "idea", areas: [area] }));
+  it("Current keeps the Paired twelve; Field and Clear give eight hues, a light and a dark set", () => {
+    expect(areaPalette("current", false)).toBe(AREA_PALETTE);
+    expect(areaPalette("field", false)).toHaveLength(8);
+    expect(areaPalette("clear", true)).not.toEqual(areaPalette("clear", false));
+    expect(areaPalette("nonsense", true)).toBe(AREA_PALETTE);
+  });
+  it("the largest area takes the first hue of the chosen set", () => {
+    const field = areaPalette("field", false);
+    const slots = areaSlots(nodes as never, field);
+    expect(slots.get("a")).toBe(field[0]);
+    expect(slots.get("c")).toBe(field[2]);
+  });
+});
+
+describe("useAreaPalette", () => {
+  it("follows the area-colours variant and the theme, one constant array per choice", async () => {
+    const { renderHook, act } = await import("@testing-library/react");
+    const { setVariant, resetVariant } = await import("@/components/variants");
+    const { useTheme } = await import("@/theme/theme");
+    useTheme.getState().set("light");
+    const { result } = renderHook(() => useAreaPalette());
+    expect(result.current).toBe(AREA_PALETTE);
+    act(() => setVariant("area-colours", "field"));
+    expect(result.current).toBe(areaPalette("field", false));
+    act(() => useTheme.getState().set("dark"));
+    expect(result.current).toBe(areaPalette("field", true));
+    act(() => {
+      resetVariant("area-colours");
+      useTheme.getState().set("light");
+    });
+    expect(result.current).toBe(AREA_PALETTE);
   });
 });
