@@ -120,6 +120,10 @@ def post_chat(req: ChatRequest):
                                                                     payload["attachments"])
                 except chat_attachments.AttachmentError as exc:
                     return _err(400, exc.message)
+        # flags graph.all-kbs and kb-view: the closest pages of the other knowledge bases too; a scoped chat stays inside
+        # its scope
+        if payload.get("neighbours") and scope is None and runtime.effective("graph.all-kbs") and runtime.effective("kb-view"):
+            extra["neighbours"] = True
         gen = chat_agent.stream_agent(question, model=model, system=system, key=key,
                                       billing=billing or ("subscription" if key is None else "api"),
                                       session_id=payload.get("session") or None, history=history, scope=scope,

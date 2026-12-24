@@ -279,6 +279,7 @@ function ChatBody({ status: rawStatus, prompts: rawPrompts, scopes, initialScope
           </form>
           {agentMode && effectiveBackend(view) === "agent" && (
             <ComposerLine
+              scoped={!!scope}
               account={view.authMode === "api_key" && view.keyLoaded ? "api" : "subscription"}
               details={billingDetails(view)}
               models={view.models}

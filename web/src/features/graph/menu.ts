@@ -3,6 +3,8 @@ import { capabilities } from "./shell/capabilities";
 import { LINE_COPY } from "./shell/copy";
 import { useFavorites } from "./favorites/store";
 import type { GNode } from "./types";
+import { NEAR_TYPE } from "./near/model";
+import { useNear } from "./near/store";
 
 /** What a node-menu action may do. */
 export interface MenuContext {
@@ -46,12 +48,32 @@ export interface MenuItem {
   run: (n: GNode, ctx: MenuContext) => void;
 }
 
+/** A page of another knowledge base on the canvas (./near), as the near store needs it. */
+const nearRef = (n: GNode) => ({ kb: n.kb ?? "", slug: n.slug ?? n.id, title: n.title || n.id, type: n.properties?.["page type"] ?? "" });
+
 export const MENU_ITEMS: MenuItem[] = [
   { id: "reader", label: "Open in side reader", hint: "double-click", run: (n, c) => c.openReader(n.id) },
   { id: "details", label: "Show details", hint: "links · sources", run: (n, c) => c.openDetails(n.id) },
   { id: "add-concepts", label: "Add its concepts", hint: "linked concepts", needs: "addConcepts", run: (n, c) => c.addConcepts?.(n.id) },
   { id: "add-sources", label: "Add its sources", hint: "of every kind", needs: "addSources", when: (n) => n.layer !== "source", run: (n, c) => c.addSources?.(n.id) },
   { id: "page", label: "Open in Pages", hint: "E", run: (n, c) => c.openPage(n.id) },
+  // neighbour knowledge bases (flag graph.all-kbs): offered only when this knowledge base has a near file (./near/store `home`)
+  {
+    id: "near",
+    label: "Closest in other KBs",
+    hint: "by meaning",
+    when: (n) => !!useNear.getState().home && n.type !== NEAR_TYPE,
+    enabled: (n) => !!useNear.getState().home?.pages[n.slug ?? n.id]?.length,
+    why: "none close",
+    run: (n) => useNear.getState().openList(n.id),
+  },
+  {
+    id: "near-expand",
+    label: "Bring its neighbours",
+    hint: "first double-click",
+    when: (n) => !!useNear.getState().home && n.type === NEAR_TYPE,
+    run: (n) => useNear.getState().expand(nearRef(n)),
+  },
 ];
 
 export function registerMenuItem(item: MenuItem, before?: string): void {

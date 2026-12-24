@@ -58,6 +58,20 @@ class GraphKb(ApiModel):
     active: bool = False                 # the server's own knowledge base (the only one that can be edited)
 
 
+class GraphCrossKbSkip(ApiModel):
+    kbs: list[str]                       # one id (no vectors) or two (their vectors do not compare)
+    reason: str
+
+
+class GraphCrossKb(ApiModel):
+    """The `near-kb` relations of a canvas with several knowledge bases: computed from each one's card vectors for
+    this view only, never stored in a page."""
+    kind: str
+    relations: int
+    min_cosine: float
+    skipped: list[GraphCrossKbSkip] = []
+
+
 class GraphSnapshot(ApiModel):
     generated_at: str
     etag: str
@@ -71,3 +85,27 @@ class GraphSnapshot(ApiModel):
     layer: str | None = None             # "raw" when the data layer is merged in
     kbs: list[GraphKb] | None = None     # the knowledge bases on the canvas
     relations: list[GraphRelation] | None = None   # typed relations; null while the graph-relations flag is off
+    cross_kb: GraphCrossKb | None = None            # flag graph.all-kbs, several knowledge bases: what was compared
+
+
+class GraphNearHit(ApiModel):
+    kb: str                              # the other knowledge base
+    slug: str
+    title: str
+    type: str
+    sim: float                           # cosine of the two card vectors, 0..1
+
+
+class GraphNearKb(ApiModel):
+    name: str
+
+
+class GraphNearFile(ApiModel):
+    """Per page of one knowledge base, its closest pages in the other knowledge bases (card vectors, best first).
+    Computed when asked, never written into a page."""
+    kb: str
+    model: str | None = None
+    k: int
+    floor: float                         # hits below this cosine are left out
+    kbs: dict[str, GraphNearKb]          # the other knowledge bases named in `pages`
+    pages: dict[str, list[GraphNearHit]]

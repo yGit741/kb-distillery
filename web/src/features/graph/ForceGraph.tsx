@@ -103,6 +103,28 @@ function reheat(g: Instance) {
 const asSim = (n: NodeObject | null) => n as SimNode | null;
 const asLink = (l: LinkObject) => l as unknown as SimLink;
 
+/** A neighbour link (./near) says two pages of different knowledge bases are alike: it is drawn, and it barely
+ * pulls, so a neighbour page stays in its own knowledge base's region instead of being dragged into this one. */
+export const NEAR_LINK_STRENGTH = 0.002;
+const isNear = (l: SimLink) => l.rel === "near";
+const endId = (e: string | SimNode) => (typeof e === "object" ? e.id : e);
+const degrees = new WeakMap<object, Map<string, number>>();
+/** d3's own link strength (1 / the smaller degree of the two ends), with neighbour links left out of the count
+ * and given their own weak pull: the pages of this knowledge base lie as they do without neighbours. */
+export function linkStrength(l: SimLink, _i: number, links: readonly SimLink[]): number {
+  if (isNear(l)) return NEAR_LINK_STRENGTH;
+  let count = degrees.get(links);
+  if (!count) {
+    count = new Map();
+    for (const x of links) {
+      if (isNear(x)) continue;
+      for (const id of [endId(x.source), endId(x.target)]) count.set(id, (count.get(id) ?? 0) + 1);
+    }
+    degrees.set(links, count);
+  }
+  return 1 / Math.max(1, Math.min(count.get(endId(l.source)) ?? 1, count.get(endId(l.target)) ?? 1));
+}
+
 /** Pixel deltas of a wheel event whatever its deltaMode. */
 export function wheelUnits(ev: WheelEvent, pageHeight: number): { dx: number; dy: number } {
   const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? pageHeight : 1;
@@ -154,7 +176,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel(() => "")
-      .linkLineDash((l) => (asLink(l as LinkObject).kind === "shared" ? [2, 2] : null))
+      .linkLineDash((l) => (asLink(l as LinkObject).kind === "shared" ? [2, 2] : isNear(asLink(l as LinkObject)) ? [4, 3] : null))
       .linkCanvasObjectMode((l) => (asLink(l as LinkObject).kind === "shared" ? "after" : undefined as unknown as string))
       .linkDirectionalParticles(0)
       // new data is laid out off screen and first drawn settled (ui-principles §29: nothing moves unasked)
@@ -256,6 +278,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       { initialize: (ns: NodeObject[]) => void (simNodes = ns as SimNode[]) },
     );
     g.d3Force("anchor", anchorForce as unknown as Parameters<Instance["d3Force"]>[1]);
+    (g.d3Force("link") as unknown as { strength?: (f: typeof linkStrength) => unknown } | undefined)?.strength?.(linkStrength);
     // "spread here": nodes within reach get a push away from the point, strongest at the centre, fading with time
     let spreadNodes: SimNode[] = [];
     const spreadForce = Object.assign(
