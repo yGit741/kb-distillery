@@ -2,6 +2,7 @@ import createForceGraph, { type ForceGraphInstance, type LinkObject, type NodeOb
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { fitFrame } from "./fitFrame";
 import type { GraphData } from "./graphData";
+import { dragHolds, release, type Hold } from "./holds";
 import type { SimLink, SimNode } from "./types";
 
 export interface View {
@@ -133,12 +134,8 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
   const fg = useRef<Instance | null>(null);
   const spread = useRef<Spread | null>(null);
   /** pages that stayed through a data change, pinned until the engine stops (see the data effect) */
-  const held = useRef<{ n: SimNode; x: number; y: number }[]>([]);
-  /** Drop our holds, but never a pin someone else set since (the anchored layout pins topics on its ring). */
-  const releaseHeld = () => {
-    for (const h of held.current) if (h.n.fx === h.x && h.n.fy === h.y) h.n.fx = h.n.fy = undefined;
-    held.current = [];
-  };
+  const held = useRef<Hold<SimNode>[]>([]);
+  const releaseHeld = () => release(held);
   const latest = useRef(props);
   latest.current = props;
   const ops = useRef<{ zoomAt: (f: number, x: number, y: number) => void; panBy: (dx: number, dy: number) => void }>({
@@ -151,8 +148,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
     if (!el) return;
     const g: Instance = createForceGraph()(el);
     fg.current = g;
-    /** a node drag is under way: its first step has held the other pages */
-    let dragging = false;
+    const drag = dragHolds(held);
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel(() => "")
@@ -194,21 +190,10 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       // (alphaTarget 0.3 on its inner instance, which the outer one does not expose: calling d3AlphaTarget here threw
       // on every drag step), which set every other page drifting. So the first step of a drag holds every other
       // page where it is, with the same holds a data change uses; the engine's stop releases them.
-      .onNodeDrag((n) => {
-        if (dragging) return;
-        dragging = true;
-        for (const m of g.graphData().nodes as SimNode[]) {
-          if (m === n || m.fx != null || m.x == null || m.y == null) continue;
-          m.fx = m.x;
-          m.fy = m.y;
-          held.current.push({ n: m, x: m.x, y: m.y });
-        }
-      })
-      .onNodeDragEnd(() => {
-        dragging = false;
-      })
+      .onNodeDrag((n) => drag.step(g.graphData().nodes as SimNode[], n as SimNode))
+      .onNodeDragEnd((n) => drag.end(n as SimNode))
       .onEngineStop(() => {
-        releaseHeld();
+        drag.engineStop();
         latest.current.onEngineStop();
       });
 

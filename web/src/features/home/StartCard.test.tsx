@@ -79,4 +79,12 @@ describe("Start here guide on Home: only on request", () => {
       expect(card()).toBeNull();
     });
   });
+
+  it("screen.start off: ?start=1 opens no guide either", async () => {
+    await withFlag("screen.start", false, async () => {
+      open("/?start=1");
+      await screen.findByText(/nothing to show yet/i);
+      expect(card()).toBeNull();
+    });
+  });
 });
