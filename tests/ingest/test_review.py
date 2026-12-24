@@ -248,3 +248,17 @@ def test_a_sentence_about_a_figure_is_not_its_caption():
     assert extract.printed_caption(f"![Figure{a}\n\nFigure 5 shows that the loss falls quickly at first.", "figure:a/p0001/1") == ""
     above = f"Figure 1: First.\n\n![Figure{a}\n\nFigure 2: Second.\n\n![Figure{b}"
     assert extract.printed_caption(above, "figure:a/p0001/1") == "Figure 1: First."
+
+
+def test_a_caption_that_starts_a_sentence_once_its_marks_are_gone():
+    for line in ("**Figure 2** overview of our method.", "Figure 3 [!](mark:x/1) the loss curves."):
+        text = extract.printed_caption(f"![F](figure:x/1)\n\n![F](figure:x/2)\n\n{line}", "figure:x/1")
+        assert not text or extract._CAPTION.match(text)
+    below = "![A](figure:x/1)\n\n(a) left\n\nFigure 1: a.\n\n![B](figure:x/2)\n\nFigure 2: b."
+    assert [extract.printed_caption(below, f"figure:x/{i}") for i in (1, 2)] == ["Figure 1: a.", "Figure 2: b."]
+
+
+def test_a_version_of_a_known_idea_is_that_idea():
+    claims, _ = review.check({"title": "T", "mentions": [], "resources": [{"name": "MoCo v3", "what": "model", "definition": "A model.", "says": "Used."}]},
+                             ["We use MoCo v3."], ["idea", "resource"], have={"moco": {"type": "idea", "name": "MoCo"}})
+    assert [m["concept"] for m in claims["mentions"]] == ["moco"] and not claims["new_concepts"]

@@ -169,20 +169,32 @@ def printed_caption(markdown, ref):
     if at < 0:
         return ""
     before = [p for p in re.split(r"\n\s*\n", markdown[:markdown.rfind("![", 0, at)]) if p.strip()]
-    if before and _CAPTION.match(before[-1]) and "](figure:" not in "".join(before[-2:-1]):     # this paper prints them above
-        return _caption_text(before[-1])
+    if before and (above := _caption_text(before[-1])) and not _has_figure(before[:-1]):         # this paper prints them above
+        return above
     parts = re.split(r"\n\s*\n|\n(?=[*_]*(?:Figure|Fig\.?)\s|\()", markdown[at + len(ref) + 3:])
     for p in parts:
-        if _CAPTION.match(p):
-            return _caption_text(p)
+        if text := _caption_text(p):
+            return text
         if p.strip() and not _PANEL.match(p) and len(p.split()) > SHORT_LINE:
             break
     return ""
 
 
+def _has_figure(paragraphs):
+    """Does a figure end these paragraphs, with at most its panels' titles after it? The caption below is then its own."""
+    for p in reversed(paragraphs):
+        if "](figure:" in p:
+            return True
+        if not _PANEL.match(p) and len(p.split()) > SHORT_LINE or _caption_text(p):
+            return False
+    return False
+
+
 def _caption_text(paragraph):
+    """The paragraph without marks and bold when it is a figure's caption, else ""."""
     text = re.sub(r"\s*\[!!?\]\(mark:[^)]*\)", "", paragraph).replace("**", "")
-    return " ".join(re.sub(rf"^({_CAPTION.pattern}\s*[.:|]?)\*", r"\1", text, flags=re.I).split()).strip("*_ ")
+    text = " ".join(re.sub(rf"^({_CAPTION.pattern}\s*[.:|]?)\*", r"\1", text, flags=re.I).split()).strip("*_ ")
+    return text if _CAPTION.match(text) else ""
 
 
 def transcript_gap(raw_path, pages):

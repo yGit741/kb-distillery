@@ -312,7 +312,10 @@ def _resources(claims, dropped, types=ledger_mod.TYPES, known=lambda _name: ""):
     for item in claims.pop("resources"):
         name = _str(item.get("name")) if isinstance(item, dict) else ""
         what = _str(item.get("what")).lower() if name else ""
-        filed = known(name) or known(family(name)) if what == MODEL else ""
+        filed = known(name) if what == MODEL else ""
+        if what == MODEL and not filed and (filed := known(family(name))) == "idea":             # MoCo v3 under the idea MoCo
+            item = {**item, "also_called": [name, *_strs(item.get("also_called"), 3)]}
+            name = family(name)
         if what == MODEL and "idea" in types and (filed == "idea" or not filed and is_method(item.get("definition"))):
             slug = concept_slug(name)
             quote = item.get("quote") if isinstance(item.get("quote"), str) else ""
