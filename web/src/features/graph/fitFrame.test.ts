@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitFrame } from "./fitFrame";
+import { MAX_K, fitFrame } from "./fitFrame";
 import { SEARCH_LINE_H, SHELL_TOP, SHELL_TOP_FOLDED } from "./shell/layout";
 
 /** Where a graph point lands on screen under the camera `fitFrame` returns (the view's centre is the canvas's centre). */
@@ -52,6 +52,7 @@ describe("fitFrame", () => {
     const a = fitFrame(lone, W, H, { left: 0, top: 10, pad: 72 });
     const b = fitFrame(lone, W, H, { left: 0, top: 72, pad: 72 });
     expect(a).toEqual(b);
-    expect(a.k).toBe(2.2);
+    expect(a.k).toBe(MAX_K);
+    expect(MAX_K).toBeLessThanOrEqual(1.2);
   });
 });

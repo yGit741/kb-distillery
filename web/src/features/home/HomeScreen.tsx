@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { Card } from "@/components/ui/card";
 import { Empty, ErrorState, Loading } from "@/components/states";
 import { useApiQuery } from "@/lib/useApiQuery";
 import { GRAPH_KEY } from "@/lib/query";
@@ -111,7 +110,8 @@ export function MapCard({ host, concept: wanted, intro = HOME_INTRO }: { host: H
   };
 
   return (
-    <Card className="mx-auto w-full min-w-0 max-w-[1100px] px-4 pb-5 pt-4 sm:px-5" aria-labelledby={intro.id}>
+    // the full width of the screen and no card round it: the explorer's own panels are the only boxes (S8, no card in a card)
+    <section className="w-full min-w-0 pb-5 pt-1" aria-labelledby={intro.id}>
       <div>
         <h1 id={intro.id} className="text-[22px] font-semibold tracking-tight [text-wrap:balance]">
           {intro.title}
@@ -120,6 +120,6 @@ export function MapCard({ host, concept: wanted, intro = HOME_INTRO }: { host: H
       </div>
       {intro.glossary && <Glossary />}
       <ConceptExplorer vault={vault} concept={concept} seed={seed} publicOnly={publicOnly} host={host} onPick={pick} onShuffle={shuffle} onBack={live.length ? back : undefined} backTo={vault.byId.get(live[live.length - 1] ?? "")?.title || live[live.length - 1]} />
-    </Card>
+    </section>
   );
 }

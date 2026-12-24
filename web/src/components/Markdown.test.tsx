@@ -205,8 +205,14 @@ describe("Markdown direction and line breaks", () => {
   it("keeps the line breaks of the source only with breaks", async () => {
     const plain = await renderMd("one\ntwo");
     expect(plain.container.querySelector("br")).toBeNull();
+    expect(plain.container.querySelector(".kb-lines")).toBeNull();
     plain.unmount();
     const kept = await renderMd("one\ntwo", { breaks: true });
     expect(kept.container.querySelectorAll("p br")).toHaveLength(1);
+  });
+
+  it("marks a post kept line by line, so each line sets its own direction", async () => {
+    const { container } = await renderMd("Review 1: A title\nשלום עולם", { breaks: true });
+    expect(container.querySelector(".kb-prose.kb-lines > p > br")).not.toBeNull();
   });
 });

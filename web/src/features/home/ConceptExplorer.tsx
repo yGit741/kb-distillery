@@ -165,7 +165,7 @@ export function ConceptExplorer({
     else setReader(id);
   };
   return (
-    <section aria-label="Pick a concept" data-tour="home-start" className="mt-4 rounded-xl border bg-muted/25 p-3 text-[13.5px]">
+    <section aria-label="Pick a concept" data-tour="home-start" className="mt-6 border-t pt-4 text-[13.5px]">
       <div className="flex h-11 items-center gap-3 rounded-xl border bg-card px-1.5">
         <button
           type="button"

@@ -23,8 +23,11 @@ export interface FitBox {
   y1: number;
 }
 
-/** Zoom ceiling: a lone page is centred at the usual focus zoom, never blown up. */
-const MAX_K = 2.2;
+/**
+ * Zoom ceiling: a lone page, or a small kb of a dozen pages, is centred at about the size a page has in a full kb, never
+ * blown up to fill the screen (2.2 drew the demo's 17 pages at 3.7x the thesis's, 70 px discs).
+ */
+export const MAX_K = 1.2;
 
 export function fitFrame(box: FitBox, width: number, height: number, ins: FitInsets): { x: number; y: number; k: number } {
   // never more clearance than leaves a 40px band to frame in

@@ -6,7 +6,6 @@ import { createAppRouter } from "@/app/router";
 import type { DataSource, LifecycleSnapshot } from "@/api";
 import { withFlag } from "@/flags/testing";
 import { mockDataSource } from "@/test/datasource";
-import { START_DISMISSED_KEY } from "./StartCard";
 
 vi.mock("force-graph", () => {
   const make = () => {
@@ -38,25 +37,11 @@ function open(path: string, over: Partial<DataSource> = {}) {
 
 const card = () => screen.queryByTestId("start-card");
 
-describe("Start here card on Home", () => {
-  beforeEach(() => localStorage.clear());
-  afterEach(() => {
-    vi.restoreAllMocks();
-    localStorage.clear();
-  });
+describe("Start here guide on Home: only on request", () => {
+  afterEach(() => vi.restoreAllMocks());
 
-  it("screen.start on: Home opens with the card, carrying the Start guide", async () => {
+  it("screen.start on: Home opens on the map, never on the guide", async () => {
     await withFlag("screen.start", true, async () => {
-      open("/");
-      expect(await screen.findByRole("heading", { name: "Start here", level: 2 })).toBeInTheDocument();
-      expect(card()).toBeInTheDocument();
-      expect(await screen.findByText("Edit knowledge")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
-    });
-  });
-
-  it("screen.start off: no card, and no Start route", async () => {
-    await withFlag("screen.start", false, async () => {
       open("/");
       await screen.findByText(/nothing to show yet/i);
       expect(card()).toBeNull();
@@ -64,46 +49,30 @@ describe("Start here card on Home", () => {
     });
   });
 
-  it("Dismiss hides the card and the choice is saved for the next visit", async () => {
-    await withFlag("screen.start", true, async () => {
-      const first = open("/");
-      await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
-      expect(card()).toBeNull();
-      expect(localStorage.getItem(START_DISMISSED_KEY)).toBe("1");
-      expect(first.state.location.pathname).toBe("/");
-    });
-    document.body.innerHTML = "";
-    await withFlag("screen.start", true, async () => {
-      open("/");
-      await screen.findByText(/nothing to show yet/i);
-      expect(card()).toBeNull();
-    });
-  });
-
-  it("/start redirects to /?start=true, which opens the card even when dismissed; Dismiss drops the param", async () => {
-    localStorage.setItem(START_DISMISSED_KEY, "1");
+  it("/start redirects to /?start=true, which opens the guide; Close drops the param", async () => {
     await withFlag("screen.start", true, async () => {
       const router = open("/start");
       expect(await screen.findByRole("heading", { name: "Start here", level: 2 })).toBeInTheDocument();
+      expect(await screen.findByText("Edit knowledge")).toBeInTheDocument();
       expect(router.state.location.pathname).toBe("/");
       expect(router.state.location.search).toEqual({ start: true });
       expect(router.state.location.href).toMatch(/\?start=true$/); // a quoted "1" would read ?start=%221%22
-      await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
       await waitFor(() => expect(card()).toBeNull());
       expect(router.state.location.search).toEqual({});
-      expect(localStorage.getItem(START_DISMISSED_KEY)).toBe("1");
     });
   });
 
-  it("/?start=1 forces the card open on a dismissed Home", async () => {
-    localStorage.setItem(START_DISMISSED_KEY, "1");
+  it("/?start=1 opens the guide as a flat section, not a card", async () => {
     await withFlag("screen.start", true, async () => {
       open("/?start=1");
-      expect(await screen.findByTestId("start-card")).toBeInTheDocument();
+      const el = await screen.findByTestId("start-card");
+      expect(el.tagName).toBe("SECTION");
+      expect(el.className).not.toMatch(/\b(mx-auto|max-w-)/);
     });
   });
 
-  it("screen.start off: /start lands on Home without a card (the route itself is dropped from builds with the flag off)", async () => {
+  it("screen.start off: no guide, and /start lands on Home without one (the route is dropped from builds with the flag off)", async () => {
     await withFlag("screen.start", false, async () => {
       open("/start");
       await screen.findByText(/nothing to show yet/i);
@@ -111,16 +80,10 @@ describe("Start here card on Home", () => {
     });
   });
 
-  it("storage that throws does not crash: the card shows, Dismiss still hides it for this visit", async () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("denied");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("denied");
-    });
-    await withFlag("screen.start", true, async () => {
-      open("/");
-      await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+  it("screen.start off: ?start=1 opens no guide either", async () => {
+    await withFlag("screen.start", false, async () => {
+      open("/?start=1");
+      await screen.findByText(/nothing to show yet/i);
       expect(card()).toBeNull();
     });
   });

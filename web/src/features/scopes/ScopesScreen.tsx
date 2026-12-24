@@ -164,7 +164,7 @@ export function ScopesScreen() {
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+    <div className="grid w-full gap-6 px-4 py-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
       {list.isLoading ? (
         <Loading label="Loading scopes" />
       ) : list.isError ? (
