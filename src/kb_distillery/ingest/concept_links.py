@@ -6,6 +6,7 @@ concept's name, the arXiv numbers of the references that name it, and what the p
 page's own title, description or address names the concept.
 """
 import html
+import http.client
 import re
 import sys
 import urllib.error
@@ -36,7 +37,7 @@ def candidates(pattern, papers):
     out = {}
     for pages in papers:
         text = "\n".join(pages)
-        text = re.sub(r"(https?://\S*[/._-])\s*\n\s*(?=\S)", r"\1", text)          # an address broken over two lines
+        text = re.sub(r"(https?://\S*(?:[/_-]|\.(?=\s*\n\s*[a-z0-9])))\s*\n\s*(?=\S)", r"\1", text)      # broken over two lines
         spots = [(m.start(), m.end()) for m in pattern.finditer(text)]
         for m in [*URL.finditer(text), *ARXIV.finditer(text)]:
             if not any(s - NEAR < m.start() < e + NEAR for s, e in spots):
@@ -83,11 +84,13 @@ def kind_of(url):
     return "project"
 
 
-def open_page(url, get=None):
-    """{title, about} of a page that answered, None when it did not. `get(url)` → (bytes, type, final url)."""
+def open_page(url, get=None, failed=None):
+    """{title, about} of a page that answered, None when it did not (in `failed` unless it is gone for good). `get(url)` → (bytes, type, final url)."""
     try:
         data, ctype, final = (get or (lambda u: net.public_get(u, PAGE_BYTES, timeout=TIMEOUT_S, cut=True)))(url)
-    except (net.FetchRefused, urllib.error.URLError, OSError, ValueError) as e:
+    except (net.FetchRefused, urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+        if failed is not None and getattr(e, "code", getattr(e, "status", None)) not in (404, 410):
+            failed.add(url)
         print(f"  {url}: not opened ({e})", file=sys.stderr)
         return None
     if "html" not in ctype.lower():
@@ -151,12 +154,13 @@ def introduces(pattern, page):
                for s in re.split(r"(?<=[.!?])\s+", page["about"]) for m in pattern.finditer(s))
 
 
-def find(concept, names, pattern, papers, own=(), get=None, records=None):
+def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()):
     """The concept's links, [{label, url, note}], at most MAX_LINKS. `papers`: the pages of its reviewed papers;
-    `own`: the ids (`arxiv:…`) of reviewed papers that introduce it; `records(ids)`: their public records."""
+    `own`: the ids (`arxiv:…`) of reviewed papers that introduce it; `records(ids)`: their public records;
+    `was`: the links it has now. When something could not be reached, one of those that was not refuted stays."""
     records = records or _records
     own_urls = [f"https://arxiv.org/abs/{i[6:]}" if i.startswith("arxiv:") else f"https://doi.org/{i[4:]}" for i in own]
-    found, seen, opened = [], set(), 0
+    found, seen, failed, opened = [], set(), set(), 0
 
     def add(url, official=False, given=False):
         nonlocal opened
@@ -165,7 +169,7 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None):
             return None
         seen.add(url)
         opened += 1
-        page = open_page(url, get)
+        page = open_page(url, get, failed)
         if page is None or not (given or _named_in(pattern, names, url, page, kind)):
             return None
         row = {"kind": kind, "url": url, "title": page["title"], "official": official,
@@ -183,6 +187,8 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None):
     origin = next((x for x in found if x["origin"]), None)
     if origin and (cid := source_records.canonical_id(origin["url"])):
         rec = records(cid) or {}
+        if not rec:
+            failed.add(cid)
         for u in rec.get("code") or []:
             add(_tidy(u), official=True, given=True)
         for u in [*(f"https://huggingface.co/datasets/{d}" for d in rec.get("datasets") or []),
@@ -196,7 +202,11 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None):
         if x["kind"] in ("dataset", "model"):
             parts = [p for p in urlparse(x["url"]).path.lower().split("/") if p and p != "datasets"]
             x["official"] = parts[0] in owners or bool(own) and x["url"] in printed
-    return _pick(found)
+    new = _pick(found)
+    if failed:
+        have = {x["url"] for x in new}
+        new += [x for x in was if x["url"] not in have and (x["url"] not in seen or x["url"] in failed)]
+    return new[:MAX_LINKS]
 
 
 def _pick(found):

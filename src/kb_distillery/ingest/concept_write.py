@@ -80,9 +80,15 @@ def fingerprint(led, slug, titles):
     return hashlib.sha1(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
-def by_hand(concept, text):
-    """Was the page's own text changed since the engine wrote it (or never written by the engine)?"""
-    return (concept.get("written") or {}).get("text") != concept_pages.own_hash(text)
+def by_hand(concept, text, titles):
+    """Was the page's own text changed since the engine wrote it? A page from before the hash was kept counts as the
+    engine's when it still says what the ledger does."""
+    was = (concept.get("written") or {}).get("text")
+    if was:
+        return was != concept_pages.own_hash(text)
+    own = concept_pages.own_text(concept, titles)
+    old = own + f"\n\n## Question\n\n{concept.get('name') or ''}"      # which a question page used to repeat
+    return concept_pages.own_hash(text) not in {concept_pages.own_hash(concept_pages.put_own_text(text, x)) for x in (own, old)}
 
 
 def material(led, slug, titles, reviews, cache):
@@ -136,7 +142,7 @@ def check(got, led, slug, titles, mat):
         text = " ".join(str(x.get("text") or "").split()) if isinstance(x, dict) else ""
         if not text:
             continue
-        given = x.get("from") if isinstance(x.get("from"), list) else []
+        given = [str(r) for r in x["from"]] if isinstance(x.get("from"), list) else []
         if x.get("general") is True or not given:
             if GENERAL not in text:
                 text = re.sub(r"\s*([.!?])?$", lambda m: f" {GENERAL}{m.group(1) or '.'}", text, count=1)
@@ -163,8 +169,9 @@ def check(got, led, slug, titles, mat):
     f = got.get("formula") if isinstance(got.get("formula"), dict) else {}
     if t in ("idea", "math-tool") and visual == "formula" and str(f.get("latex") or "").strip():
         symbols = {str(k): " ".join(str(v).split()) for k, v in (f.get("symbols") or {}).items()} if isinstance(f.get("symbols"), dict) else {}
-        if f.get("from") in refs and symbols:
-            out["formula"] = {"latex": str(f["latex"]).strip().strip("$").strip(), "symbols": symbols, "review": f["from"]}
+        source = f["from"][0] if isinstance(f.get("from"), list) and f["from"] else f.get("from")
+        if isinstance(source, str) and source in refs and symbols:
+            out["formula"] = {"latex": str(f["latex"]).strip().strip("$").strip(), "symbols": symbols, "review": source}
     if t == "resource":
         example = " ".join(str(got.get("example") or "").split())
         if example and any(review.find_page(example, x["pages"]) for x in mat.values()):
@@ -179,7 +186,7 @@ def write(slugs=(), backend=None, model="standard", limit=None, force=False, lin
     if not ledger_mod.review_kb():
         print('concepts: only for a kb with [digest] profile = "review"', file=sys.stderr)
         return 2
-    led, before, titles = ledger_mod.load(paths.ROOT), ledger_mod.load(paths.ROOT), paths.wiki_titles()
+    led, titles = ledger_mod.load(paths.ROOT), paths.wiki_titles()
     unknown = [s for s in slugs if s not in led.concepts or s not in titles]
     if unknown:
         print(f"concepts: no concept page for {', '.join(unknown)}", file=sys.stderr)
@@ -188,7 +195,7 @@ def write(slugs=(), backend=None, model="standard", limit=None, force=False, lin
     for s in [s for s in sorted(led.concepts) if s in titles and (not slugs or s in slugs) and led.of(s)]:
         if (led.concepts[s].get("written") or {}).get("refs") == fingerprint(led, s, titles) and not force:
             continue
-        (hand if by_hand(led.concepts[s], concept_round.read_page(s)) and not force else todo).append(s)
+        (hand if by_hand(led.concepts[s], concept_round.read_page(s), titles) and not force else todo).append(s)
     if hand:
         print(f"concepts: left alone, changed by hand (--force replaces the text): {', '.join(hand)}")
     total, todo = len(todo), todo[:limit] if limit is not None else todo
@@ -196,6 +203,7 @@ def write(slugs=(), backend=None, model="standard", limit=None, force=False, lin
     if dry_run or not todo:
         return 0
     reviews, cache = concept_round.reviews_of(), {}
+    asked = {s: (fingerprint(led, s, titles), concept_round.read_page(s)) for s in todo}
     mat = {s: material(led, s, titles, reviews, cache) for s in todo}
     asks, done, usd, why = {s: prompt(led, s, titles, mat[s]) for s in todo}, {}, 0.0, {}
     for _attempt in range(2):
@@ -213,10 +221,14 @@ def write(slugs=(), backend=None, model="standard", limit=None, force=False, lin
                 why[s] = wrong
             else:
                 done[s] = fields
-    pages = []
+    found = {s: _find_links(led, s, mat[s]) for s in done} if links else {}
+    led, titles, pages = ledger_mod.load(paths.ROOT), paths.wiki_titles(), []        # as it is now: the calls can take hours
     for s in todo:
         if s not in done:
             print(f"concepts: {s} keeps its old text: {'; '.join(why[s])}", file=sys.stderr)
+            continue
+        if s not in titles or s not in led.concepts or (fingerprint(led, s, titles), concept_round.read_page(s)) != asked[s]:
+            print(f"concepts: {s} or its references changed meanwhile, run write again for it", file=sys.stderr)
             continue
         c = led.concepts[s]
         c.update(done[s])
@@ -226,8 +238,11 @@ def write(slugs=(), backend=None, model="standard", limit=None, force=False, lin
             c.pop("formula", None)
         c.pop("visual", None)
         text = concept_pages.put_own_text(concept_round.read_page(s), concept_pages.own_text(c, titles))
-        if links:
-            text = _links(led, before, s, mat[s], text)
+        if found.get(s) is not None:
+            was, c["links"] = c.get("links") or [], found[s]
+            if not c["links"]:
+                c.pop("links")
+            text = concept_pages.put_links(text, c, was)
         c["written"] = {"refs": fingerprint(led, s, titles), "text": concept_pages.own_hash(text)}
         pages.append((s, text))
     if pages and not concept_round.save(led, pages, {}, titles):
@@ -236,15 +251,9 @@ def write(slugs=(), backend=None, model="standard", limit=None, force=False, lin
     return 0 if pages else 1
 
 
-def _links(led, before, slug, mat, text):
+def _find_links(led, slug, mat):
+    """The outside links found for a concept now, None when it has no name to look for."""
     c = led.concepts[slug]
-    names = concept_round.names_of(slug, c)
-    pattern = concept_round.name_pattern(names)
+    names, pattern = concept_round.names_of(slug, c), concept_round.pattern_of(slug, c)
     own = [m["source"] for m in led.of(slug) if m.get("kind") == "introduces" and m.get("source")]
-    if pattern is None:
-        return text
-    c["links"] = concept_links.find(c, names, pattern, [x["pages"] for x in mat.values()], own)
-    was = (before.concepts.get(slug) or {}).get("links") or []
-    if not c["links"]:
-        c.pop("links")
-    return concept_pages.put_links(text, c, was)
+    return concept_links.find(c, names, pattern, [x["pages"] for x in mat.values()], own, was=c.get("links") or []) if pattern else None

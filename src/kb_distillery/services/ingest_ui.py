@@ -25,19 +25,15 @@ When the stub is there, the proposal edits it rather than creating a second page
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import os
 import re
 import secrets
-import socket
 import tempfile
 import threading
 import time
 import traceback
-import urllib.error
-import urllib.request
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from kb_distillery import llm
 from kb_distillery.config import net

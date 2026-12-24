@@ -185,12 +185,13 @@ def recheck(backend=None, model="standard", limit=None, dry_run=False):
     if not led.concepts:
         print("concepts: the ledger is empty, digest some reviews first")
         return 0
-    checked = _read_json(CHECKED, {})
-    same, groups = _same_requests(led, reviews_of(), checked), _group_requests(led)
+    checked, stamp = _read_json(CHECKED, {}), ledger_mod.digest(ROOT)       # as read: a digest during the calls makes it stale
+    same = _same_requests(led, reviews_of(), checked)
+    groups = [(s, p) for s, p in _group_requests(led) if _group_key(p) not in checked]
     total = len(same) + len(groups)
     if limit is not None:
-        groups = groups[:limit]
-        same = same[:max(0, limit - len(groups))]
+        same = same[:limit]
+        groups = groups[:max(0, limit - len(same))]
     waiting = sum(s not in titles for s in led.concepts)
     print(f"concepts: {len(led.concepts)} concept(s), {waiting} without a page; {len(same) + len(groups)} of {total} model call(s)")
     if dry_run:
@@ -198,7 +199,8 @@ def recheck(backend=None, model="standard", limit=None, dry_run=False):
     reqs = [llm.Request(id=f"s{i}", prompt=p, model=model, effort=EFFORT, max_tokens=MAX_TOKENS) for i, (_s, _r, p) in enumerate(same)]
     reqs += [llm.Request(id=f"g{i}", prompt=p, model=model, effort=EFFORT, max_tokens=MAX_TOKENS) for i, (_s, p) in enumerate(groups)]
     answers = {r.id: r for r in llm.run(reqs, backend=backend)} if reqs else {}
-    usd, failed, items, reviews = sum(r.usd for r in answers.values()), 0, [], reviews_of()
+    usd, failed, reviews = sum(r.usd for r in answers.values()), 0, reviews_of()
+    items = [x for x in _read_json(PROPOSAL, {}).get("items") or [] if _open(x, led, reviews, checked)]     # found before, not applied yet
     for i, (slug, asked, _p) in enumerate(same):
         got = llm.json_object(answers[f"s{i}"].text) if not answers[f"s{i}"].error else None
         if got is None:
@@ -207,21 +209,40 @@ def recheck(backend=None, model="standard", limit=None, dry_run=False):
         for row in _mentions(slug, asked, got, led, reviews):
             items.append({"id": f"m{len(items) + 1}", "do": "mention", **row})
         checked.update({f"{slug}|{r}": _mark(led.concepts[slug]) for r in asked})
-    for i, (slugs, _p) in enumerate(groups):
+    for i, (slugs, p) in enumerate(groups):
         got = llm.json_object(answers[f"g{i}"].text) if not answers[f"g{i}"].error else None
         if got is None:
             failed += 1
             continue
-        items += _merges(got, slugs, led, titles, items) + _splits(got, slugs, led)
+        items += _merges(got, slugs, led, titles, items) + _splits(got, slugs, led, items)
+        checked[_group_key(p)] = 1
     for n, x in enumerate(items, 1):
         x["id"] = {"mention": "m", "merge": "g", "split": "s"}[x["do"]] + str(n)
-    _write_json(PROPOSAL, {"ledger": ledger_mod.digest(ROOT), "items": items})
+    _write_json(PROPOSAL, {"ledger": stamp, "items": items})
     _write_json(CHECKED, checked)
     show(items, led, titles)
     for why in sorted({r.error or f"no JSON object in the answer: {r.text[:200]!r}" for r in answers.values() if r.error or llm.json_object(r.text) is None}):
         print(f"concepts: a call failed: {why}", file=sys.stderr)
     print(f"concepts: ${usd:.4f}" + (f"; {failed} call(s) failed, run recheck again for those" if failed else ""))
     return 1 if failed and failed == len(reqs) else 0
+
+
+def _group_key(prompt):
+    return "group|" + hashlib.sha1(prompt.encode()).hexdigest()[:16]
+
+
+def _open(x, led, reviews, checked):
+    """Is this item of an earlier proposal still to be decided on? Its question is not asked again, so it must be kept."""
+    if not _fits(x, led):
+        return False
+    if x["do"] == "mention":
+        s, r = x["concept"], x["review"]
+        return r in reviews and (s, r) not in led.mentions and checked.get(f"{s}|{r}") == _mark(led.concepts[s])
+    if x["do"] == "merge":
+        a, b = x["from"], x["into"]
+        return b not in (led.concepts[a].get("apart") or []) and a not in (led.concepts[b].get("apart") or [])
+    s = x["concept"]
+    return led.concepts[s].get("one_meaning") != len(led.of(s)) and {r for m in x["meanings"] for r in m["reviews"]} == {m["review"] for m in led.of(s)}
 
 
 def _mentions(slug, asked, got, led, reviews):
@@ -258,17 +279,17 @@ def _merges(got, slugs, led, titles, items):
     return out
 
 
-def _splits(got, slugs, led):
-    out = []
+def _splits(got, slugs, led, items=()):
+    out, had = [], {x["concept"] for x in items if x["do"] == "split"}
     for x in got.get("split") if isinstance(got.get("split"), list) else []:
         s = x.get("concept") if isinstance(x, dict) else None
-        if s not in slugs or led.concepts[s].get("one_meaning") == len(led.of(s)):
+        if not isinstance(s, str) or s not in slugs or s in had or led.concepts[s].get("one_meaning") == len(led.of(s)):
             continue
         mine, rows, seen = {m["review"] for m in led.of(s)}, [], set()
         for m in x.get("meanings") if isinstance(x.get("meanings"), list) else []:
             if not isinstance(m, dict) or not str(m.get("name") or "").strip() or not str(m.get("definition") or "").strip():
                 continue
-            rs = [r for r in m.get("reviews") or [] if r in mine and r not in seen]
+            rs = [r for r in m.get("reviews") or [] if isinstance(r, str) and r in mine and r not in seen]
             seen.update(rs)
             if rs:
                 rows.append({"name": str(m["name"]).strip(), "definition": str(m["definition"]).strip(), "reviews": rs})
@@ -346,9 +367,11 @@ def apply(accept="", reject=""):
             before.also_as(a, b)
             moved[a] = b
     for x in (x for x in plan["items"] if x["do"] == "split"):
-        if x["id"] in no:
+        if x["concept"] in moved:
+            left.append(x)
+        elif x["id"] in no:
             led.concepts[x["concept"]]["one_meaning"] = len(led.of(x["concept"]))
-        elif x["id"] not in yes or x["concept"] in moved:
+        elif x["id"] not in yes:
             left.append(x)
         else:
             new = _split(led, x, titles)

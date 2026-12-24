@@ -712,6 +712,7 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
             json.dump(claims, f, indent=2, ensure_ascii=False)
         print(f"fill rejected ({where}): {e} — draft at {draft}", file=sys.stderr)
         return 1
+    _write_checked(sdir, claims, dropped)                                   # paid for: kept even if the next call breaks
     usd = shorten(claims, dropped, backend, model, effort, max_tokens)
     where = f"{r.backend}, {r.model}, ${r.usd + usd:.4f}"
     _write_checked(sdir, claims, dropped)

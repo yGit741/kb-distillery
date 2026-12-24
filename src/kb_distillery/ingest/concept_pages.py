@@ -180,13 +180,14 @@ def _link_lines(concept):
 
 
 def put_links(text, concept, was=()):
-    """The page's "External links" written from the concept's `links`; a line with another address was added by hand
-    and stays. `was`: the links the page was written from."""
-    urls = {x["url"] for x in [*(concept.get("links") or []), *was]}
+    """The page's "External links" written from the concept's `links`; a line the engine did not write as it stands was
+    added or changed by hand and stays. `was`: the links the page was written from."""
+    ours = {*_link_lines(concept), *_link_lines({"links": was})}
     span = section_span(text, LINKS)
     body = text[span[0]:span[1]].split("\n")[1:] if span else []
-    hand = "\n".join(line for line in body if not any(f"]({u})" in line for u in urls)).strip("\n")
-    return put_section(text, LINKS, "\n".join(x for x in ("\n".join(_link_lines(concept)), hand) if x), before=("My notes",))
+    hand = "\n".join(line for line in body if line not in ours).strip("\n")
+    new = [line for line, x in zip(_link_lines(concept), concept.get("links") or []) if f"]({x['url']})" not in hand]
+    return put_section(text, LINKS, "\n".join(x for x in ("\n".join(new), hand) if x), before=("My notes",))
 
 
 def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, before=None):

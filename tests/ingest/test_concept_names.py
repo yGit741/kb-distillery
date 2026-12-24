@@ -6,7 +6,7 @@ import pytest
 
 from kb_distillery import llm
 from kb_distillery.ingest import review
-from kb_distillery.ingest.concept_names import MODEL, family, name_pattern
+from kb_distillery.ingest.concept_names import MODEL, family, name_pattern, without_references
 
 TYPES = ["idea", "question", "resource", "math-tool"]
 PAGES = ["We train Qwen2.5-7B-Instruct and Qwen3-1.7B on it and report the MATH500 score of every model we have.",
@@ -15,7 +15,8 @@ PAGES = ["We train Qwen2.5-7B-Instruct and Qwen3-1.7B on it and report the MATH5
 
 @pytest.mark.parametrize("name, short", [
     ("Qwen2.5-7B-Instruct", "Qwen"), ("Llama-3.1-70B", "Llama"), ("DeepSeek-R1", "DeepSeek"), ("OLMo3", "OLMo"), ("GPT-4o", "GPT"),
-    ("Qwen", "Qwen"), ("CLIP", "CLIP"), ("T5", "T5"), ("o1", "o1")])
+    ("Qwen", "Qwen"), ("CLIP", "CLIP"), ("T5", "T5"), ("o1", "o1"),
+    ("Word2Vec", "Word2Vec"), ("data2vec", "data2vec"), ("wav2vec 2.0", "wav2vec")])
 def test_a_model_belongs_to_its_family(name, short):
     assert family(name) == short
 
@@ -82,3 +83,10 @@ def test_only_fields_over_their_limit_are_shortened_and_no_number_is_added(monke
     assert "Fine." not in asked[0] and len(dropped) == 1
     claims["results"] = []
     assert review.shorten(claims, dropped, "api", "m", "low", 100) == 0.0 and len(asked) == 1
+
+
+@pytest.mark.parametrize("line", ["a benchmark for general assistants", "E. Brown, Benjamin Mann, Nick Ryder", "appendix of the first"])
+def test_a_wrapped_reference_line_does_not_end_the_references(line):
+    page = f"Body.\n\n## References\n\nSome work:\n{line}\nCited work.\n\n## A Proofs\n\nAppendix text."
+    kept = without_references([page])[0]
+    assert "Cited work" not in kept and "Body." in kept and "Appendix text." in kept

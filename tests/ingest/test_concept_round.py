@@ -299,3 +299,96 @@ def test_a_link_added_by_hand_stays(lab):
     assert "octocat/bench" in text and "Mine" in text
     text = concept_pages.put_links(text, {}, was=one["links"])
     assert "octocat/bench" not in text and "Mine" in text
+
+
+def _found(lab):
+    lab.digest(1, [_m("bench")], [BENCH])
+    lab.digest(2, [], [])
+    lab.texts[_raw(2)] = "The Bench tasks."
+    lab.answers += [{"same": [{"review": lab.review(2), "says": "Named."}]}]
+
+
+def _items(lab):
+    return json.loads((lab.root / ".local/concepts/proposal.json").read_text())["items"]
+
+
+def test_a_second_recheck_keeps_what_the_first_one_found(lab):
+    _found(lab)
+    concept_round.recheck()
+    concept_round.recheck()
+    assert len(lab.asked) == 1 and [x["review"] for x in _items(lab)] == [lab.review(2)]
+    assert concept_round.apply() == 0 and "bench" in lab.pages()
+
+
+def test_a_digest_during_the_recheck_makes_its_proposal_stale(lab, monkeypatch):
+    _found(lab)
+    run = llm.run
+
+    def slow(reqs, **k):
+        lab.digest(3, [_m("bench")])
+        return run(reqs, **k)
+    monkeypatch.setattr(llm, "run", slow)
+    concept_round.recheck()
+    assert concept_round.apply() == 1
+    monkeypatch.setattr(llm, "run", run)
+    lab.answers += [NOTHING]
+    concept_round.recheck()
+    assert concept_round.apply() == 0 and {m["review"] for m in lab.ledger().of("bench")} == {lab.review(n) for n in (1, 2, 3)}
+
+
+def test_limit_asks_about_names_first(lab):
+    _found(lab)
+    lab.digest(3, [_m("gqa")], [GQA_Q])
+    lab.digest(4, [_m("other")], [{**GQA_Q, "slug": "other", "name": "Other idea"}])
+    concept_round.recheck(limit=1)
+    assert len(lab.asked) == 1 and "Concept: Bench" in lab.asked[0]
+
+
+@pytest.mark.parametrize("change", ["digest", "hand"])
+def test_a_page_that_changed_during_the_calls_is_not_overwritten(lab, monkeypatch, change):
+    for n in (1, 2):
+        lab.digest(n, [_m("bench")], [BENCH])
+    lab.answers += [_written(lab)]
+    run, path = llm.run, lab.root / "wiki" / "bench.md"
+
+    def slow(reqs, **k):
+        if change == "digest":
+            lab.digest(3, [_m("bench"), _m("gqa")], [GQA_Q])
+        else:
+            path.write_text(path.read_text().replace("## Main references", "My own words.\n\n## Main references"))
+        return run(reqs, **k)
+    monkeypatch.setattr(llm, "run", slow)
+    concept_write.write(links=False)
+    if change == "digest":
+        assert "gqa" in lab.ledger().concepts and len(lab.ledger().of("bench")) == 3
+    else:
+        assert "My own words." in path.read_text()
+
+
+def test_a_page_from_before_the_hash_was_kept_is_written_but_not_one_changed_by_hand(lab):
+    for n in (1, 2):
+        lab.digest(n, [_m("bench")], [BENCH])
+    c, page, titles = {**lab.ledger().concepts["bench"]}, lab.page("bench"), paths.wiki_titles()
+    c.pop("written")
+    assert not concept_write.by_hand(c, page, titles)
+    assert concept_write.by_hand(c, page.replace("## Main references", "Mine.\n\n## Main references"), titles)
+
+
+def test_a_link_line_changed_by_hand_stays_and_is_not_repeated():
+    old = {"label": "Code", "url": "https://github.com/octocat/x", "note": "octocat/x"}
+    page = "# T\n\nText.\n\n## External links\n\n- [Code](https://github.com/octocat/x): octocat/x (my fork is better)\n"
+    got = concept_pages.put_links(page, {"links": [old]}, [old])
+    assert got.count("](https://github.com/octocat/x)") == 1 and "my fork is better" in got
+    assert "octocat/x" not in concept_pages.put_links(page.replace(" (my fork is better)", ""), {}, [old])
+
+
+@pytest.mark.parametrize("code, stays", [(None, True), (503, True), (404, False)])
+def test_links_stay_when_the_network_fails_but_not_when_the_page_is_gone(code, stays):
+    old = [{"label": "Code", "url": "https://github.com/octocat/gsm8k-tools", "note": "octocat/gsm8k-tools"}]
+
+    def get(url):
+        raise urllib.error.HTTPError(url, code, "no", {}, None) if code else urllib.error.URLError("offline")
+    names = ["GSM8K"]
+    got = concept_links.find({"type": "resource"}, names, concept_round.name_pattern(names), [[PAPER]], get=get,
+                             records=lambda _c: {}, was=old)
+    assert got == (old if stays else [])
