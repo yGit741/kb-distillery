@@ -8,7 +8,7 @@ const MIN_CHARS = 2;
 const LIMIT = 24;
 
 /**
- * Tier 2 of the search line (flag graph-intent): the server's full-text hits for the words typed, asked once the typing
+ * Tier 2 of the search line: the server's full-text hits for the words typed, asked once the typing
  * pauses. A stale request is aborted when the words change. Hits belong to exactly the text on the line: while a newer
  * text waits for its answer the list is empty, never the previous text's rows.
  */

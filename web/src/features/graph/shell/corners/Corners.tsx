@@ -5,9 +5,7 @@ import { useDataSource } from "@/api";
 import { useFlag } from "@/flags/useFlag";
 import { useTheme } from "@/theme/theme";
 import { useUi } from "@/app/ui-store";
-import { cn } from "@/lib/utils";
 import { useApiQuery } from "@/lib/useApiQuery";
-import { useKb } from "@/lib/store";
 import { useCapabilities } from "../capabilities";
 import { colorChannel, COLOR_TITLE } from "../../encoding/channels";
 import type { ToolHost } from "../../hostContext";
@@ -19,28 +17,23 @@ import { useFavorites } from "../../favorites/store";
 import { BAR_BY, colorKey, effectiveColorBy, neutralRamp, RAMP_BY, RAMP_MEANING, RAMP_STEPS, useAreaPalette } from "../../style";
 import { dimensionsFor, withTopic, type GraphSubject } from "../../colourDimensions";
 import { useEmbedding } from "../../embedding/EmbeddingLayer";
-import { applyEmbed, embedSpec, leaveEmbed, sameEmbed, SUGGESTED, useEmbedView } from "../../embedding/store";
+import { applyEmbed, leaveEmbed, SUGGESTED, useEmbedView } from "../../embedding/store";
 import { liveEdgeStory } from "../../storyEdges";
 import { storyById, storyOffered } from "../../lab/views";
 import { applySubject, subjectOf } from "../../subject";
-import { SubjectToggle } from "./SubjectToggle";
 import type { GNode } from "../../types";
-import { ago, chatWhen, defaultFetch, listRecent, listSessions, listViews, pinView, renameView, unpinView, type Fetcher, type SessionRow } from "./api";
-import { ActionPill, CornerButton, LinePin, MoreButton, PillAction, PushPin } from "./CornerButton";
+import { ago, chatWhen, defaultFetch, listSessions, listViews, pinView, renameView, unpinView, type Fetcher, type SessionRow } from "./api";
+import { ActionPill, CornerButton, LinePin, MoreButton, PillAction } from "./CornerButton";
 import { ColourDots } from "./ColourDots";
 import { useCorners, type Layer } from "./cornersStore";
-import { Fan, type FanCard } from "./Fan";
 import { BUTTON, EDGE, fanCapacity } from "./geometry";
 import { useGallery } from "../../views/galleryStore";
-import { LIST_WIDTH, NameInput, PinList } from "./PinList";
-import { recentSources, viewCards } from "./panelModel";
-import { ViewsPanel } from "./ViewsPanel";
+import { NameInput, PinList } from "./PinList";
 import { SEARCH_LINE_H, useShellTop } from "../layout";
 import { useShellStore } from "../shellStore";
 import { browserSessions, newChat, resumeSession } from "./sessions";
 import { useShellTour } from "./shellTour";
 import { useViewsTour } from "./viewsTour";
-import { ThinkIcon } from "./ThinkIcon";
 import { TypesCard } from "./TypesCard";
 import { PinLoop, type LoopCard } from "./PinLoop";
 import { artifactThumb } from "./Thumb";
@@ -74,7 +67,7 @@ export interface CornersProps {
 }
 
 const LAYER_ORDER = ["concept", "collection", "source"] as const;
-/** flag graph-corners: the graph's own views, first in the pin's loop */
+/** The graph's own views, first in the pin's loop */
 const LEAD_VIEWS: readonly LoopCard[] = [
   { id: "concepts", name: "Concepts", hint: "Concepts and the links between them", thumb: "concepts" },
   { id: "sources", name: "Sources", hint: "Your sources: which kinds feed your concepts, and how much of each is digested", thumb: "sources" },
@@ -82,7 +75,7 @@ const LEAD_VIEWS: readonly LoopCard[] = [
   // the embedding view: pages placed by meaning (the meaning map), offered once the kb has an embedding
   { id: "map", name: "Semantics", hint: "Pages placed by meaning, from the embedding", meta: "Embedding based", thumb: "map" },
 ];
-/** flag graph-corners: three placeholder views after the pinned ones, keeping the loop's shape until more are pinned */
+/** Three placeholder views after the pinned ones, keeping the loop's shape until more are pinned */
 const PLACEHOLDER_VIEWS: readonly LoopCard[] = ["V1", "V2", "V3"].map((name) => ({ id: `placeholder-${name.toLowerCase()}`, name, hint: `${name}: a placeholder for a view to come` }));
 /** flag graph.artifacts: the views tucked under a layer's card (Semantics is drawn on the concepts; Sources has none) */
 const PILE_OF: Readonly<Record<string, readonly string[]>> = { concepts: ["map"], sources: [] };
@@ -100,7 +93,7 @@ const BTN_ID = { pins: "corner-pins", think: "corner-think", agent: "corner-agen
 const MORE = 6; // gap between a corner button and its "..."
 
 /**
- * The calm shell's corner controls and legends (flag `graph-shell`). Top-left: the pinned views. Top-right: Think
+ * The calm shell's corner controls and legends. Top-left: the pinned views. Top-right: Think
  * notes. Bottom-left: the agent's chats. Right edge: the colour legend. Bottom centre: the page types. Everything
  * floats over the graph with bare icons; each panel takes only the pointer events of its own controls.
  * Rules: the pinned list closes both fans and a fan closes the list; the two fans may be open together; Esc
@@ -111,24 +104,17 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
   const ds = useDataSource();
   const qc = useQueryClient();
   const ui = useGraphUi();
-  // flag graph-corners: four raised discs with line icons, and the graph's one theme switch in the bottom-right corner
-  const discs = useFlag("graph-corners");
-  // flag graph-corners: the legend opens on every page load, whatever an earlier visit folded
+  // the legend opens on every page load, whatever an earlier visit folded
   useEffect(() => {
-    if (discs) useCorners.getState().openLegendsOnce();
-  }, [discs]);
+    useCorners.getState().openLegendsOnce();
+  }, []);
   const caps = useCapabilities();
   const server = ds.kind === "http" && caps.saveViews;
-  const sparkChat = useFlag("spark-chat");
-  const intent = useFlag("graph-intent");
   // flag graph.artifacts: the artifact layer's views, the loop of one card per layer, the snapshot's view stack
   const artFlag = useFlag("graph.artifacts");
   // flag knowledge-health: Health is a lens on concepts (typed "health"); the switch stays Concepts / Sources
-  const health = useFlag("knowledge-health") && intent;
+  const health = useFlag("knowledge-health");
   const favSlugs = useFavorites((s) => s.slugs);
-  const pinFanFlag = useFlag("pin-fan");
-  // flag pin-fan: the pinned corner is a fan like Think and Agent, and the views panel steps aside
-  const viewsPanel = useFlag("views-panel") && !pinFanFlag;
   const root = useRef<HTMLDivElement>(null);
   const order = useCorners((s) => s.order);
   const menu = useCorners((s) => s.menu);
@@ -163,33 +149,22 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
 
   // ---- data
   const views = useQuery({ queryKey: ["corners", "views"], queryFn: () => listViews(f), enabled: server && pinsOpen, staleTime: 0 });
-  // flag pin-fan; without the gallery (graph-intent off) a fan cannot reach views past its room, so that kb keeps the list
-  const pinFan = pinFanFlag && (intent || (views.data?.length ?? 0) <= cap - 1);
-  // flag ui.embedding-views: the embedding behind the topic colouring and the three suggested views
+  // flag ui.embedding-views: the embedding behind the topic colouring and the meaning map
   const embedding = useEmbedding().report;
-  const suggestions = useMemo(
-    () => (server && embedding ? SUGGESTED.filter((sg) => !(views.data ?? []).some((v) => sameEmbed(v.spec, embedSpec(sg.view)))) : []),
-    [server, embedding, views.data],
-  );
   // a shared site has no server: its saved views are baked into the page and only opened here
   const readOnlyPins = !server && caps.readViews && ds.kind === "embedded";
   const sharedViews = useApiQuery(["views"], (d) => d.listViews(), { enabled: readOnlyPins && pinsOpen, retry: false });
-  const [recentOn, setRecentOn] = useState(false);
-  const recent = useQuery({ queryKey: ["corners", "recent"], queryFn: () => listRecent(f), enabled: server && pinsOpen && recentOn, staleTime: 0 });
   const think = useApiQuery(["think"], (d) => d.listThink(), { enabled: server && thinkOpen });
-  const sessions = useQuery({ queryKey: ["corners", "sessions"], queryFn: () => listSessions(f), enabled: server && (agentOpen || (viewsPanel && pinsOpen)), staleTime: 0, retry: false });
+  const sessions = useQuery({ queryKey: ["corners", "sessions"], queryFn: () => listSessions(f), enabled: server && agentOpen, staleTime: 0, retry: false });
 
   const favorites = useMemo(() => {
-    if (!intent) return undefined;
     const byId = new Map(nodes.map((n) => [n.id, n]));
     return [...favSlugs].flatMap((id) => (byId.has(id) ? [{ id, title: byId.get(id)!.title || id }] : [])).sort((a, b) => a.title.localeCompare(b.title));
-  }, [intent, favSlugs, nodes]);
-  const openGallery = intent
-    ? () => {
-        closeAll();
-        useGallery.getState().show();
-      }
-    : undefined;
+  }, [favSlugs, nodes]);
+  const openGallery = () => {
+    closeAll();
+    useGallery.getState().show();
+  };
   const focusFavorite = (id: string) => {
     if (visible.has(id)) useGraphUi.getState().requestFocus(id, true);
     else showPicked([id]);
@@ -208,16 +183,9 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
   const target = menu?.owner === "pins" ? (menu.id ?? activeView) : null;
   const targetView = views.data?.find((v) => v.id === target);
   const deps = useMemo(() => ({ applyView, showPicked }), [applyView, showPicked]);
-  const applySuggested = useCallback(
-    (view: (typeof SUGGESTED)[number]["view"]) => {
-      setActive(null);
-      if (!applySpec(embedSpec(view, view === "map" ? useEmbedView.getState().axes : undefined), deps)) setNotice("Nothing in this view can be restored here");
-    },
-    [deps, setActive],
-  );
   const pin = async (name: string) => {
     try {
-      const res = await pinView(f, name, captureSpec(useGraphUi.getState(), intent ? useLayers.getState().stack : undefined) as unknown as Record<string, unknown>);
+      const res = await pinView(f, name, captureSpec(useGraphUi.getState(), useLayers.getState().stack) as unknown as Record<string, unknown>);
       if (res.view) setActive(res.view.id);
       setNotice(`Pinned "${name}"`);
       reload();
@@ -253,21 +221,10 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
     setActive(pendingView.id);
     if (!applySpec(pendingView.spec, deps, { name: pendingView.name })) setNotice("Nothing in this view can be restored here");
   }, [pendingView, deps, setActive]);
-  const recognised = useCallback((spec: Record<string, unknown>) => recognisedV1(spec) || (intent && spec.v === 2), [intent]);
+  const recognised = useCallback((spec: Record<string, unknown>) => recognisedV1(spec) || spec.v === 2, []);
 
-  // ---- fans
-  const thinkCards = useMemo<FanCard[]>(() => {
-    const notes = [...(think.data?.notes ?? [])].sort((a, b) => b.mtime - a.mtime);
-    const label = (n: string) => n.replace(/\.md$/, "");
-    const cards = notes.map((n) => ({ key: n.name, title: label(n.name), meta: ago(new Date(n.mtime * 1000).toISOString()) }));
-    return notes.length > cap ? [...cards.slice(0, cap - 1), { key: "__all", title: "All think notes", meta: String(notes.length) }] : cards;
-  }, [think.data, cap]);
-  // flag views-panel: the few newest chats and sources, and the views that fit this kb, for the pinned panel
-  const panelChats = useMemo<SessionRow[]>(() => (viewsPanel && pinsOpen ? (sessions.data ?? browserSessions()).slice(0, 3) : []), [viewsPanel, pinsOpen, sessions.data]);
-  const panelViews = useMemo(() => (viewsPanel ? viewCards(nodes, schema) : []), [viewsPanel, nodes, schema]);
-  const panelSources = useMemo(() => (viewsPanel ? recentSources(nodes) : []), [viewsPanel, nodes]);
-  const selection = useKb((s) => s.selection);
-  const paper = useMemo(() => (viewsPanel ? ([...selection].find((id) => nodes.find((n) => n.id === id)?.type === "paper") ?? null) : null), [viewsPanel, selection, nodes]);
+  // ---- how many think notes the legend makes room for under the brain (at least one row)
+  const thinkRows = Math.max(1, Math.min(think.data?.notes.length ?? 0, cap));
   const [serverChats, setServerChats] = useState(false);
   const chatRows = useMemo<SessionRow[]>(() => {
     if (sessions.data) return sessions.data;
@@ -275,45 +232,6 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
     // the browser's chat is read each time the fan opens
   }, [sessions.data, agentOpen]);
   useEffect(() => setServerChats(!!sessions.data), [sessions.data]);
-  const agentCards = useMemo<FanCard[]>(() => {
-    if (!sparkChat) {
-      const cards = chatRows.map((r) => ({ key: r.id, title: r.title, meta: ago(r.updated), live: r.live }));
-      return chatRows.length > cap ? [...cards.slice(0, cap - 1), { key: "__all", title: "All chats", meta: String(chatRows.length) }] : cards;
-    }
-    // flag spark-chat: "New chat" first, then each chat with its status or day; the plus card takes one slot
-    const fresh: FanCard = { key: "__new", title: "New chat", isNew: true };
-    const room = cap - 1; // fanCapacity is at least 2, so one chat or "All chats" always fits beside it
-    const cards = chatRows.map((r) => ({ key: r.id, title: r.title, meta: chatWhen(r), live: r.live || r.status === "running" }));
-    const rows = chatRows.length > room ? [...cards.slice(0, room - 1), { key: "__all", title: "All chats", meta: String(chatRows.length) }] : cards;
-    return [fresh, ...rows];
-  }, [chatRows, cap, sparkChat]);
-
-  // flag pin-fan: "Pin this view" first, then the pinned views newest first, then "All views" when they overflow
-  const pinCards = useMemo<FanCard[]>(() => {
-    if (!pinFan) return [];
-    const fresh: FanCard = { key: "__new", title: "Pin this view", isNew: true };
-    const list = [...(views.data ?? [])].reverse();
-    const cards = list.map((v) => ({ key: v.id, title: v.name, meta: v.id === activeView ? "open" : ago(v.created) }));
-    const room = cap - 1;
-    const rows = list.length > room && openGallery ? [...cards.slice(0, room - 1), { key: "__all", title: "All views", meta: String(list.length) }] : cards.slice(0, room);
-    // the embedding views, dashed, while they are not pinned (only as many as there is room for)
-    const sug: FanCard[] = suggestions.map((sg) => ({ key: `__sug-${sg.view}`, title: sg.name, meta: "from meaning", suggested: true, hint: sg.hint }));
-    return [fresh, ...rows, ...sug.slice(0, Math.max(0, room - rows.length))];
-  }, [pinFan, views.data, activeView, cap, openGallery, suggestions]);
-  const pickPin = (key: string) => {
-    if (key === "__new") return useCorners.getState().startEdit({ kind: "pin" });
-    if (key === "__all") return openGallery?.();
-    const sg = SUGGESTED.find((x) => key === `__sug-${x.view}`);
-    if (sg) {
-      toggle("pins");
-      return applySuggested(sg.view);
-    }
-    const v = views.data?.find((x) => x.id === key);
-    if (!v) return;
-    toggle("pins");
-    setActive(v.id);
-    if (!applySpec(v.spec, deps, { name: v.name })) setNotice("Nothing in this view can be restored here");
-  };
   const editName = edit?.kind === "rename" ? (views.data?.find((v) => v.id === edit.id)?.name ?? "") : suggestName(ui);
 
   const pickThink = (key: string) => {
@@ -321,7 +239,7 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
     if (key === "__all") host.go("/think");
     else host.go("/think", { note: key });
   };
-  // flag graph-corners: the quick lists under the spark and the brain (every chat or note, newest first)
+  // the quick lists under the spark and the brain (every chat or note, newest first)
   const chatQuick = useMemo<QuickRow[]>(() => chatRows.map((r) => ({ key: r.id, title: r.title, meta: chatWhen(r), running: !!r.live || r.status === "running" })), [chatRows]);
   const noteQuick = useMemo<QuickRow[]>(
     () => [...(think.data?.notes ?? [])].sort((a, b) => b.mtime - a.mtime).map((n) => ({ key: n.name, title: n.name.replace(/\.md$/, ""), meta: ago(new Date(n.mtime * 1000).toISOString()) })),
@@ -390,9 +308,9 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
     for (const n of nodes) if ((!shownTypes || shownTypes.has(n.type)) && (!keep || keep(n))) pool.add(n.id);
     return pool;
   }, [nodes, visible, shownTypes, ui.hiddenKeys, ui.predicate]);
-  // flag graph-intent, Sources view: the colour is the sources' (the concepts beside them are neutral), so the key
+  // Sources view: the colour is the sources' (the concepts beside them are neutral), so the key
   // lists the sources' values only
-  const sourcesOnly = intent && subjectOf(schema, shownTypes) === "sources";
+  const sourcesOnly = subjectOf(schema, shownTypes) === "sources";
   const topicsLoaded = useEmbedView((s) => s.pc);
   const areaHues = useAreaPalette(); // the area key follows the chosen area colours
   const key = useMemo(
@@ -421,17 +339,14 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
     const read = LAYER_ORDER.filter((l) => l !== "concept").flatMap((l) => groups.find((g) => g.layer === l)?.rows ?? []);
     return [c, read];
   }, [groups]);
-  // "Color by" offers the concept colourings, and the source ones once a source is on screen
-  const sourcesDrawn = useMemo(() => nodes.some((n) => n.layer === "source" && visible.has(n.id)), [nodes, visible]);
-  // flag graph-intent: the graph is about concepts or about sources (read from the drawn types), and each view has
+  // the graph is about concepts or about sources (read from the drawn types), and each view has
   // its own colourings and only the legends for what it draws
   const subject = useMemo(() => subjectOf(schema, shownTypes, health ? by : undefined), [schema, shownTypes, health, by]);
   const dimensions = useMemo(
-    () => withTopic(dimensionsFor(intent ? [subject] : sourcesDrawn ? ["concepts", "sources"] : ["concepts"]), !!embedding && (!intent || subject === "concepts")),
-    [intent, subject, sourcesDrawn, embedding],
+    () => withTopic(dimensionsFor([subject]), !!embedding && subject === "concepts"),
+    [subject, embedding],
   );
-  const pickSubject = (s: GraphSubject) => void applySubject(s, schema, shownTypes);
-  // flag graph-corners: the graph's views open the pin's loop (Concepts, Sources, and Citations when the graph has cites
+  // the graph's views open the pin's loop (Concepts, Sources, and Citations when the graph has cites
   // relations), and a kb with an embedding adds Semantics (the meaning map) to them; three placeholders V1–V3 close the loop after the
   // pinned ones (Topics and Missing links stay in the gallery). Which one is on: an embedding view, else the Citations
   // links, else what the drawn types say (Health is a lens on Concepts)
@@ -453,7 +368,7 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
   const citesDrawn = !!citationsStory && storyOffered(citationsStory) && (!artFlag || (citationsStory.edges ?? []).some((k) => relationKinds?.has(k)));
   // flag graph.artifacts: one card per layer (Concepts, Sources, the intermediate layer); a layer's other views are tucked
   // under its card and unfold into a row. No placeholders: the loop is as long as the knowledge base has layers.
-  const piles = artFlag && discs && intent;
+  const piles = artFlag;
   const leadCards = useMemo((): LoopCard[] => {
     const all = LEAD_VIEWS.filter((v) => (v.id === "citations" ? citesDrawn : v.id === "map" ? !!embedding : true)).map((v): LoopCard => ({ ...v, on: v.id === markView }));
     if (!piles) return all;
@@ -522,7 +437,7 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
   // hiding a colour or changing the colouring must never change which types are drawn.
   const pinTypes = () => (useGraphUi.getState().shownTypes === undefined ? { shownTypes: shownTypes ? new Set(shownTypes) : null } : {});
   useShellTour(`${server}|${allTypes.length > 0}`);
-  useViewsTour(discs, health, piles);
+  useViewsTour(health, piles);
   const spot = useCallback((types: readonly string[] | null) => useGraphUi.setState({ spotlight: types ? new Set(types) : null }), []);
   // a double click on a type name puts the drawn types, and the story they belonged to, back exactly as they were
   const keepTypes = useCallback(() => {
@@ -544,142 +459,49 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
   const menuOpen = (o: Layer) => menu?.owner === o;
 
   return (
-    <div ref={root} data-corners="root" data-testid="graph-corners" className={cn("pointer-events-none absolute inset-0 z-20", discs && "kb-corners")}>
+    <div ref={root} data-corners="root" data-testid="graph-corners" className="kb-corners pointer-events-none absolute inset-0 z-20">
       <span className="sr-only" data-testid="graph-stats">
         {stats}
       </span>
 
       {server && (
         <>
-          {discs ? (
-            <>
-              <PinLoop
-                open={pinsOpen}
-                lead={intent ? leadCards : undefined}
-                tail={intent ? tailCards : undefined}
-                onPick={pickView}
-                views={views.data ?? []}
-                active={activeView}
-                areaHeight={areaHeight}
-                areaWidth={areaWidth - legendWidth}
-                pile={pile}
-                onPile={useCorners.getState().setPile}
-                about={about}
-                onAbout={useCorners.getState().setAbout}
-                onReach={useCorners.getState().setPileReach}
-                wheelTurns={piles}
-                empty={views.isLoading ? "Loading pinned views" : "Nothing pinned yet. Type /pin in the search line to pin this view."}
-                onApply={(id) => {
-                  const v = views.data?.find((x) => x.id === id);
-                  if (!v) return;
-                  setActive(v.id);
-                  if (!applySpec(v.spec, deps, { name: v.name })) setNotice("Nothing in this view can be restored here");
-                }}
+          <PinLoop
+            open={pinsOpen}
+            lead={leadCards}
+            tail={tailCards}
+            onPick={pickView}
+            views={views.data ?? []}
+            active={activeView}
+            areaHeight={areaHeight}
+            areaWidth={areaWidth - legendWidth}
+            pile={pile}
+            onPile={useCorners.getState().setPile}
+            about={about}
+            onAbout={useCorners.getState().setAbout}
+            onReach={useCorners.getState().setPileReach}
+            wheelTurns={piles}
+            empty={views.isLoading ? "Loading pinned views" : "Nothing pinned yet. Type /pin in the search line to pin this view."}
+            onApply={(id) => {
+              const v = views.data?.find((x) => x.id === id);
+              if (!v) return;
+              setActive(v.id);
+              if (!applySpec(v.spec, deps, { name: v.name })) setNotice("Nothing in this view can be restored here");
+            }}
+          />
+          {pinsOpen && edit && (
+            <div style={placeMenu("left", "top")} className="pointer-events-auto z-[30] flex h-7 w-[220px] items-center rounded-full border bg-card px-3 shadow-[var(--shadow)]">
+              <NameInput
+                key={edit.kind === "rename" ? edit.id : "pin"}
+                initial={editName}
+                label={edit.kind === "rename" ? "New name for the pinned view" : "Name for the pinned view"}
+                onSubmit={(n) => (edit.kind === "rename" ? void rename(edit.id, n) : void pin(n))}
               />
-              {pinsOpen && edit && (
-                <div style={placeMenu("left", "top")} className="pointer-events-auto z-[30] flex h-7 w-[220px] items-center rounded-full border bg-card px-3 shadow-[var(--shadow)]">
-                  <NameInput
-                    key={edit.kind === "rename" ? edit.id : "pin"}
-                    initial={editName}
-                    label={edit.kind === "rename" ? "New name for the pinned view" : "Name for the pinned view"}
-                    onSubmit={(n) => (edit.kind === "rename" ? void rename(edit.id, n) : void pin(n))}
-                  />
-                </div>
-              )}
-            </>
-          ) : viewsPanel ? (
-            <div
-              role="group"
-              aria-label="Views panel"
-              aria-hidden={!pinsOpen}
-              inert={!pinsOpen}
-              data-corners="views-panel"
-              className={cn("pointer-events-none absolute z-[16] flex flex-col gap-2 transition-opacity duration-300 motion-reduce:transition-none", pinsOpen ? "opacity-100" : "opacity-0")}
-              style={{ left: EDGE, top: EDGE + BUTTON + 4, bottom: 78, width: LIST_WIDTH }}
-            >
-              <ViewsPanel
-                views={panelViews}
-                story={ui.story}
-                sources={panelSources}
-                chats={panelChats}
-                paper={paper}
-                host={host}
-                onView={(v) => {
-                  setActive(null);
-                  if (!applySpec(v.spec, deps)) setNotice("Nothing in this view can be restored here");
-                }}
-                onChat={(row) => {
-                  closeAll();
-                  void resumeSession(f, row, !!sessions.data).catch(fail);
-                }}
-                done={closeAll}
-              />
-              <p className="pointer-events-none flex-none px-3 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Pinned</p>
-              <div className="relative min-h-[150px] flex-1">
-                <PinList
-                  embedded
-                  open={pinsOpen}
-                  views={views.data}
-                  viewsError={views.isError ? "error" : undefined}
-                  recent={recent.data}
-                  recentError={recent.isError ? "error" : undefined}
-                  suggest={suggestName(ui)}
-                  onApply={(spec, id) => {
-                    if (id) setActive(id);
-                    if (!applySpec(spec, deps, id ? { name: views.data?.find((v) => v.id === id)?.name ?? "Pinned view" } : undefined)) setNotice("Nothing in this step can be restored here");
-                  }}
-                  onPin={(n) => void pin(n)}
-                  onRename={(id, n) => void rename(id, n)}
-                  onRecentOpen={setRecentOn}
-                  canApply={recognised}
-                  favorites={favorites}
-                  suggested={suggestions}
-                  onSuggest={applySuggested}
-                  onFavorite={focusFavorite}
-                  onAllViews={openGallery}
-                />
-              </div>
             </div>
-          ) : pinFan ? (
-            <>
-              <Fan kind="pins" open={pinsOpen} label="Pinned views" cards={pinCards} empty="" onPick={pickPin} />
-              {pinsOpen && edit && (
-                <div style={placeMenu("left", "top")} className="pointer-events-auto z-[30] flex h-7 w-[220px] items-center rounded-full border bg-card px-3 shadow-[var(--shadow)]">
-                  <NameInput
-                    key={edit.kind === "rename" ? edit.id : "pin"}
-                    initial={editName}
-                    label={edit.kind === "rename" ? "New name for the pinned view" : "Name for the pinned view"}
-                    onSubmit={(n) => (edit.kind === "rename" ? void rename(edit.id, n) : void pin(n))}
-                  />
-                </div>
-              )}
-            </>
-          ) : (
-            <PinList
-              open={pinsOpen}
-              views={views.data}
-              viewsError={views.isError ? "error" : undefined}
-              recent={recent.data}
-              recentError={recent.isError ? "error" : undefined}
-              suggest={suggestName(ui)}
-              onApply={(spec, id) => {
-                if (id) setActive(id);
-                if (!applySpec(spec, deps, id ? { name: views.data?.find((v) => v.id === id)?.name ?? "Pinned view" } : undefined)) setNotice("Nothing in this step can be restored here");
-              }}
-              onPin={(n) => void pin(n)}
-              onRename={(id, n) => void rename(id, n)}
-              onRecentOpen={setRecentOn}
-              canApply={recognised}
-              favorites={favorites}
-              suggested={suggestions}
-              onSuggest={applySuggested}
-              onFavorite={focusFavorite}
-                  onAllViews={openGallery}
-            />
           )}
           {!chatOpen && (
-            <CornerButton id={BTN_ID.pins} label="Pinned views" data-tour="graph-views" on={pinsOpen} disc={discs} className={discs ? "z-[17]" : undefined} style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
-              {discs ? <LinePin /> : <PushPin />}
+            <CornerButton id={BTN_ID.pins} label="Pinned views" data-tour="graph-views" on={pinsOpen} className="z-[17]" style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
+              <LinePin />
             </CornerButton>
           )}
           {pinsOpen && (
@@ -702,23 +524,19 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
             </>
           )}
 
-          <CornerButton id={BTN_ID.think} label="Think notes" data-tour="graph-think" on={thinkOpen} disc={discs} style={{ position: "absolute", right: EDGE, top: EDGE }} onClick={() => toggle("think")}>
-            {discs ? <Brain aria-hidden data-icon="think" className="size-[18px]" strokeWidth={1.6} /> : <ThinkIcon />}
+          <CornerButton id={BTN_ID.think} label="Think notes" data-tour="graph-think" on={thinkOpen} style={{ position: "absolute", right: EDGE, top: EDGE }} onClick={() => toggle("think")}>
+            <Brain aria-hidden data-icon="think" className="size-[18px]" strokeWidth={1.6} />
           </CornerButton>
-          {discs ? (
-            thinkOpen && (
-              <QuickList
-                corner="top-right"
-                label="Think notes"
-                placeholder="Write a thought, or find a note"
-                rows={noteQuick}
-                icon={() => <Brain className="size-3" strokeWidth={1.8} />}
-                onPick={pickThink}
-                onSubmit={writeThought}
-              />
-            )
-          ) : (
-            <Fan kind="think" open={thinkOpen} label="Think notes" cards={thinkCards} empty={think.isLoading ? "Loading notes" : "No think notes yet"} onPick={pickThink} />
+          {thinkOpen && (
+            <QuickList
+              corner="top-right"
+              label="Think notes"
+              placeholder="Write a thought, or find a note"
+              rows={noteQuick}
+              icon={() => <Brain className="size-3" strokeWidth={1.8} />}
+              onPick={pickThink}
+              onSubmit={writeThought}
+            />
           )}
           {thinkOpen && (
             <>
@@ -749,24 +567,20 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
           )}
 
           {!chatOpen && (
-            <CornerButton id={BTN_ID.agent} label="Agent chats" data-tour="graph-agent" on={agentOpen} disc={discs} style={{ position: "absolute", left: EDGE, bottom: EDGE }} onClick={() => toggle("agent")}>
-              <Sparkles className={discs ? "size-[18px]" : "size-[22px]"} strokeWidth={discs ? 1.6 : 1.75} aria-hidden />
+            <CornerButton id={BTN_ID.agent} label="Agent chats" data-tour="graph-agent" on={agentOpen} style={{ position: "absolute", left: EDGE, bottom: EDGE }} onClick={() => toggle("agent")}>
+              <Sparkles className="size-[18px]" strokeWidth={1.6} aria-hidden />
             </CornerButton>
           )}
-          {discs ? (
-            agentOpen && (
-              <QuickList
-                corner="bottom-left"
-                label="Chats"
-                placeholder="Ask something new, or find a chat"
-                rows={chatQuick}
-                icon={() => <Sparkles className="size-3" strokeWidth={1.8} />}
-                onPick={pickAgent}
-                onSubmit={askNew}
-              />
-            )
-          ) : (
-            <Fan kind="agent" open={agentOpen} label="Agent chats" cards={agentCards} empty={sessions.isLoading ? "Loading chats" : "No chats yet"} onPick={pickAgent} />
+          {agentOpen && (
+            <QuickList
+              corner="bottom-left"
+              label="Chats"
+              placeholder="Ask something new, or find a chat"
+              rows={chatQuick}
+              icon={() => <Sparkles className="size-3" strokeWidth={1.8} />}
+              onPick={pickAgent}
+              onSubmit={askNew}
+            />
           )}
           {agentOpen && (
             <>
@@ -798,12 +612,12 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
         </>
       )}
 
-      {readOnlyPins && discs && artFlag && (
+      {readOnlyPins && artFlag && (
         <>
           <PinLoop
             open={pinsOpen}
-            lead={intent ? leadCards : undefined}
-            tail={intent ? tailCards : undefined}
+            lead={leadCards}
+            tail={tailCards}
             onPick={pickView}
             views={sharedViews.data?.views ?? []}
             active={activeView}
@@ -824,13 +638,13 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
             }}
           />
           {!chatOpen && (
-            <CornerButton id={BTN_ID.pins} label="Saved views" data-tour="graph-views" on={pinsOpen} disc={discs} className="z-[17]" style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
+            <CornerButton id={BTN_ID.pins} label="Saved views" data-tour="graph-views" on={pinsOpen} className="z-[17]" style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
               <LinePin />
             </CornerButton>
           )}
         </>
       )}
-      {readOnlyPins && !(discs && artFlag) && (
+      {readOnlyPins && !artFlag && (
         <>
           <PinList
             readOnly
@@ -852,8 +666,8 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
             onAllViews={openGallery}
           />
           {!chatOpen && (
-            <CornerButton id={BTN_ID.pins} label="Saved views" data-tour="graph-views" on={pinsOpen} disc={discs} style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
-              {discs ? <LinePin /> : <PushPin />}
+            <CornerButton id={BTN_ID.pins} label="Saved views" data-tour="graph-views" on={pinsOpen} style={{ position: "absolute", left: EDGE, top: EDGE }} onClick={() => toggle("pins")}>
+              <LinePin />
             </CornerButton>
           )}
         </>
@@ -862,15 +676,14 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
       {notice && (
         <div
           role="status"
-          className={cn("absolute rounded-full border bg-card px-3 py-1 text-xs shadow-[var(--shadow)]", pinsOpen && !pinFan ? "truncate" : "left-1/2 -translate-x-1/2")}
-          // while the pinned panel is open the notice sits to its right, so the two never overlap
-          style={{ top: shellTop + SEARCH_LINE_H + 13, ...(pinsOpen && !pinFan ? { left: EDGE + LIST_WIDTH + 12, maxWidth: `calc(100% - ${EDGE * 2 + LIST_WIDTH + 72}px)` } : {}) }}
+          className="absolute left-1/2 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs shadow-[var(--shadow)]"
+          style={{ top: shellTop + SEARCH_LINE_H + 13 }}
         >
           {notice}
         </div>
       )}
 
-      {/* flag graph-corners: the theme switch is the app bar's own, right of Tours; this corner stays empty */}
+      {/* the theme switch is the app bar's own, right of Tours; this corner stays empty */}
 
       <ColourDots
         rows={key}
@@ -887,11 +700,9 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
           ui.toggleKey(label);
         }}
         areaHeight={areaHeight}
-        thinkCards={Math.max(1, thinkCards.length)}
+        thinkCards={thinkRows}
       />
-      {/* the switch is always Concepts / Sources; Health is a lens on concepts, reached by typing "health" */}
-      {intent && !discs && <SubjectToggle subject={subject === "health" ? "concepts" : subject} onPick={(s) => (subject === "health" && s === "concepts" ? undefined : pickSubject(s))} top={shellTop} />}
-      <TypesCard concepts={discs && intent && subject === "sources" && shownTypes ? NO_ROWS : concepts} sources={intent && subject !== "sources" ? NO_ROWS : sources} onToggle={(types, on) => ui.setLayerTypes(types, on, allTypes, [...defaultTypes(schema, nodes)])} keep={keepTypes} onSpot={spot} />
+      <TypesCard concepts={subject === "sources" && shownTypes ? NO_ROWS : concepts} sources={subject !== "sources" ? NO_ROWS : sources} onToggle={(types, on) => ui.setLayerTypes(types, on, allTypes, [...defaultTypes(schema, nodes)])} keep={keepTypes} onSpot={spot} />
     </div>
   );
 }

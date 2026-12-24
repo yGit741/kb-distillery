@@ -1,7 +1,7 @@
 import { FAVORITES, FOCUS, newLayerId, type EdgeCond, type Layer, type LayerStyle, type NodeCond, type Op, type Subgraph } from "./model";
 
 /**
- * The readable query language (flag graph-intent): one line per layer, each line maps 1:1 to a Layer.
+ * The readable query language: one line per layer, each line maps 1:1 to a Layer.
  *
  *   show|hide nodes|edges <condition> [and <condition> ...]
  *   style nodes|edges color|size|width|label by <field or value> [for <condition> [and ...]]

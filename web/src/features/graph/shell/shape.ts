@@ -7,7 +7,7 @@ import type { GNode } from "../types";
 import { cellIds, slugResolver } from "../tools/QueryPanel";
 
 /**
- * Free-text shaping (flag graph-shell): what `POST /api/graph/shape` answers, mapped onto the graph's own knobs.
+ * Free-text shaping: what `POST /api/graph/shape` answers, mapped onto the graph's own knobs.
  * Rows become the drawn pages; the style clauses drive the colour, size, layout and hidden types the screen already
  * has. A clause the graph cannot draw is listed back as "not applied" (with the reason), never dropped silently.
  */

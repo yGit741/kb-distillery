@@ -1,7 +1,7 @@
 import type { CanvasColors } from "../encoding/theme";
 
 /**
- * The quiet source count on a concept (flag graph-intent, Concepts view): a small number at the node's upper right,
+ * The quiet source count on a concept (Concepts view): a small number at the node's upper right,
  * on the canvas colour so it reads over a link, in the muted ink so it never competes with the label. `r` is the
  * mark's outer reach (`outerRadius`): the number sits a clear gap outside it, 30 degrees above the horizontal, so it
  * touches neither the ring nor a label above or beside the mark, at any zoom.

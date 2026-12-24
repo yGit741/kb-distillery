@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider, type DataSource } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { useKb } from "@/lib/store";
 import { mockDataSource } from "@/test/datasource";
 import { sampleSnapshot } from "../fixtures";
@@ -58,41 +57,33 @@ beforeEach(() => {
 });
 
 describe("flag graph-shell", () => {
-  it("off: the Finder stays and the shell is not there", async () => {
-    await withFlag("graph-shell", false, async () => {
-      screenWith();
-      expect(await screen.findByRole("combobox", { name: /search a page/i })).toBeInTheDocument();
-      expect(screen.queryByTestId("graph-shell")).not.toBeInTheDocument();
-      expect(screen.queryByRole("combobox", { name: /search the graph/i })).not.toBeInTheDocument();
-    });
-  });
 
   it("on: the Finder is hidden and the shell's search bar replaces it", async () => {
-    await withFlag("graph-shell", true, async () => {
+    await (async () => {
       screenWith();
       expect(await screen.findByTestId("graph-shell")).toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: /search the graph/i })).toBeInTheDocument();
       expect(screen.queryByRole("combobox", { name: /search a page/i })).not.toBeInTheDocument();
       // the corner controls replace the toolbar
       expect(screen.queryByRole("navigation", { name: /graph tools/i })).not.toBeInTheDocument();
-    });
+    })();
   });
 
   it("on: a command from the panel drives the graph (Labels and views opens the rail)", async () => {
-    await withFlag("graph-shell", true, async () => {
+    await (async () => {
       screenWith();
       await userEvent.type(await screen.findByRole("combobox", { name: /search the graph/i }), "/labels");
       await userEvent.keyboard("{Enter}");
       await waitFor(() => expect(useGraphUi.getState().railOpen).toBe(true));
-    });
+    })();
   });
 
   it("on: choosing a page asks the canvas to centre on it", async () => {
-    await withFlag("graph-shell", true, async () => {
+    await (async () => {
       screenWith();
       await userEvent.type(await screen.findByRole("combobox", { name: /search the graph/i }), "margin");
       await userEvent.click(await screen.findByRole("option", { name: /idea margin/i }));
       expect(useGraphUi.getState().focusRequest?.id).toBe("idea-margin");
-    });
+    })();
   });
 });

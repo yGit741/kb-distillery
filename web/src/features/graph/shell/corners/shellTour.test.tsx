@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { DataSourceProvider } from "@/api";
 import { listTours, markSeen, seenTour } from "@/features/tour/tours";
-import { withFlag } from "@/flags/testing";
 import { mockDataSource } from "@/test/datasource";
 import { sampleNodes, sampleSnapshot } from "../../fixtures";
 import { parseSchema } from "../../schema";
@@ -82,8 +81,7 @@ describe("shell tour steps", () => {
 });
 
 describe("shell tour on the graph screen", () => {
-  it("flag on: registered while the corners are up, offered once, remembered when skipped", () =>
-    withFlag("graph-shell", true, async () => {
+  it("flag on: registered while the corners are up, offered once, remembered when skipped", async () => {
       const { unmount } = mount();
       expect(listTours().map((t) => t.name)).toContain(SHELL_TOUR);
       expect(dock()).toBeNull();
@@ -106,16 +104,14 @@ describe("shell tour on the graph screen", () => {
         vi.advanceTimersByTime(shellTourAuto.delayMs + 50);
       });
       expect(dock()).toBeNull();
-    }), 20_000);
+    }, 20_000);
 
-  it("flag on: the corners carry the marks the steps point at", () =>
-    withFlag("graph-shell", true, () => {
+  it("flag on: the corners carry the marks the steps point at", () => {
       mount();
       for (const t of ["graph-views", "graph-think", "graph-agent", "graph-types"]) expect(document.querySelector(`[data-tour="${t}"]`), t).not.toBeNull();
-    }));
+    });
 
-  it("flag on: a seen tour, an embed or a link that names a tour does not start by itself", () =>
-    withFlag("graph-shell", true, async () => {
+  it("flag on: a seen tour, an embed or a link that names a tour does not start by itself", async () => {
       markSeen(SHELL_TOUR);
       mount();
       await act(async () => {
@@ -137,16 +133,5 @@ describe("shell tour on the graph screen", () => {
         vi.advanceTimersByTime(shellTourAuto.delayMs + 50);
       });
       expect(dock()).toBeNull();
-    }));
-
-  it("flag off: nothing is registered and nothing starts", () =>
-    withFlag("graph-shell", false, async () => {
-      mount();
-      expect(listTours({ all: true }).map((t) => t.name)).not.toContain(SHELL_TOUR);
-      await act(async () => {
-        vi.advanceTimersByTime(shellTourAuto.delayMs + 50);
-      });
-      expect(dock()).toBeNull();
-      expect(seenTour(SHELL_TOUR)).toBe(false);
-    }));
+    });
 });

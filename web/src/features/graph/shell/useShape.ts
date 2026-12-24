@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useDataSource, type ShapeResult } from "@/api";
 import { useKb } from "@/lib/store";
-import { useFlag } from "@/flags/useFlag";
 import { sentenceLayer, useLayers } from "../layers/store";
 import { useGraphUi } from "../store";
 import type { GNode } from "../types";
@@ -23,16 +22,13 @@ interface Options {
 const asText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * Free-text shaping of the graph (flag graph-shell). A request in the shell store (`requestShape`) is sent to
+ * Free-text shaping of the graph. A request in the shell store (`requestShape`) is sent to
  * `POST /api/graph/shape`; rows become the drawn pages (a text with no selection keeps the current ones) and the
  * style drives the screen's colour, size, layout and hidden types. One level of undo is kept, and a failure is
  * said in the panel without touching the graph. The text shapes the view only, never the wiki.
  */
 export function useShape(opts: Options): { undo: () => boolean; cancel: () => void } {
   const ds = useDataSource();
-  const intent = useFlag("graph-intent");
-  const intentRef = useRef(intent);
-  intentRef.current = intent;
   const pending = useShellStore((s) => s.pendingShape);
   // the latest options, so a reply that lands after a re-render still draws against the current graph
   const o = useRef(opts);
@@ -75,11 +71,9 @@ export function useShape(opts: Options): { undo: () => boolean; cancel: () => vo
     const styleText = res.style_text.trim();
     useShellStore.getState().setShape({ text, styleText, pages, skipped: plan.skipped, after: marker() }, before);
     // q3: the grammar parses a sentence into real layers; until then the whole sentence is one `show` layer
-    if (intentRef.current) {
-      const op = useShellStore.getState().pendingOp;
-      useLayers.getState().recordDrawn(op === "stack" ? "stack" : "replace", [sentenceLayer(text)], before);
-      useShellStore.getState().setPendingOp(null);
-    }
+    const op = useShellStore.getState().pendingOp;
+    useLayers.getState().recordDrawn(op === "stack" ? "stack" : "replace", [sentenceLayer(text)], before);
+    useShellStore.getState().setPendingOp(null);
     record(text, { text, style: styleText, ...(res.cypher ? { cypher: res.cypher } : {}) });
     onApplied(text, `Shaped: ${pillText(styleText, pages) || "no change"}. Cmd-Z undoes it.`);
   }, []);

@@ -1,11 +1,10 @@
-import { flag } from "@/flags";
 import { FAVORITES, FOCUS, makeLayer, type EdgeCond, type Layer, type NodeCond, type Op } from "./model";
 import { print } from "./grammar";
 import { algoClause } from "./algoWords";
 import { LINE_COPY } from "../shell/copy";
 
 /**
- * Casual English into layers (flag graph-intent): rules only, no model call. Text it cannot read comes back as
+ * Casual English into layers: rules only, no model call. Text it cannot read comes back as
  * `unknown`, which the shell sends to the model (useLlmLayers). Every word it understands lives in a table below.
  */
 
@@ -167,7 +166,7 @@ function clauseLayers(clause: string): Layer[] | null {
   // Favorite Focus: "favorite focus", "connect my favorites", "how my favourites connect"
   if (/^(?:show |open |draw )?(?:me )?(?:the |my )?favou?rites? focus$/i.test(c) || /^(?:connect|join|link) (?:the |my |all )?favou?rites$/i.test(c) || /^how (?:do )?(?:the |my )?favou?rites (?:are )?connect(?:ed)?$/i.test(c))
     return [makeLayer("show", "nodes", { nodes: [{ t: "favoriteFocus" }] })];
-  // graph-theory words first (flag graph-algos): shortest paths, components, "and their neighbours"
+  // graph-theory words first: shortest paths, components, "and their neighbours"
   const algo = algoClause(c, clauseLayers);
   if (algo !== undefined) return algo;
   let m = c.match(/^(?:colou?r)(?:ed)?(?: the)?(?: nodes| pages)? by (?:the )?([\w-]+(?: [\w-]+)?)$/i);
@@ -255,8 +254,8 @@ const KNOWN = new Set([
 ]);
 function mendTypos(src: string): string {
   // a page name, a phrase or a quote follows these: nothing from there on is mended ("about Colorado" stays)
-  // flag graph-algos: "from", "near" and "around" take a page name too
-  const cut = src.search(flag("graph-algos") ? /\b(?:of|to|from|between|like|near|around|about|named?|text|mentioning)\b|["“]/i : /\b(?:of|to|between|like|about|named?|text|mentioning)\b|["“]/i);
+  // "from", "near" and "around" take a page name too
+  const cut = src.search(/\b(?:of|to|from|between|like|near|around|about|named?|text|mentioning)\b|["“]/i);
   const head = cut < 0 ? src : src.slice(0, cut);
   const mended = head.replace(/[A-Za-z]+/g, (w) => {
     const lw = w.toLowerCase();
@@ -271,8 +270,7 @@ function mendTypos(src: string): string {
 const CLAUSE_BREAK = /\s*[,;]\s*|\s+then\s+|\s+(?:and\s+)?(?=(?:colou?r(?:ed)?|size|scale)\s+(?:the\s+)?(?:nodes\s+|pages\s+)?by\b)|\s+and\s+(?=(?:hide|show|only|exclude|don['’]?t show)\b)/i;
 
 /** Inside a quoted name ("Signal and noise", "Bias, variance"), the characters the rules split on stand in for
- * themselves as private-use marks, so a quoted title stays one name; `unmask` puts them back in what was read
- * (flag graph-algos). */
+ * themselves as private-use marks, so a quoted title stays one name; `unmask` puts them back in what was read. */
 const MASK: Record<string, string> = { " ": "\uE000", ",": "\uE001", ";": "\uE002" };
 const UNMASK = Object.fromEntries(Object.entries(MASK).map(([k, v]) => [v, k]));
 const maskQuotes = (s: string) => s.replace(/"[^"]*"|“[^”]*”/g, (q) => q.replace(/[ ,;]/g, (ch) => MASK[ch]!));
@@ -288,8 +286,8 @@ function unmask<T>(x: T): T {
 export function fromSentence(text: string, op: "replace" | "stack" | "remove" = "replace"): Sentence {
   void op;
   const mended = mendTypos(text.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " "));
-  // flag graph-algos: a quoted name is one name, whatever commas or "and" it holds
-  const src = flag("graph-algos") ? maskQuotes(mended) : mended;
+  // a quoted name is one name, whatever commas or "and" it holds
+  const src = maskQuotes(mended);
   const layers: Layer[] = [];
   for (const clause of src.split(CLAUSE_BREAK).filter(Boolean)) {
     const ls = clauseLayers(clause);

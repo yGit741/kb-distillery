@@ -52,23 +52,23 @@ describe("FlagsView", () => {
     expect(screen.getByTestId("flags-count")).toHaveTextContent(String(FLAG_NAMES.length));
     for (const n of FLAG_NAMES) expect(screen.getByTestId(`flag-${n}`)).toBeInTheDocument();
     expect(screen.getAllByText("change meta/flags.toml and redeploy").length).toBeGreaterThan(0);
-    expect(screen.getByRole("switch", { name: "Toggle ui.system-flags-tab" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("switch", { name: "Toggle parsed-pdf" })).toHaveAttribute("aria-checked", "false");
   });
 
   it("toggle asks for the token once, sends it, keeps it out of storage", async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
-      init?.method === "PUT" ? (() => { const v = JSON.parse(String(init.body)).value; return json(200, { overrides: v === null ? {} : { "ui.system-flags-tab": v } }); })() : json(200, { overrides: {} }),
+      init?.method === "PUT" ? (() => { const v = JSON.parse(String(init.body)).value; return json(200, { overrides: v === null ? {} : { "parsed-pdf": v } }); })() : json(200, { overrides: {} }),
     );
     vi.stubGlobal("fetch", fetchMock);
     const ask = vi.spyOn(window, "prompt").mockReturnValue("s3cret");
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     mount();
-    const sw = screen.getByRole("switch", { name: "Toggle ui.system-flags-tab" });
+    const sw = screen.getByRole("switch", { name: "Toggle parsed-pdf" });
     await userEvent.click(sw);
     await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
-    expect(flag("ui.system-flags-tab")).toBe(true);
+    expect(flag("parsed-pdf")).toBe(true);
     const put = fetchMock.mock.calls.find(([, i]) => i?.method === "PUT")!;
-    expect(put[0]).toBe("/api/flags/ui.system-flags-tab");
+    expect(put[0]).toBe("/api/flags/parsed-pdf");
     expect((put[1]!.headers as Record<string, string>)["X-KB-Owner-Token"]).toBe("s3cret");
     await userEvent.click(sw);
     await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
@@ -82,7 +82,7 @@ describe("FlagsView", () => {
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => (init?.method === "PUT" ? json(403, { detail: "bad token" }) : json(200, { overrides: {} }))));
     const ask = vi.spyOn(window, "prompt").mockReturnValue("wrong");
     mount();
-    const sw = screen.getByRole("switch", { name: "Toggle ui.system-flags-tab" });
+    const sw = screen.getByRole("switch", { name: "Toggle parsed-pdf" });
     await userEvent.click(sw);
     expect(await screen.findByRole("alert")).toHaveTextContent("only the owner can change flags (token from keychain item kb-flags-owner)".replace(/^o/, "O"));
     expect(screen.getByRole("alert")).toHaveTextContent("bad token");

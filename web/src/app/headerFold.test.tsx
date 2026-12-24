@@ -1,5 +1,4 @@
 import { renderHook } from "@testing-library/react";
-import { withFlag } from "@/flags/testing";
 import { HEADER_FOLD_KEY, readFolded, useHeaderFold, useHeaderFolded } from "./headerFold";
 
 beforeEach(() => {
@@ -40,27 +39,10 @@ describe("header fold store", () => {
 });
 
 describe("flag header-fold", () => {
-  it("on: folded on the graph with the shell, never off the graph", () =>
-    withFlag("header-fold", true, () =>
-      withFlag("graph-shell", true, () => {
+  it("on: folded on the graph with the shell, never off the graph", () => {
         expect(renderHook(() => useHeaderFolded()).result.current).toBe(true);
         // no chevron on screen (another route, a loading or error state): the bar stays
         useHeaderFold.setState({ mounted: false });
         expect(renderHook(() => useHeaderFolded()).result.current).toBe(false);
-      }),
-    ));
-
-  it("on without the shell: the bar stays", () =>
-    withFlag("header-fold", true, () =>
-      withFlag("graph-shell", false, () => {
-        expect(renderHook(() => useHeaderFolded()).result.current).toBe(false);
-      }),
-    ));
-
-  it("off: the bar never folds", () =>
-    withFlag("header-fold", false, () =>
-      withFlag("graph-shell", true, () => {
-        expect(renderHook(() => useHeaderFolded()).result.current).toBe(false);
-      }),
-    ));
+      });
 });

@@ -1,7 +1,7 @@
 import type { GNode } from "../types";
 
 /**
- * Tier 1 of the search line (flag graph-intent): an in-memory index of titles, aliases, types, tags, pinned view names
+ * Tier 1 of the search line: an in-memory index of titles, aliases, types, tags, pinned view names
  * and command labels, built once per graph load and matched on every keystroke. Pure, no React.
  */
 

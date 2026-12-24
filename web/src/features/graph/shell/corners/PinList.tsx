@@ -26,12 +26,12 @@ interface Props {
   onRecentOpen: (open: boolean) => void;
   /** a step whose spec this screen cannot restore */
   canApply: (spec: Record<string, unknown>) => boolean;
-  /** flag views-panel: the list sits inside the panel (it fills its parent) instead of floating at the corner */
+  /** The list sits inside the panel (it fills its parent) instead of floating at the corner */
   embedded?: boolean;
-  /** Flag graph-intent: the favorite pages, listed under the pinned views; absent or empty: no section. */
+  /** The favorite pages, listed under the pinned views; absent or empty: no section. */
   favorites?: readonly { id: string; title: string }[];
   onFavorite?: (id: string) => void;
-  /** Flag graph-intent: opens the view gallery, the last entry of the list; absent: no entry. */
+  /** Opens the view gallery, the last entry of the list; absent: no entry. */
   onAllViews?: () => void;
   /** A shared site: the saved views can be opened, but not pinned, renamed or stepped back through. */
   readOnly?: boolean;

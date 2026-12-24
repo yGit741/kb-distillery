@@ -29,7 +29,7 @@ describe("pickCite", () => {
   });
 });
 
-describe("pickCite with any kind of edge (flag edge-select)", () => {
+describe("pickCite with any kind of edge", () => {
   const wiki = { ...top, kind: "wikilink" } as SimLink;
   const any = (l: SimLink) => l.kind !== "pile-page";
   it("by default only a citation lights up", () => {
@@ -78,6 +78,8 @@ describe("drawEdges", () => {
     const { ctx } = recorder();
     (ctx as unknown as { arc: unknown }).arc = (x: number, _y: number, r: number) => arcs.push({ x, r });
     drawEdges(ctx, [{ source: a, target: b, kind: "wikilink" } as SimLink], 1, readCanvasColors(), () => 5, () => "links to", () => true, 1.5, (n) => n.id === "a");
-    expect(arcs).toEqual([{ x: 200, r: 5 + STATE.gap }]);
+    // the first two arcs cut the edge out under its two pages; the rings follow, only on b
+    const rim = 5 + STATE.gap;
+    expect(arcs).toEqual([{ x: 0, r: rim }, { x: 200, r: rim }, { x: 200, r: rim }]);
   });
 });

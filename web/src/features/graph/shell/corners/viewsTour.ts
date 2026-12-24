@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { useHeaderFold } from "@/app/headerFold";
-import { useFlag } from "@/flags/useFlag";
 import { registerTour, unregisterTour } from "@/features/tour/tours";
 import type { TourStep } from "@/features/tour/tours";
 import { useCorners } from "./cornersStore";
@@ -22,7 +21,7 @@ const THEME = 'header button[aria-label^="Switch to"]';
 /** Open a corner layer the tour points at, without remembering it as the person's own choice. */
 const openLayer = (l: "pins" | "legend" | "types") => () => {
   const c = useCorners.getState();
-  if (!c.has(l)) c.toggle(l, { remember: false });
+  if (!c.has(l)) c.toggle(l);
 };
 
 /**
@@ -125,16 +124,12 @@ export function viewsTourSteps({ health, fold, piles = false }: { health: boolea
 }
 
 /**
- * Called by the corner controls under flag graph-corners: registers the tour for the Tours menu while the graph is
- * open. It never starts by itself.
+ * Called by the corner controls: registers the tour for the Tours menu while the graph is open. It never starts by
+ * itself.
  */
-export function useViewsTour(on: boolean, health: boolean, piles = false): void {
-  const headerFold = useFlag("header-fold");
-  const shell = useFlag("graph-shell");
-  const fold = headerFold && shell;
+export function useViewsTour(health: boolean, piles = false): void {
   useEffect(() => {
-    if (!on) return;
-    registerTour(VIEWS_TOUR, viewsTourSteps({ health, fold, piles }), SUMMARY, { onEnd: restoreBar });
+    registerTour(VIEWS_TOUR, viewsTourSteps({ health, fold: true, piles }), SUMMARY, { onEnd: restoreBar });
     return () => unregisterTour(VIEWS_TOUR);
-  }, [on, health, fold, piles]);
+  }, [health, piles]);
 }

@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider, type DataSource, type LayersResult } from "@/api";
-import { withFlag } from "@/flags/testing";
 import { mockDataSource } from "@/test/datasource";
 import { sampleNodes } from "../fixtures";
 import { useGraphUi } from "../store";
@@ -25,7 +24,7 @@ function setup(over: Partial<DataSource> = {}) {
   return render(
     <DataSourceProvider source={ds}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <GraphShell nodes={sampleNodes} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onShowMentions={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
+        <GraphShell nodes={sampleNodes} byId={byId} colorBy="type" shownTypes={SHOWN} onFocus={vi.fn()} onRead={vi.fn()} onShowExact={vi.fn()} onFit={vi.fn()} onZoom={vi.fn()} onReheat={vi.fn()} onRefresh={vi.fn()} />
       </QueryClientProvider>
     </DataSourceProvider>,
   );
@@ -53,15 +52,15 @@ describe("parseMode", () => {
 
 describe("the line, graph-intent on", () => {
   it("has no knowledge base icon and shows the three-mode placeholder", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       expect(screen.queryByRole("button", { name: /knowledge base/i })).not.toBeInTheDocument();
       expect(box()).toHaveAttribute("placeholder", "Explore Your Knowledge");
-    });
+    })();
   });
 
   it("shows the > and / key caps only while the line has the focus and is empty", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       const keys = screen.getByTestId("line-keys");
       expect(keys).not.toHaveAttribute("data-shown");
@@ -71,23 +70,21 @@ describe("the line, graph-intent on", () => {
       expect(keys).toHaveTextContent("/commands");
       await userEvent.type(box(), "ten");
       expect(keys).not.toHaveAttribute("data-shown");
-    });
+    })();
   });
 
   it("flag graph-corners: /pin offers to pin this view and opens the pinned corner's name field", async () => {
-    await withFlag("graph-intent", true, () =>
-      withFlag("graph-corners", true, async () => {
+    await ((async () => {
         setup();
         await userEvent.type(box(), "/pin");
         await userEvent.click(await screen.findByRole("option", { name: /Pin this view/ }));
         expect(useCorners.getState().has("pins")).toBe(true);
         expect(useCorners.getState().edit).toEqual({ kind: "pin" });
-      }),
-    );
+      })());
   });
 
   it("offers the closest commands and a search row for an unknown slash command", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       setup();
       await userEvent.type(box(), "/zoomm");
       expect(screen.queryByText("No command matches.")).not.toBeInTheDocument();
@@ -95,11 +92,11 @@ describe("the line, graph-intent on", () => {
       const instead = screen.getByRole("option", { name: "Search for 'zoomm' instead" });
       await userEvent.click(instead);
       expect(box()).toHaveValue("zoomm");
-    });
+    })();
   });
 
   it("routes a > sentence the rules cannot read to the layers endpoint with the op, not to the shape path", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const layersFromText = vi.fn(async () => ({ layers: [], lines: [], explanation: "", backend: "subscription", usd: 0, warnings: [] }) as LayersResult);
       setup({ layersFromText });
       const seen: (string | null)[] = [];
@@ -109,11 +106,11 @@ describe("the line, graph-intent on", () => {
       off();
       expect(layersFromText).toHaveBeenCalledWith("make it feel calmer", "stack");
       expect(seen.filter(Boolean)).toEqual([]);
-    });
+    })();
   });
 
   it("shows a mode's hint the first time only", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       const first = setup();
       await userEvent.click(box());
       expect(await screen.findByTestId("line-hint")).toBeInTheDocument();
@@ -122,33 +119,17 @@ describe("the line, graph-intent on", () => {
       setup();
       await userEvent.click(box());
       expect(screen.queryByTestId("line-hint")).not.toBeInTheDocument();
-    });
-  });
-});
-
-describe("the line, graph-intent off", () => {
-  it("keeps the old placeholder and the old empty text, with no knowledge base icon in the line", async () => {
-    await withFlag("graph-intent", false, async () => {
-      setup();
-      await screen.findByRole("combobox");
-      // the owner removed the icon in both states: the kb switcher is the app bar badge or /knowledge
-      expect(screen.queryByRole("button", { name: /knowledge base/i })).not.toBeInTheDocument();
-      expect(box().getAttribute("placeholder")).toMatch(/^Search /);
-      expect(box().getAttribute("placeholder")).not.toMatch(/everything/);
-      await userEvent.type(box(), "/zzzzqq");
-      expect(await screen.findByText("No command matches.")).toBeInTheDocument();
-      expect(screen.queryByTestId("line-hint")).not.toBeInTheDocument();
-    });
+    })();
   });
 });
 
 describe("a line handed over from the overlay (pendingLine)", () => {
   it("is taken on mount: the line carries the text and the store is cleared", async () => {
-    await withFlag("graph-intent", true, async () => {
+    await (async () => {
       useShellStore.setState({ pendingLine: ">colour by area" });
       setup();
       expect(await screen.findByRole("combobox", { name: /search the graph/i })).toHaveValue(">colour by area");
       expect(useShellStore.getState().pendingLine).toBeNull();
-    });
+    })();
   });
 });

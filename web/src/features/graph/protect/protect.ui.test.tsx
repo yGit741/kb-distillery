@@ -1,15 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { withFlag } from "@/flags/testing";
 import { node } from "../fixtures";
 import { Inspector } from "../Inspector";
 import { useProtect } from "./store";
 
 const n = node("a-page", { title: "A page" });
-const inspector = () =>
-  withFlag("graph-intent", true, () => {
+const inspector = () => {
     render(<Inspector nodes={[n]} byId={new Map([[n.id, n]])} neighbors={new Map()} colorBy="type" revealed={new Set()} pageHref={() => "#"} onClose={() => {}} onClear={() => {}} onFocus={() => {}} onRead={() => {}} onToggleSources={() => {}} />);
-  });
+  };
 
 beforeEach(() => useProtect.setState({ levels: {} }));
 afterEach(() => vi.unstubAllGlobals());

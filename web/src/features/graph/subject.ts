@@ -8,9 +8,8 @@ import { effectiveColorBy, type ColorBy } from "./style";
 import type { GNode } from "./types";
 
 /**
- * The graph's two views (flag graph-intent). Concepts: the concept layer and the links among concepts, each concept
- * with a quiet count of its sources. Sources: the same concepts plus the source pages and the links between the two,
- * sources on one side; under flag graph-corners, the source pages alone. Which view is on is read from the drawn types (a source type drawn = Sources), so a saved
+ * The graph's two views. Concepts: the concept layer and the links among concepts, each concept
+ * with a quiet count of its sources. Sources: the source pages alone. Which view is on is read from the drawn types (a source type drawn = Sources), so a saved
  * view, the types card and the `>` line all agree with the toggle, and the selection carries across.
  *
  * Health (flag knowledge-health) is a lens on Concepts, reached by typing "health": the concepts alone, coloured by how
@@ -42,8 +41,8 @@ export function typesFor(subject: GraphSubject, schema: GraphSchema, shownTypes:
   const kept = concepts.filter((t) => !shownTypes || shownTypes.has(t));
   const base = kept.length ? kept : concepts;
   if (subject !== "sources") return new Set(base);
-  // flag graph-corners: the Sources view is the sources alone; before it, the concepts stayed beside them
-  return new Set(flag("graph-corners") ? typesOf(schema, "source") : [...base, ...typesOf(schema, "source")]);
+  // the Sources view is the sources alone
+  return new Set(typesOf(schema, "source"));
 }
 
 /** The colouring a view opens with: the one in use when the view offers it, else the view's first. */
@@ -58,7 +57,7 @@ export function colourFor(subject: GraphSubject, by: ColorBy): ColorBy {
  */
 export function applySubject(subject: GraphSubject, schema: GraphSchema, shownTypes: ReadonlySet<string> | null, force = false): boolean {
   const by = effectiveColorBy(useGraphUi.getState().colorBy);
-  const health = flag("knowledge-health") && flag("graph-intent");
+  const health = flag("knowledge-health");
   if (!force && subjectOf(schema, shownTypes, health ? by : undefined) === subject) return false;
   // leaving a view that draws a relation (Citations) takes its links and its Connected filter with it: the other
   // view draws the page links again, and the layout re-runs on them. The legend's other filters stay.

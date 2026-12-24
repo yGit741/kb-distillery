@@ -23,7 +23,7 @@ interface Options {
 }
 
 /**
- * The model fallback of the `>` line (flag graph-intent): a sentence the rules cannot read is sent to
+ * The model fallback of the `>` line: a sentence the rules cannot read is sent to
  * `POST /api/graph/layers`, which answers layer objects (never Cypher). They take the same route as rules-read layers:
  * `planLayers` resolves the names, then `onPlan` applies, asks or reports. The panel says which backend answered and,
  * when the API did, what it cost. A failure (a 422 with the model's answer, a 502 when no backend could answer) is said

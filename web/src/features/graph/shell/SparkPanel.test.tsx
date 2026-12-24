@@ -78,7 +78,6 @@ describe("flag spark-chat: the left chat panel", () => {
   it("on: New chat opens the panel on the left, the right dock stays shut", async () => {
     // the plain panel on purpose: chat-full (on locally) adds the size control, attach and @page
     await withFlag("chat-full", false, () =>
-    withFlag("graph-shell", true, () =>
       withFlag("spark-chat", true, async () => {
         screenWith();
         await screen.findByTestId("graph-shell");
@@ -102,7 +101,6 @@ describe("flag spark-chat: the left chat panel", () => {
         expect(screen.queryByTestId("spark-panel")).not.toBeInTheDocument();
         expect(screen.getByTestId("graph-shell").parentElement).toHaveStyle({ left: "0px" });
       }),
-    ),
     );
   });
 
@@ -111,7 +109,6 @@ describe("flag spark-chat: the left chat panel", () => {
     [true, false],
   ])("marks the chat Needs Claude only when Claude is missing (available %s)", async (available, marked) => {
     await withFlag("chat-full", false, () =>
-    withFlag("graph-shell", true, () =>
       withFlag("spark-chat", true, async () => {
         const base = ds();
         screenWith({ ...base, getChatStatus: async () => chatStatus({ claude: { available, reason: available ? "" : "Needs Claude: sign in." } }) });
@@ -126,14 +123,12 @@ describe("flag spark-chat: the left chat panel", () => {
           expect(screen.queryByTestId("chat-needs-claude")).not.toBeInTheDocument();
         }
       }),
-    ),
     );
   });
 
   it("on: picking a stored chat opens the panel with its title", async () => {
     // the plain panel on purpose: chat-full (on locally) adds the size control, attach and @page
     await withFlag("chat-full", false, () =>
-    withFlag("graph-shell", true, () =>
       withFlag("spark-chat", true, async () => {
         sessionStorage.setItem("kbchat.chat", JSON.stringify({ id: "kb-chat:1", session: null, messages: [{ role: "user", content: "Is parity hard?", sources: [] }, { role: "assistant", content: "Yes." }] }));
         screenWith();
@@ -143,14 +138,12 @@ describe("flag spark-chat: the left chat panel", () => {
         await waitFor(() => expect(screen.getByTestId("spark-title")).toHaveTextContent("Is parity hard?"));
         expect(screen.getByRole("button", { name: "Attach" })).toHaveAttribute("title", "Attach, coming soon");
       }),
-    ),
     );
   });
 
   it("on: Ask and the palette open the panel, never the dock beside it; the question prefills the box", async () => {
     // the plain panel on purpose: chat-full (on locally) adds the size control, attach and @page
     await withFlag("chat-full", false, () =>
-    withFlag("graph-shell", true, () =>
       withFlag("spark-chat", true, async () => {
         screenWith();
         await screen.findByTestId("graph-shell");
@@ -162,13 +155,11 @@ describe("flag spark-chat: the left chat panel", () => {
         expect(useChatDock.getState().open).toBe(false);
         expect(screen.getAllByRole("complementary", { name: "Chat" })).toHaveLength(1);
       }),
-    ),
     );
   });
 
   it("on: Escape from any control in the panel keeps it open", async () => {
-    await withFlag("graph-shell", true, () =>
-      withFlag("spark-chat", true, async () => {
+    await (withFlag("spark-chat", true, async () => {
         screenWith();
         await screen.findByTestId("graph-shell");
         act(() => newChat());
@@ -177,18 +168,7 @@ describe("flag spark-chat: the left chat panel", () => {
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("{Escape}");
         expect(screen.getByTestId("spark-panel")).toBeInTheDocument();
-      }),
-    );
-  });
-
-  it("on without the calm shell: the dock opens as before, since the panel lives in the shell", async () => {
-    await withFlag("graph-shell", false, () =>
-      withFlag("spark-chat", true, async () => {
-        act(() => useChatDock.getState().ask("q"));
-        expect(useChatDock.getState().open).toBe(true);
-        expect(useSparkPanel.getState().open).toBe(false);
-      }),
-    );
+      }));
   });
 
   it("off: New chat opens the right dock as today", async () => {
@@ -215,7 +195,7 @@ describe("cites: the pages an answer links light up on the graph beside the pane
 
   it("flag on: the answer on screen sets the cited pages and one fit; closing the panel ends it; the selection is untouched", async () => {
     // the re-zoom is the show-thinking flag's off state (with it on, nothing moves)
-    await withFlag("show-thinking", false, () => withFlag("graph-shell", true, () =>
+    await withFlag("show-thinking", false, () =>
       withFlag("spark-chat", true, async () => {
         storeAnswer();
         useKb.setState({ selection: new Set(["idea-001"]) });
@@ -230,13 +210,11 @@ describe("cites: the pages an answer links light up on the graph beside the pane
         await userEvent.click(screen.getByRole("button", { name: "Close chat" }));
         expect(useCites.getState().slugs).toEqual([]);
         expect([...useKb.getState().selection]).toEqual(["idea-001"]);
-      }),
-    ));
+      }));
   });
 
   it("flag off: no panel, nothing is highlighted or fitted", async () => {
-    await withFlag("graph-shell", true, () =>
-      withFlag("spark-chat", false, async () => {
+    await (withFlag("spark-chat", false, async () => {
         storeAnswer();
         screenWith();
         await screen.findByTestId("graph-shell");
@@ -245,13 +223,12 @@ describe("cites: the pages an answer links light up on the graph beside the pane
         expect(screen.queryByTestId("spark-cites")).not.toBeInTheDocument();
         expect(useCites.getState().slugs).toEqual([]);
         expect(useCites.getState().fitTick).toBe(0);
-      }),
-    );
+      }));
   });
 
   it("flag on: sending shows no re-zoom until the new answer is finished; scrolling between answers never re-zooms", async () => {
     // the re-zoom is the show-thinking flag's off state (with it on, nothing moves)
-    await withFlag("show-thinking", false, () => withFlag("graph-shell", true, () =>
+    await withFlag("show-thinking", false, () =>
       withFlag("spark-chat", true, async () => {
         storeAnswer();
         let push: (t: string) => void = () => {};
@@ -286,13 +263,11 @@ describe("cites: the pages an answer links light up on the graph beside the pane
         act(() => void scroller.dispatchEvent(new Event("scroll")));
         await waitFor(() => expect(useCites.getState().slugs).toEqual(["idea-005", "idea-006"]));
         expect(useCites.getState().fitTick).toBe(2);
-      }),
-    ));
+      }));
   });
 
   it("flag on: a scroll request is consumed, so reopening the panel does not replay it", async () => {
-    await withFlag("graph-shell", true, () =>
-      withFlag("spark-chat", true, async () => {
+    await (withFlag("spark-chat", true, async () => {
         storeAnswer();
         screenWith();
         await screen.findByTestId("graph-shell");
@@ -307,20 +282,17 @@ describe("cites: the pages an answer links light up on the graph beside the pane
         act(() => showDock());
         await screen.findByTestId("spark-panel");
         expect(useCites.getState().scrollReq).toBeNull();
-      }),
-    );
+      }));
   });
 
   it("flag off: slugs in the store light nothing on the graph", async () => {
-    await withFlag("graph-shell", true, () =>
-      withFlag("spark-chat", false, async () => {
+    await (withFlag("spark-chat", false, async () => {
         screenWith();
         await screen.findByTestId("graph-shell");
         act(() => useCites.setState({ slugs: ["idea-005"], fitTick: 1 }));
         // the canvas ignores the store: no cited focus (it would dim the rest) and no fit
         await new Promise((r) => setTimeout(r, 100));
         expect(useGraphUi.getState().fitTick).toBe(0);
-      }),
-    );
+      }));
   });
 });

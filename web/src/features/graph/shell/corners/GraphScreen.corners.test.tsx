@@ -9,9 +9,11 @@ import { mockDataSource } from "@/test/datasource";
 import { sampleSnapshot } from "../../fixtures";
 import { GraphScreen, resetOpenedOnConcepts, type GraphHost } from "../../GraphScreen";
 import { DEFAULT_PREFS, useGraphUi } from "../../store";
-import { resetCorners } from "./cornersStore";
+import { resetCorners, useCorners } from "./cornersStore";
 import type { PinnedView } from "@/api";
 import { useShellStore } from "../shellStore";
+import { EMPTY_STACK } from "../../layers/model";
+import { useLayers } from "../../layers/store";
 
 // jsdom has no canvas: stand in for force-graph with a chainable no-op instance.
 vi.mock("force-graph", () => {
@@ -60,8 +62,7 @@ beforeEach(() => {
 });
 
 describe("graph-corners: every page load opens on Concepts by theme", () => {
-  it("on: a view left from an earlier visit gives way to Concepts by theme; a link that names a view still wins", () =>
-    withFlag("graph-corners", true, async () => {
+  it("on: a view left from an earlier visit gives way to Concepts by theme; a link that names a view still wins", async () => {
       resetOpenedOnConcepts();
       useGraphUi.setState({ story: "sources", colorBy: "format" });
       const { unmount } = render(wrap(graph(), <GraphScreen search={{}} host={host} />));
@@ -74,10 +75,9 @@ describe("graph-corners: every page load opens on Concepts by theme", () => {
       render(wrap(graph(), <GraphScreen search={{}} host={host} />));
       await screen.findByTestId("graph-corners");
       expect(useGraphUi.getState().story).toBe("sources");
-    }));
+    });
 
-  it("on: a load that opens on a named view uses up the reset, so a later bare visit keeps the view", () =>
-    withFlag("graph-corners", true, async () => {
+  it("on: a load that opens on a named view uses up the reset, so a later bare visit keeps the view", async () => {
       resetOpenedOnConcepts();
       const { unmount } = render(wrap(graph(), <GraphScreen search={{ view: "sources" }} host={host} />));
       await screen.findByTestId("graph-corners");
@@ -86,30 +86,12 @@ describe("graph-corners: every page load opens on Concepts by theme", () => {
       render(wrap(graph(), <GraphScreen search={{}} host={host} />));
       await screen.findByTestId("graph-corners");
       expect(useGraphUi.getState().colorBy).toBe("format");
-    }));
-
-  it("off: the view an earlier visit left stays", () =>
-    withFlag("graph-corners", false, async () => {
-      resetOpenedOnConcepts();
-      useGraphUi.setState({ story: "sources", colorBy: "format" });
-      render(wrap(graph(), <GraphScreen search={{}} host={host} />));
-      await screen.findByTestId("graph-corners");
-      expect(useGraphUi.getState().colorBy).toBe("format");
-    }));
+    });
 });
 
 describe("graph-shell: the corner controls on the Graph screen", () => {
-  it("flag off: no corners; the Legend stays and there is no tool column", () =>
-    withFlag("graph-shell", false, async () => {
-      render(wrap(graph(), <GraphScreen search={{}} host={host} />));
-      expect(await screen.findByRole("region", { name: "Legend" })).toBeInTheDocument();
-      expect(screen.queryByRole("navigation", { name: "Graph tools" })).toBeNull();
-      expect(screen.queryByTestId("graph-corners")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Pinned views" })).toBeNull();
-    }));
 
-  it("flag on: the corners show, the Legend is gone, the stats line stays for assistive tech", () =>
-    withFlag("graph-shell", true, async () => {
+  it("flag on: the corners show, the Legend is gone, the stats line stays for assistive tech", async () => {
       render(wrap(graph(), <GraphScreen search={{}} host={host} />));
       expect(await screen.findByTestId("graph-corners")).toBeInTheDocument();
       await waitFor(() => expect(screen.getByTestId("graph-stats")).toHaveTextContent("3 of 7 pages"));
@@ -119,7 +101,7 @@ describe("graph-shell: the corner controls on the Graph screen", () => {
       expect(screen.getByRole("button", { name: "Think notes" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Agent chats" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /show page types/i })).toBeInTheDocument();
-    }));
+    });
 });
 
 describe("graph-corners: the intermediate layer of the knowledge base on the graph", () => {
@@ -134,8 +116,6 @@ describe("graph-corners: the intermediate layer of the knowledge base on the gra
   const cards = () => [...document.querySelectorAll<HTMLButtonElement>("[data-corners=pin-loop] [data-view]")].map((b) => b.dataset.view);
 
   it("on: a knowledge base picked in the header menu brings its artifact views; several on one canvas bring none", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, () =>
         withFlag("kb-view", true, () => withFlag("graph.artifacts", true, async () => {
           vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [], recent: [] }), { status: 200 })));
           const getArtifacts = vi.fn(async (o?: { kb?: string }) => (o?.kb === "code-kb" ? artifacts : null));
@@ -156,13 +136,9 @@ describe("graph-corners: the intermediate layer of the knowledge base on the gra
           expect(cards()).not.toContain("view:artifact:structure");
           expect(getArtifacts).not.toHaveBeenCalled();
           vi.unstubAllGlobals();
-        })),
-      ),
-    ));
+        })));
 
   it("off: the graph asks for no artifact layer and the loop is as before (placeholders V1 to V3)", () =>
-    withFlag("graph-corners", true, () =>
-      withFlag("graph-intent", true, () =>
         withFlag("kb-view", true, () => withFlag("graph.artifacts", false, async () => {
           vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [], recent: [] }), { status: 200 })));
           const getArtifacts = vi.fn(async () => artifacts);
@@ -174,9 +150,7 @@ describe("graph-corners: the intermediate layer of the knowledge base on the gra
           expect(cards()).not.toContain("view:intermediate");
           expect(getArtifacts).not.toHaveBeenCalled();
           vi.unstubAllGlobals();
-        })),
-      ),
-    ));
+        })));
 });
 
 describe("graph-shell: opening a pinned view", () => {
@@ -186,30 +160,24 @@ describe("graph-shell: opening a pinned view", () => {
     vi.unstubAllGlobals();
   });
 
-  it("flag on: a view picked in the list is applied to the graph", () =>
-    withFlag("graph-shell", true, async () => {
-      vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => new Response(JSON.stringify(String(url) === "/api/views" ? { views: [pinned] } : { recent: [] }), { status: 200 })));
+  const ideas: PinnedView = { ...pinned, id: "ideas", name: "Ideas", spec: { v: 1, types: ["idea"] } };
+
+  it("a view picked in the pin's loop is applied to the graph as one layer named like the pin", async () => {
+      vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => new Response(JSON.stringify(String(url) === "/api/views" ? { views: [ideas] } : { recent: [] }), { status: 200 })));
       render(wrap(graph(), <GraphScreen search={{}} host={host} />));
       await userEvent.click(await screen.findByRole("button", { name: "Pinned views" }));
-      expect(useGraphUi.getState().shownTypes).toBeUndefined();
-      await userEvent.click(await screen.findByRole("button", { name: /^All types/ }));
-      expect(useGraphUi.getState().shownTypes).toBeNull();
-    }));
+      // past the loop's solid cards a press first turns the loop; the next press on the card applies it
+      await userEvent.click(await screen.findByRole("button", { name: /^Ideas/ }));
+      if (!useCorners.getState().activeView) await userEvent.click(await screen.findByRole("button", { name: /^Ideas/ }));
+      await waitFor(() => expect(useLayers.getState().stack.layers.map((l) => l.text)).toEqual(["Ideas"]));
+      useLayers.setState({ stack: EMPTY_STACK });
+    });
 
-  it("flag on: a view picked in the search panel is applied and handled", () =>
-    withFlag("graph-shell", true, async () => {
+  it("a view picked in the search panel is applied and handled", async () => {
       render(wrap(graph(), <GraphScreen search={{}} host={host} />));
       await screen.findByTestId("graph-corners");
       act(() => useShellStore.getState().requestView(pinned));
       await waitFor(() => expect(useGraphUi.getState().shownTypes).toBeNull());
       expect(useShellStore.getState().pendingView).toBeNull();
-    }));
-
-  it("flag off: nothing opens it, the graph stays as it was", () =>
-    withFlag("graph-shell", false, async () => {
-      render(wrap(graph(), <GraphScreen search={{}} host={host} />));
-      await screen.findByRole("region", { name: "Legend" });
-      act(() => useShellStore.getState().requestView(pinned));
-      expect(useGraphUi.getState().shownTypes).toBeUndefined();
-    }));
+    });
 });
