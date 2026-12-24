@@ -129,15 +129,31 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
   idea or question also needs one review that is mainly about it, a math tool two papers that really use it. The digest
   that meets the bar writes the page with all references so far and adds the link to the earlier reviews. The fill
   prompt lists the waiting names too, so a later review reuses them.
-- **Concept page.** An opening paragraph, one block by type (formula, question, example and scoring), then "Main
-  references" (one line, an exact quote and its page), "Also mentioned in" (one line) and "Variants". These reference
-  sections are written again from the ledger at every digest; edit the rest of the page freely.
+- **Concept page.** An opening paragraph, one block by type (formula or figure, question, example and scoring), then
+  "Main references" (one line, an exact quote and its page), "Also mentioned in" (one line) and "Variants". These
+  reference sections are written again from the ledger at every digest; edit the rest of the page freely.
+- **Writing the pages.** A new page opens with the short definition from the digest. `ingest concepts write` replaces it
+  with a paragraph of 4 or 5 sentences and the block of the type, from the references and the passages of their papers.
+  Each sentence names the reviews it comes from or ends in "(general knowledge)"; an answer that fails the checks is asked
+  for once more, then the old text stays. A page is written again only when its main references changed, and text you
+  changed is never replaced (unless `--force`).
+- **Outside links.** `concepts write` also fills "External links", at most 5, without a model: the original paper, code,
+  dataset, model or project page. Candidates are addresses printed near the concept's name in the reviewed papers and
+  what the public record of its original paper lists. Each is opened, and kept only when the page names the concept.
+  Code counts as official only when that record lists it. `--no-links` opens nothing; a link you add stays.
+- **Recheck round.** After a batch, `ingest concepts recheck` looks for the waiting names in the text of every review,
+  asks whether each hit means the same thing, and proposes merges (one concept, two names) and splits (one name, two
+  meanings) in `.local/concepts/proposal.json`. `ingest concepts apply` records the mentions it found and creates the pages
+  that now meet the bar; merges and splits need `--accept g3,s5`, and `--reject` remembers a no. When both concepts have a
+  page, merge the pages by hand and add a line to `meta/aliases.tsv`.
 - **Review page.** A summary, the reviewer's take, how it works, what it found (one table, one figure), limits,
   connected pages (then the names without a page) and links printed in the paper.
 - **Checks.** A quote must be in the paper's text, else the mention counts as passing; a passing mention must be named
   in the paper or the post; a link must be printed in the paper. Lint warns when a concept page's title holds an
   acronym that its first sentence does not spell out.
-- **LLM calls.** One per review: `ingest extract <session> --fill --backend subscription|api|batch`.
+- **LLM calls.** One per review (`ingest extract <session> --fill`), one per concept page to write (`concepts write`),
+  and in a recheck one per waiting name found elsewhere plus one per group of up to 90 concepts. All take `--backend
+  subscription|api|batch`; `recheck` and `write` also take `--limit N` and `--dry-run`, which prints the number of calls.
 
 ## Distill think
 

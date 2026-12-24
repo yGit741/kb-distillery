@@ -279,6 +279,21 @@ def main(argv=None):
     e.add_argument("--fill", action="store_true", help="kb_distillery.llm fills the claims.json template (else the agent does)")
     _add_llm_flags(e, default_model="standard")
 
+    cc = sub.add_parser("concepts", help="review profile: recheck waiting names, apply the result, write concept pages")
+    ccs = cc.add_subparsers(dest="cc_cmd", required=True)
+    cr = ccs.add_parser("recheck", help="look for waiting names in every review; propose merges and splits (writes no page)")
+    ca = ccs.add_parser("apply", help="record what recheck found, and the merges and splits you accept")
+    ca.add_argument("--accept", default="", metavar="IDS", help="merges and splits to apply, e.g. g3,s5")
+    ca.add_argument("--reject", default="", metavar="IDS", help="ids to refuse; a refused merge or split is not proposed again")
+    cw = ccs.add_parser("write", help="write the text of the concept pages whose main references changed")
+    cw.add_argument("slugs", nargs="*", help="only these pages")
+    cw.add_argument("--force", action="store_true", help="also pages that are up to date or were changed by hand")
+    cw.add_argument("--no-links", action="store_true", help="do not look for outside links (opens public web pages)")
+    for x in (cr, cw):
+        _add_llm_flags(x, default_model="standard")
+        x.add_argument("--limit", type=int, default=None, metavar="N", help="at most N model calls (write: N pages)")
+        x.add_argument("--dry-run", action="store_true", help="print the number of model calls and stop")
+
     m = sub.add_parser("map", help="build plan.json from claims")
     m.add_argument("session")
 
@@ -438,6 +453,13 @@ def main(argv=None):
         return 0
     if args.cmd == "extract":
         return extract.run_extract(args.session, fill=args.fill, backend=args.backend, model=args.model)
+    if args.cmd == "concepts":
+        from . import concept_round, concept_write
+        if args.cc_cmd == "recheck":
+            return concept_round.recheck(args.backend, args.model, args.limit, args.dry_run)
+        if args.cc_cmd == "apply":
+            return concept_round.apply(args.accept, args.reject)
+        return concept_write.write(args.slugs, args.backend, args.model, args.limit, args.force, not args.no_links, args.dry_run)
     if args.cmd == "map":
         map.run_map(args.session)
         return 0

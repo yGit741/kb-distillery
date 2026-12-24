@@ -1,0 +1,253 @@
+"""The recheck round and the page writer of a review kb, with a fake model and a fake web."""
+import json
+import urllib.error
+from types import SimpleNamespace
+
+import pytest
+
+from kb_distillery import llm
+from kb_distillery.ingest import concept_links, concept_pages, concept_round, concept_write, paths
+from kb_distillery.vault import concepts
+from tests.ingest.test_review_digest import BENCH, Q, _m, kb  # noqa: F401  (kb is a fixture)
+
+
+@pytest.fixture
+def lab(kb, monkeypatch):  # noqa: F811
+    """The digest kb plus texts of the papers, a model that answers from `lab.answers` and no web."""
+    titles = lambda: {p.stem: p.read_text().split("\n# ", 1)[1].split("\n")[0] for p in (kb.root / "wiki").glob("*.md")}  # noqa: E731
+    texts = {}
+    monkeypatch.setattr(concept_round, "ROOT", str(kb.root))
+    monkeypatch.setattr(paths, "ROOT", str(kb.root))
+    monkeypatch.setattr(concept_round, "wiki_titles", titles)
+    monkeypatch.setattr(paths, "wiki_titles", titles)
+    monkeypatch.setattr(concept_round, "subprocess", SimpleNamespace(run=lambda *_a, **_k: kb.lint))
+    monkeypatch.setattr(concept_round, "texts_of", lambda raws, root=None: ([texts.get(raws[0], Q)], ""))
+    monkeypatch.setattr(concept_write.extract, "transcript_figures", lambda *_a: [])
+    kb.asked, kb.answers, kb.texts = [], [], texts
+
+    def run(reqs, backend=None, **_k):
+        kb.asked += [r.prompt for r in reqs]
+        return [llm.Result(id=r.id, text=json.dumps(kb.answers.pop(0)), usd=0.1) for r in reqs]
+    monkeypatch.setattr(llm, "run", run)
+    kb.review = lambda n: next(s for s in kb.pages() if s.startswith("paper-") and f"-n{n}" in s)
+    kb.ledger = lambda: concepts.load(str(kb.root))
+    return kb
+
+
+NOTHING = {"merge": [], "split": []}
+GQA_Q = {"slug": "gqa", "name": "GQA", "type": "idea", "definition": "Grouped-query attention shares keys.", "area": "agents"}
+
+
+def _raw(n):
+    return f"raw/printed-docs/2026-n{n}.pdf"
+
+
+def test_a_waiting_name_found_in_another_review_earns_its_page(lab):
+    lab.digest(1, [_m("bench")], [BENCH])
+    lab.digest(2, [], [])
+    lab.texts[_raw(2)] = "We also test on the Bench tasks and win."
+    lab.answers += [{"same": [{"review": lab.review(2), "says": "It wins on Bench.", "main": True, "kind": "uses",
+                               "quote": "We also test on the Bench tasks"}]}]
+    before = {p: lab.page(p) for p in lab.pages()}
+    assert concept_round.recheck() == 0
+    assert before == {p: lab.page(p) for p in lab.pages()} and "[page 1]" in lab.asked[0]        # a proposal, no page
+    assert concept_round.apply() == 0
+    page = lab.page("bench")
+    assert page.count("Ada #") == 2 and "“We also test on the Bench tasks” (p. 1)" in page
+    assert "[Bench](bench.md)" in lab.page(lab.review(1)) and "to: bench" in lab.page(lab.review(2))
+    assert "[Bench](bench.md)" in lab.page("theme-agents")
+
+
+def test_a_quote_the_paper_does_not_hold_makes_a_passing_mention_and_a_checked_pair_is_not_asked_again(lab):
+    lab.digest(1, [_m("bench")], [BENCH])
+    lab.digest(2, [], [])
+    lab.texts[_raw(2)] = "Bench is a wooden seat."
+    lab.answers += [{"same": [{"review": lab.review(2), "says": "Named.", "main": True, "quote": "words that are not in it"},
+                              {"review": "paper-unknown", "says": "x"}]}]
+    concept_round.recheck()
+    items = json.loads((lab.root / ".local/concepts/proposal.json").read_text())["items"]
+    assert [(x["review"], x["role"]) for x in items] == [(lab.review(2), "passing")]
+    asked = len(lab.asked)
+    concept_round.recheck()
+    assert len(lab.asked) == asked                                                               # nothing left to ask
+
+
+def test_merges_wait_for_a_yes_and_a_no_is_remembered(lab):
+    other = {**BENCH, "slug": "bench-suite", "name": "Bench suite"}
+    lab.digest(1, [_m("bench")], [BENCH])
+    lab.digest(2, [_m("gqa")], [GQA_Q])
+    lab.digest(3, [_m("bench-suite", "main")], [other])
+    merge = {"merge": [{"from": "bench-suite", "into": "bench", "why": "Same tasks."}], "split": []}
+    lab.texts.update({_raw(n): "nothing" for n in (1, 2, 3)})
+    lab.answers += [merge]
+    concept_round.recheck()
+    assert concept_round.apply() == 0 and "bench" not in lab.pages()                             # not accepted: nothing merged
+    assert concept_round.apply(accept="zz") == 1
+    assert concept_round.apply(accept="g1") == 0
+    assert "Ada #1" in lab.page("bench") and "Ada #3" in lab.page("bench") and "Also called: Bench suite." in lab.page("bench")
+    assert "bench-suite" not in lab.ledger().concepts
+
+
+def test_a_rejected_merge_is_not_proposed_again(lab):
+    lab.digest(1, [_m("bench"), _m("bench-suite", "main")], [BENCH, {**BENCH, "slug": "bench-suite", "name": "Bench suite"}])
+    lab.texts[_raw(1)] = "nothing"
+    merge = {"merge": [{"from": "bench-suite", "into": "bench", "why": "Same."}], "split": []}
+    lab.answers += [merge, merge]
+    concept_round.recheck()
+    assert concept_round.apply(reject="g1") == 0
+    concept_round.recheck()
+    assert json.loads((lab.root / ".local/concepts/proposal.json").read_text())["items"] == []
+    assert lab.ledger().concepts["bench-suite"]["apart"] == ["bench"]
+
+
+def test_a_split_gives_each_meaning_its_own_reviews(lab):
+    for n in (1, 2, 3):
+        lab.digest(n, [_m("bench", says=f"Says {n}.")], [BENCH])
+    r = [lab.review(n) for n in (1, 2, 3)]
+    split = {"split": [{"concept": "bench", "why": "Two.", "meanings": [
+        {"name": "Bench", "definition": "A set of tasks.", "reviews": [r[0], r[1]]},
+        {"name": "Bench chair", "definition": "A seat.", "reviews": [r[2]]}]}]}
+    lab.texts.update({_raw(n): "nothing" for n in (1, 2, 3)})
+    lab.answers += [split]
+    concept_round.recheck()
+    assert concept_round.apply(accept="s1") == 0
+    led = lab.ledger()
+    assert {m["review"] for m in led.of("bench")} == set(r[:2]) and [m["review"] for m in led.of("bench-chair")] == [r[2]]
+    assert "Ada #3" not in lab.page("bench") and "without a page yet: Bench chair." in lab.page(r[2])
+    assert "to: bench" not in lab.page(r[2])
+
+
+def test_apply_refuses_after_another_digest_and_puts_everything_back_when_lint_fails(lab):
+    lab.digest(1, [_m("bench")], [BENCH])
+    lab.digest(2, [], [])
+    lab.texts[_raw(2)] = "The Bench tasks."
+    lab.answers += [{"same": [{"review": lab.review(2), "says": "Named."}]}]
+    concept_round.recheck()
+    lab.lint.returncode = 1
+    old, pages = lab.ledger().dump(), {p: lab.page(p) for p in lab.pages()}
+    assert concept_round.apply() == 1 and lab.ledger().dump() == old and pages == {p: lab.page(p) for p in lab.pages()}
+    lab.lint.returncode = 0
+    lab.digest(3, [_m("bench")])
+    assert concept_round.apply() == 1
+
+
+def test_short_capital_names_are_matched_as_written():
+    p = concept_round.name_pattern(["Evolution strategies (ES)"])
+    assert p.search("we use ES here") and p.search("Evolution  Strategies") and not p.search("los datos es una")
+    assert concept_round.name_pattern(["GSM8K"]).search("on GSM8K, we") and concept_round.name_pattern(["x"]) is None
+
+
+def _answer(*texts, **kw):
+    return {"sentences": [t if isinstance(t, dict) else {"text": t, "from": [], "general": True} for t in texts], **kw}
+
+
+def _written(lab, *more, **kw):
+    r = lab.review(1)
+    return _answer({"text": "Bench is a set of tasks.", "from": [r]}, {"text": "It matters.", "from": [r]}, "It is common.",
+                   {"text": "It has flaws.", "from": [r]}, *more, **kw)
+
+
+def test_the_opening_is_written_once_and_again_only_when_a_main_reference_changes(lab):
+    lab.digest(1, [_m("bench")], [BENCH])
+    lab.digest(2, [_m("bench")], [])
+    lab.texts.update({_raw(1): "Bench item: how many legs has a chair? " + Q, _raw(2): Q})
+    lab.answers += [_written(lab, example="how many legs has a chair?", scoring="One point each.", used_for="")]
+    assert concept_write.write(links=False) == 0
+    page = lab.page("bench")
+    assert "# Bench\n\nBench is a set of tasks. It matters. It is common (general knowledge). It has flaws.\n" in page
+    assert "## An example\n\nhow many legs has a chair?" in page and "One point each." in page and "Points." not in page
+    assert page.count("## Main references") == 1 and "A set of tasks." not in page
+    assert concept_write.write(links=False) == 0 and len(lab.asked) == 1
+    lab.digest(3, [_m("bench", "passing", "Named.")])
+    concept_write.write(links=False)
+    assert len(lab.asked) == 1                                                                   # a passing mention changes nothing
+    lab.digest(4, [_m("bench")])
+    lab.answers += [_written(lab)]
+    concept_write.write(links=False)
+    assert len(lab.asked) == 2 and "Ada #4" in lab.page("bench")
+
+
+def test_text_changed_by_hand_is_left_alone(lab):
+    for n in (1, 2):
+        lab.digest(n, [_m("bench")], [BENCH])
+    path = lab.root / "wiki" / "bench.md"
+    path.write_text(path.read_text().replace("A set of tasks.", "My own words."))
+    assert concept_write.write(links=False) == 0 and lab.asked == []
+    lab.answers += [_written(lab)]
+    assert concept_write.write(links=False, force=True) == 0 and "My own words." not in lab.page("bench")
+
+
+def test_a_bad_answer_is_asked_again_and_then_the_old_text_stays(lab):
+    for n in (1, 2):
+        lab.digest(n, [_m("gqa", about=True)], [GQA_Q])
+    r = lab.review(1)
+    bad = _answer(*[{"text": "GQA is good.", "from": [r]}] * 4)
+    lab.answers += [bad, bad]
+    assert concept_write.write(links=False) == 1
+    assert "full name of GQA" in lab.asked[1] and "Grouped-query attention shares keys." in lab.page("gqa")
+    f = {"latex": "a=b", "symbols": {"a": "one", "b": "two"}, "from": r}
+    good = _answer(*[{"text": "GQA (grouped-query attention) is good.", "from": [r]}] * 4, visual="formula", formula=f)
+    lab.answers += [good]
+    assert concept_write.write(links=False) == 0
+    assert "$$\na=b\n$$" in lab.page("gqa") and "From [Ada #1" in lab.page("gqa")
+
+
+def test_an_example_that_no_paper_holds_is_left_out(lab):
+    for n in (1, 2):
+        lab.digest(n, [_m("bench")], [{**BENCH, "scoring": ""}])
+    lab.answers += [_written(lab, example="an example the model made up here")]
+    concept_write.write(links=False)
+    assert "## An example" not in lab.page("bench")
+
+
+# ---------- links ----------
+
+def _web(pages):
+    def get(url):
+        if url not in pages:
+            raise urllib.error.URLError("no such page")
+        title, about = pages[url]
+        return (f'<html><head><title>{title}</title><meta property="og:description" content="{about}"></head></html>'.encode(),
+                "text/html", url)
+    return get
+
+
+PAPER = ("We test on GSM8K (https://github.com/octocat/gsm8k-tools) and release our code at https://github.com/octocat/ourmethod.\n"
+         "References: Cobbe et al. Training verifiers to solve math word problems, GSM8K. arXiv:2110.14168, 2021.")
+
+
+def _find(pages, record, papers=((PAPER,),), **kw):
+    names = ["GSM8K"]
+    return concept_links.find({"type": "resource", "name": "GSM8K"}, names, concept_round.name_pattern(names), papers,
+                              get=_web(pages), records=lambda _cid: record, **kw)
+
+
+def test_links_are_opened_matched_and_labelled():
+    pages = {"https://arxiv.org/abs/2110.14168": ("[2110.14168] Training Verifiers", "Models fail. We introduce GSM8K, a dataset."),
+             "https://github.com/octocat/ourmethod": ("GitHub - octocat/ourmethod: Our method", "Our method, tested on GSM8K."),
+             "https://github.com/octocat/gsm8k-tools": ("GitHub - octocat/gsm8k-tools", "Tools."),
+             "https://huggingface.co/datasets/octocat/gsm8k": ("octocat/gsm8k · Datasets", "")}
+    got = _find(pages, {"code": ["https://github.com/octocat/grade-school"], "datasets": ["octocat/gsm8k", "octocat/other"]})
+    assert [(x["label"], x["url"]) for x in got] == [("Original paper", "https://arxiv.org/abs/2110.14168"),
+                                                     ("Code", "https://github.com/octocat/gsm8k-tools"),
+                                                     ("Dataset", "https://huggingface.co/datasets/octocat/gsm8k")]
+    assert "unofficial" in got[1]["note"] and got[0]["note"] == "Training Verifiers"
+    pages["https://github.com/octocat/grade-school"] = ("GitHub - octocat/grade-school", "")
+    got = _find(pages, {"code": ["https://github.com/octocat/grade-school"]})
+    assert got[1]["url"].endswith("grade-school") and "unofficial" not in got[1]["note"]
+
+
+def test_a_page_that_does_not_open_or_only_uses_the_concept_is_no_link():
+    pages = {"https://arxiv.org/abs/2110.14168": ("Another paper", "We reach 90 percent on GSM8K.")}
+    assert _find(pages, {}) == []
+
+
+def test_a_link_added_by_hand_stays(lab):
+    for n in (1, 2):
+        lab.digest(n, [_m("bench")], [BENCH])
+    text = lab.page("bench") + "\n## External links\n\n- [Mine](https://example.com/mine)\n"
+    one = {"links": [{"label": "Code", "url": "https://github.com/octocat/bench", "note": "octocat/bench"}]}
+    text = concept_pages.put_links(text, one)
+    assert "octocat/bench" in text and "Mine" in text
+    text = concept_pages.put_links(text, {}, was=one["links"])
+    assert "octocat/bench" not in text and "Mine" in text

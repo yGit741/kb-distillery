@@ -1,0 +1,188 @@
+"""Outside links of a concept page: its code, its dataset or model, the paper that introduced it. 0 LLM.
+
+A link is never taken from memory or from a model. Candidates are addresses printed in the reviewed papers next to the
+concept's name, the arXiv numbers of the references that name it, and what the public paper records
+(kb_distillery.ingest.source_records) list for the paper that introduced it. Each one is opened, and kept only when the
+page's own title, description or address names the concept.
+"""
+import html
+import re
+import sys
+import urllib.error
+from urllib.parse import urlparse
+
+from kb_distillery.config import net
+from kb_distillery.ingest import source_records
+
+MAX_LINKS = 5
+MAX_OPEN = 15                       # candidates opened per concept
+PAGE_BYTES = 600_000
+NEAR = 260                          # characters between the name and an address printed with it
+TIMEOUT_S = 20
+URL = re.compile(r"(?:https?://|(?<![\w./@])(?=(?:www\.)?(?:github\.com|huggingface\.co)/))[^\s<>\"'{}|\\^`\])]+", re.I)
+ARXIV = re.compile(r"(?:arxiv[:.\s]*(?:org/(?:abs|pdf)/)?|abs/)\s*(\d{4}\.\d{4,5})", re.I)
+INTRODUCES = re.compile(r"\b(?:introduc|present|propos|releas|creat|curat|collect|call(?:ed)?\b)", re.I)
+ORDER = {"paper": 0, "code": 1, "dataset": 2, "model": 2, "project": 3}
+
+
+def candidates(pattern, papers):
+    """[(url, near text)] of the addresses printed near the concept's name in these papers ([[page text]])."""
+    out = {}
+    for pages in papers:
+        text = "\n".join(pages)
+        text = re.sub(r"(https?://\S*[/._-])\s*\n\s*(?=\S)", r"\1", text)          # an address broken over two lines
+        spots = [(m.start(), m.end()) for m in pattern.finditer(text)]
+        for m in [*URL.finditer(text), *ARXIV.finditer(text)]:
+            if not any(s - NEAR < m.start() < e + NEAR for s, e in spots):
+                continue
+            url = f"https://arxiv.org/abs/{m.group(1)}" if m.re is ARXIV else _tidy(m.group())
+            if url:
+                out.setdefault(url, True)
+    return list(out)
+
+
+def _tidy(url):
+    url = url.rstrip(".,;:!?'\"*_")
+    url = url if "://" in url else "https://" + url
+    m = source_records.ARXIV_URL.search(url)
+    if m:
+        return f"https://arxiv.org/abs/{m.group(1)}"
+    try:
+        p = urlparse(url)
+    except ValueError:
+        return ""
+    if p.hostname in ("github.com", "www.github.com"):             # the repository, not a file in it
+        parts = [x for x in p.path.split("/") if x][:2]
+        return f"https://github.com/{'/'.join(parts).removesuffix('.git')}" if len(parts) == 2 else ""
+    return url.split("#")[0].rstrip("/")
+
+
+def kind_of(url):
+    p = urlparse(url)
+    host = (p.hostname or "").removeprefix("www.")
+    if host == "github.com":
+        return "code"
+    if host == "huggingface.co":
+        if p.path.startswith("/datasets/"):
+            return "dataset"
+        if p.path.startswith(("/papers/", "/spaces/", "/blog", "/docs", "/collections/")) or p.path.count("/") != 2:
+            return ""
+        return "model"
+    if host in ("arxiv.org", "doi.org", "aclanthology.org", "openreview.net"):
+        return "paper"
+    return "project"
+
+
+def open_page(url, get=None):
+    """{title, about} of a page that answered, None when it did not. `get(url)` → (bytes, type, final url)."""
+    try:
+        data, ctype, final = (get or (lambda u: net.public_get(u, PAGE_BYTES, timeout=TIMEOUT_S, cut=True)))(url)
+    except (net.FetchRefused, urllib.error.URLError, OSError, ValueError) as e:
+        print(f"  {url}: not opened ({e})", file=sys.stderr)
+        return None
+    if "html" not in ctype.lower():
+        return None
+    text = data.decode("utf-8", "replace")
+
+    def meta(*names):
+        for n in names:
+            for tag in re.findall(r"<meta\b[^>]*>", text, re.I):
+                if re.search(rf"(?:name|property)=[\"']{re.escape(n)}[\"']", tag, re.I):
+                    m = re.search(r"content=\"([^\"]*)\"|content='([^']*)'", tag, re.S | re.I)
+                    if m:
+                        return " ".join(html.unescape(m.group(1) or m.group(2) or "").split())
+        return ""
+    m = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
+    title = meta("citation_title", "og:title") or (" ".join(html.unescape(m.group(1)).split()) if m else "")
+    return {"title": title, "about": meta("citation_abstract", "og:description", "description"), "url": final}
+
+
+def _named_in(pattern, names, url, page, kind):
+    """Is this page about the concept? A repository, dataset or model says so in its address or title, a project page in
+    its title, a paper in its title or, as the thing it introduces, in its abstract."""
+    path = re.sub(r"[^a-z0-9]+", "", urlparse(url).path.rsplit("/", 1)[-1].lower())
+    keys = [k for k in (re.sub(r"[^a-z0-9]+", "", n.lower()) for n in names) if len(k) > 3]
+    if kind in ("code", "dataset", "model") and any(path.startswith(k) or path.endswith(k) for k in keys):
+        return True
+    if pattern.search(page["title"]):
+        return True
+    if kind == "paper":
+        return introduces(pattern, page)
+    return False
+
+
+def introduces(pattern, page):
+    """Does the paper itself bring the concept: its title starts with the name, or its abstract introduces it?"""
+    if re.match(r"\W*", page["title"]) and (m := pattern.search(page["title"])) and m.start() < 3:
+        return True
+    return any(INTRODUCES.search(s[max(0, m.start() - 120):m.start()])
+               for s in re.split(r"(?<=[.!?])\s+", page["about"]) for m in [pattern.search(s)] if m)
+
+
+def find(concept, names, pattern, papers, own=(), get=None, records=None):
+    """The concept's links, [{label, url, note}], at most MAX_LINKS. `papers`: the pages of its reviewed papers;
+    `own`: the ids (`arxiv:…`) of reviewed papers that introduce it; `records(ids)`: their public records."""
+    records = records or _records
+    own_urls = [f"https://arxiv.org/abs/{i[6:]}" if i.startswith("arxiv:") else f"https://doi.org/{i[4:]}" for i in own]
+    found, seen, opened = [], set(), 0
+
+    def add(url, official=False, given=False):
+        nonlocal opened
+        kind = kind_of(url)
+        if not kind or url in seen or opened >= MAX_OPEN:
+            return None
+        seen.add(url)
+        opened += 1
+        page = open_page(url, get)
+        if page is None or not (given or _named_in(pattern, names, url, page, kind)):
+            return None
+        row = {"kind": kind, "url": url, "title": page["title"], "official": official,
+               "origin": kind == "paper" and (given or introduces(pattern, page))}
+        found.append(row)
+        return row
+
+    for u in own_urls:
+        add(u, given=True)
+    printed = sorted(candidates(pattern, papers), key=lambda u: ORDER.get(kind_of(u), 9))
+    for u in [u for u in printed if kind_of(u) == "paper"]:
+        if any(x["origin"] for x in found):
+            break
+        add(u)
+    origin = next((x for x in found if x["origin"]), None)
+    if origin and (cid := source_records.canonical_id(origin["url"])):
+        rec = records(cid) or {}
+        for u in rec.get("code") or []:
+            add(_tidy(u), official=True, given=True)
+        for u in [*(f"https://huggingface.co/datasets/{d}" for d in rec.get("datasets") or []),
+                  *(f"https://huggingface.co/{m}" for m in rec.get("models") or [])]:
+            if concept.get("type") == "resource":
+                add(u, official=False)
+    for u in [u for u in printed if kind_of(u) != "paper"]:
+        add(u)
+    return _pick(found)
+
+
+def _pick(found):
+    """One paper, one repository (the official one when known), then datasets, models and project pages."""
+    out, have = [], {}
+    limits = {"paper": 1, "code": 1, "dataset": 2, "model": 2, "project": 1}
+    for x in sorted(found, key=lambda x: (ORDER[x["kind"]], not x["origin"], not x["official"])):
+        if x["kind"] == "paper" and not x["origin"] or have.get(x["kind"], 0) >= limits[x["kind"]]:
+            continue
+        have[x["kind"]] = have.get(x["kind"], 0) + 1
+        label = {"paper": "Original paper", "code": "Code", "dataset": "Dataset", "model": "Model", "project": "Project page"}[x["kind"]]
+        host = urlparse(x["url"]).path.strip("/")
+        if x["kind"] == "paper":
+            note = re.sub(r"^\[[\w./-]+\]\s*", "", x["title"])
+        elif x["kind"] == "code":
+            note = host if x["official"] else f"{host}, unofficial or not confirmed as the authors' own"
+        else:
+            note = host.removeprefix("datasets/") if x["kind"] != "project" else x["title"]
+        out.append({"label": label, "url": x["url"], "note": " ".join(note.replace("[", "(").replace("]", ")").split())[:120]})
+    return out[:MAX_LINKS]
+
+
+def _records(cid):
+    """The public record of a paper; only what lists its code, models and datasets is asked for."""
+    source_records.fetch([cid], only=["hf"])
+    return source_records.load(cid)

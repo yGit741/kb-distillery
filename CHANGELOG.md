@@ -7,6 +7,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Added
 
 - Review profile (`[digest] profile = "review"`): digests keep a concept ledger, `meta/concepts.jsonl`. A concept gets its page when enough reviews of different papers name it (`min_reviews`), with the references of all of them. Two new concept types, `resource` and `math-tool`, can be declared in `kb.toml`.
+- `distill ingest concepts recheck|apply|write` (review profile): find waiting names in earlier reviews, propose merges and splits for confirmation, write the opening paragraph and block of each concept page, and add outside links that were opened and checked.
 - `[types] labels` in `kb.toml` gives a type of the kit another display name.
 
 ### Changed

@@ -326,3 +326,52 @@ def test_a_draft_that_crashes_leaves_nothing_to_finalize(kb, monkeypatch):
 def test_the_method_keeps_its_paragraphs_and_code():
     claims, _ = review.check({"method": "First.\n\n## Head\n\n```\n# a comment\n```\nLast."}, ["text"], ["idea"])
     assert claims["method"] == "First.\n\nHead\n\n```\n# a comment\n```\nLast."
+
+
+def test_a_variant_line_goes_when_its_concept_is_merged_into_one_the_ledger_knows(kb):
+    zed = {**BENCH, "slug": "zed", "name": "Zed"}
+    gqa = {"slug": "gqa", "name": "GQA", "type": "idea", "definition": "Grouped query attention shares keys.", "variant_of": "bench"}
+    kb.digest(1, [_m("bench"), _m("gqa", about=True), _m("zed", "main")], [BENCH, gqa, zed])
+    kb.digest(2, [_m("bench"), _m("gqa"), _m("zed")])
+    assert "- [GQA](gqa.md)" in kb.page("bench")
+    (kb.root / "wiki" / "gqa.md").unlink()
+    (kb.root / "meta" / "aliases.tsv").write_text("gqa\tzed\n")
+    path = kb.root / "wiki" / "bench.md"
+    path.write_text(path.read_text().replace("(gqa.md)", "(zed.md)"))
+    kb.digest(3, [_m("zed")])                                       # does not name bench at all
+    assert "## Variants" not in kb.page("bench")
+
+
+def test_a_first_draft_that_crashes_cannot_be_finalized(kb, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(concept_pages, "updated", lambda *_a, **_k: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            kb.digest(1, [_m("bench")], [BENCH])
+    assert session.finalize(next(iter(kb.sessions))) == 1 and kb.pages() == {"theme-agents"}
+
+
+def test_a_long_question_does_not_gain_its_own_clipped_title(kb):
+    q = "How can a very long question that goes on and on and on be kept whole when its page title has to be clipped short?"
+    new = {"slug": "x", "name": q, "type": "question", "definition": "An open question.", "area": "agents"}
+    kb.digest(1, [_m("x", about=True)], [new])
+    kb.digest(2, [_m("x", about=True)], [new])
+    slug = next(s for s in kb.pages() if s.startswith("q-"))
+    kb.digest(3, [_m(slug)])
+    assert "Also called" not in kb.page(slug) and "also" not in concepts.load(str(kb.root)).concepts[slug]
+
+
+def test_a_formula_names_its_paper_and_a_figure_takes_its_place():
+    idea = {"type": "idea", "name": "X", "opening": "X is a thing.", "formula": {"latex": "a=b", "symbols": {"a": "one"}, "review": "paper-1"}}
+    titles = {"paper-1": "Ada #1"}
+    text = concept_pages.own_text(idea, titles)
+    assert "$$\na=b\n$$" in text and "From [Ada #1](paper-1.md)." in text
+    text = concept_pages.own_text({**idea, "figure": {"ref": "figure:a/p0001/1", "review": "paper-1", "page": 1}}, titles)
+    assert "![Figure](figure:a/p0001/1)" in text and "$$" not in text
+
+
+def test_a_rename_keeps_the_written_text_and_a_merge_keeps_the_targets():
+    led = concepts.Ledger({"a": {"name": "A", "opening": "Old.", "written": {"text": "1"}}, "b": {"name": "B", "opening": "Mine."}})
+    led.merge("a", "c")
+    assert led.concepts["c"]["opening"] == "Old." and led.concepts["c"]["written"] == {"text": "1"}
+    led.merge("c", "b")
+    assert led.concepts["b"]["opening"] == "Mine." and "written" not in led.concepts["b"]

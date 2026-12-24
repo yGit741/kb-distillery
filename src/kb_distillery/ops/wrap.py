@@ -24,6 +24,8 @@ INGEST = {
     ("finalize", None): ("digest", True),
     ("chat-digest", None): ("digest", True),
     ("backfill-authors", None): ("refine", False),
+    ("concepts", "apply"): ("refine", True),
+    ("concepts", "write"): ("refine", True),
     ("index-researcher", "finalize"): ("catalog", True),
     ("index-researcher", "relink"): ("refine", False),
 }
@@ -41,6 +43,7 @@ SUMMARY = {
     "backfill-authors": "authors and arXiv URLs ({n} pages)",
     "index-researcher": "{target} researcher profile",
     "apply": "{target} distill",
+    "concepts": "concept pages ({n} files)",
     "chat-digest": "{n} chat conversations",
 }
 
