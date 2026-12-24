@@ -67,7 +67,8 @@ export function MapCard({ host, concept: wanted, intro = HOME_INTRO }: { host: H
   const vault = useMemo(() => {
     const data = q.data;
     if (!data) return null;
-    const links = (data.links as { source: string; target: string }[]).map((l) => ({ source: l.source, target: l.target }));
+    // as in the graph, a review that only names a concept in passing gets no line
+    const links = (data.links as { source: string; target: string; kind?: string }[]).filter((l) => l.kind !== "mention").map((l) => ({ source: l.source, target: l.target }));
     return indexVault(data.nodes as GNode[], links);
   }, [q.data]);
   const concept = useMemo(() => (vault ? resolveConcept(vault, wanted ?? local, seed, publicOnly) : undefined), [vault, wanted, local, seed, publicOnly]);
