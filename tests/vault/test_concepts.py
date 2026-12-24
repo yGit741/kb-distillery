@@ -68,6 +68,19 @@ def test_merge_moves_names_and_mentions():
     ("SimCLR", "SimCLR is the name of a contrastive method.", []),
     ("Do LLMs reason?", "Do large language models reason?", []),
     ("Attention", "It weighs inputs.", []),
+    ("MS-COCO", "Microsoft Common Objects in Context (MS-COCO) is an image dataset.", []),
+    ("SimCLR", "SimCLR (a Simple Framework for Contrastive Learning of Visual Representations) is a method.", []),
+    ("SimCLR", "SimCLR (a method from a large lab) learns from images.", ["SimCLR"]),
 ])
 def test_acronyms_a_first_sentence_leaves_unexplained(title, text, missing):
     assert acronyms.unexplained(title, text) == missing
+
+
+def test_a_later_paper_did_not_introduce_what_an_earlier_one_deals_with():
+    led = concepts.Ledger({"x": {"type": "idea", "name": "X"}})
+    led.add_mention("x", "new", {"role": "main", "kind": "introduces", "source": "arxiv:2010.00747"})
+    assert led.settle_introduced() == []
+    led.add_mention("x", "old", {"role": "passing", "source": "arxiv:2005.10242"})
+    assert led.settle_introduced() == []                              # a revised paper may name later work
+    led.add_mention("x", "old", {"role": "main", "kind": "uses", "source": "arxiv:2005.10242"})
+    assert led.settle_introduced(["x"]) == ["new"] and led.mentions[("x", "new")]["kind"] == "uses"

@@ -168,6 +168,22 @@ class Ledger:
         if (self.concepts.get(new) or {}).get("variant_of") == new:
             del self.concepts[new]["variant_of"]
 
+    def settle_introduced(self, slugs=None):
+        """A paper did not introduce what an earlier paper already deals with: its mention becomes `uses`. Papers are
+        told apart by the month in their arXiv ids -> the reviews whose mention changed."""
+        def month(m):
+            hit = re.match(r"arxiv:(\d{4})\.", m.get("source") or "")
+            return int(hit.group(1)) if hit else None
+        changed = []
+        for slug in self.concepts if slugs is None else slugs:
+            rows = [m for m in self.of(slug) if m.get("role") == "main" and month(m) is not None]
+            first = min(map(month, rows), default=None)
+            for m in rows:
+                if m.get("kind") == "introduces" and month(m) > first:
+                    self.mentions[(slug, m["review"])]["kind"] = "uses"
+                    changed.append(m["review"])
+        return changed
+
     def rename_review(self, old, new):
         """A review page was renamed: its mentions follow it, unless the new page already has its own."""
         for (c, r) in [k for k in self.mentions if k[1] == old]:

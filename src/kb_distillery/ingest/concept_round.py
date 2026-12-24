@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 
-from kb_distillery.ingest import concept_pages, extract, review
+from kb_distillery.ingest import concept_links, concept_pages, extract, review
 from kb_distillery.ingest.concept_names import name_pattern, names_of, pattern_of, without_references  # noqa: F401
 from kb_distillery.ingest.paths import ROOT, wiki_titles
 from kb_distillery.vault import concepts as ledger_mod
@@ -43,7 +43,8 @@ What it is: {definition}
 Answer with one JSON object: {{"same": [{{"review": "<id>", "says": "<one plain English sentence on what this paper does
 with the concept or says about it, from the passages only>", "main": true or false, "kind": "introduces" or "uses",
 "quote": "<for main only: 6 to 30 words copied exactly from a passage>"}}]}}. `main` means that the paper explains,
-changes, tests or depends on the concept; else false. Leave out every paper that means something else, that only cites
+changes, tests or depends on the concept, and false when it only names it, also as a baseline or a setting.
+`introduces` means that THIS paper proposed the concept first, and a passage says so. Leave out every paper that means something else, that only cites
 a work with the name in its title, or where you cannot tell.
 
 {passages}"""
@@ -85,11 +86,7 @@ def texts_of(raws, root=None):
     """(the paper's pages, the post) of a review."""
     root = root or ROOT
     pages = review.paper_pages(os.path.join(root, raws[0])) if os.path.isfile(os.path.join(root, raws[0])) else []
-    for rel in raws[1:]:
-        p = os.path.join(root, rel)
-        if os.path.isfile(p) and os.path.splitext(p)[1].lower() in extract.TEXT_EXTS:
-            return pages, extract.text_clip(p) or ""
-    return pages, ""
+    return pages, "\n\n".join(review.posts_of(raws, root))
 
 
 def passages(pattern, pages, post):
@@ -249,7 +246,7 @@ def _open(x, led, reviews, checked):
 
 
 def _mentions(slug, asked, got, led, reviews):
-    rows, seen = [], set()
+    rows, seen, pattern = [], set(), pattern_of(slug, led.concepts.get(slug) or {})
     for x in got.get("same") if isinstance(got.get("same"), list) else []:
         r = x.get("review") if isinstance(x, dict) else None
         says = " ".join(str(x.get("says") or "").split()) if isinstance(x, dict) else ""
@@ -261,7 +258,8 @@ def _mentions(slug, asked, got, led, reviews):
             pages, _post = texts_of(reviews[r])
             page = review.find_page(x["quote"], pages)
             if page is not None:                                    # a main reference needs a quote the paper holds
-                row.update(role="main", kind="introduces" if x.get("kind") == "introduces" else "uses",
+                first = x.get("kind") == "introduces" and pattern and concept_links.brings(pattern, wiki_titles().get(r) or "", pages)
+                row.update(role="main", kind="introduces" if first else "uses",
                            quote=" ".join(x["quote"].split()), page=page)
         rows.append(row)
     return rows
@@ -381,6 +379,7 @@ def apply(accept="", reject=""):
             touched += new
             reviews += [m["review"] for s in new for m in led.of(s)]
     touched = [c for c in dict.fromkeys(touched) if c]
+    reviews += led.settle_introduced([c for c in touched if c in led.concepts])
     needed = ledger_mod.min_reviews()
     created = [s for s in led.concepts if s not in titles and led.qualifies(s, needed, titles)]
     titles.update({c: concept_pages.concept_name(c, led.concepts[c]) for c in created})

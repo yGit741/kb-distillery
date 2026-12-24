@@ -33,6 +33,42 @@ def _spells(words, letters):
     return w in _SKIP and _spells(rest, letters)
 
 
+def _in_brackets(acronym, sentence):
+    """Does the sentence give the long form in brackets, or the acronym in brackets after it (`Microsoft Common Objects
+    in Context (MS-COCO)`, `SimCLR (a Simple Framework for Contrastive Learning of ...)`)? There the letters may skip words."""
+    for m in re.finditer(r"\(([^()]*)\)", sentence):
+        before = [w.lower() for w in _CAPS.findall(sentence[:m.start()])][-12:]
+        inside = [w.lower() for w in _CAPS.findall(m.group(1))]
+        name = acronym.lower()
+        if name in inside and len(inside) <= 3:
+            longs = [before[i:] for i in range(len(before))]
+        elif name in before[-3:]:
+            longs = [inside[i:] for i in range(len(inside)) if all(w in _SKIP for w in inside[:i])]
+        else:
+            continue
+        for words in longs:
+            if len([w for w in words if w not in _SKIP]) >= 2 and words[0][0] == name[0] and _spells_loosely(words, name):
+                return True
+    return False
+
+
+def _spells_loosely(words, letters):
+    """Are the letters in these words in order, at least half of them at the start of a word?"""
+    best = {(0, 0)}                                    # (letters found, of them at a word's start)
+    for w in words:
+        new = set(best)
+        for found, starts in best:
+            at, n, s = 0, found, starts
+            while n < len(letters) and (k := w.find(letters[n], at)) >= 0:
+                if at == 0 and k:                      # a word that does not start with the letter gives none
+                    break
+                s += k == 0
+                n, at = n + 1, k + 1
+                new.add((n, s))
+        best = new
+    return any(n == len(letters) and s * 2 >= len(letters) for n, s in best)
+
+
 def first_sentence(text):
     m = re.search(r"(?<=[^\s.][^\s.])[.!?](?=\s+[A-Z\[$]|\s*$)", text.strip())
     return text.strip()[:m.end()] if m else text.strip()
@@ -48,4 +84,5 @@ def unexplained(title, text):
     own = {a.lower() for a in acr} | {a.lower() + "s" for a in acr}
     words = [w.lower() for w in _CAPS.findall(sentence)]
     words = [w for w in words if w not in own]
-    return [a for a in acr if not any(words[i] not in _SKIP and _spells(words[i:], a.lower()) for i in range(len(words)))]
+    return [a for a in acr if not any(words[i] not in _SKIP and _spells(words[i:], a.lower()) for i in range(len(words)))
+            and not _in_brackets(a, sentence)]

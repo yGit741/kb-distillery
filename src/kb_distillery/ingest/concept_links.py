@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 from kb_distillery.config import net
 from kb_distillery.ingest import source_records
+from kb_distillery.ingest.concept_names import MODEL, name_pattern, without_references
 
 MAX_LINKS = 5
 MAX_OPEN = 15                       # candidates opened per concept
@@ -22,13 +23,21 @@ NEAR = 260                          # characters between the name and an address
 TIMEOUT_S = 20
 URL = re.compile(r"(?:https?://|(?<![\w./@])(?=(?:www\.)?(?:github\.com|huggingface\.co)/))[^\s<>\"'{}|\\^`\])]+", re.I)
 ARXIV = re.compile(r"(?:arxiv[:.\s]*(?:org/(?:abs|pdf)/)?|abs/)\s*(\d{4}\.\d{4,5})", re.I)
-# "we introduce GSM8K, a dataset": the verb, at most five words, the name, and then no further noun
-INTRODUCES = re.compile(r"\b(?:we|paper|work|article|report)\b[^.]{0,60}?\b(?:introduc|present|propos|releas|creat|develop)\w*\s+(?:[\w-]+,?\s+){0,5}[\"'(“‘]?$", re.I)
+# "we introduce GSM8K, a dataset": the verb, at most five words, the name, and then no further noun. "We present X, a
+# version of CLIP" brings X and not CLIP: no such word stands in between, unless the new thing itself is called so ("a set for math called
+# GSM8K", but not "an adapter for the model called CLIP")
+INTRODUCES = re.compile(r"\b(?:we|paper|work|article|report)\b[^.]{0,60}?\b(?:introduc|present|propos|releas|creat|develop)\w*\s+"
+                        r"(?:(?:(?!(?:of|for|on|from|with|to|in|into|using|via|based|over|than|and|that|which|by)\b)[\w-]+,?\s+){0,5}"
+                        r"|(?:(?!\b(?:of|for|on|from|with|to|in|into|using|via|over|than|by|that|which)\s+(?:the|an?|this|our|existing)\b)[^.]){0,120}?"
+                        r"\b(?:called|named|dubbed|termed)\s+)[\"'(“‘]?$", re.I)
 NAMED_AFTER = re.compile(r"[\"')”’]*\s*(?:\([^)]{1,60}\)\s*)?(?:[,:;.(–—]|$|(?:a|an|the|which|that|as|to|is|for)\b)", re.I)
 LATER_WORK = re.compile(r"\b(?:survey|review|overview|revisit\w*|rethinking|tutorial|understanding|towards?)\b", re.I)
 # words a dataset's or model's address may hold besides the name; any other makes it something built from it
 SAME_THING = {"instruct", "base", "chat", "hf", "it", "dataset", "data", "bench", "benchmark", "test", "train", "main", "full", "mini",
               "small", "medium", "large", "preview", "math", "coder", "vl"}
+# and the words a repository's name may hold besides it ("open_clip" is CLIP, "bert_score" is not BERT)
+SAME_CODE = SAME_THING | {"official", "pytorch", "torch", "jax", "tf", "tensorflow", "keras", "code", "implementation", "release", "open", "python", "py",
+                          "repo", "model", "models", "lib", "library", "project", "paper", "src", "llm", "lm", "tools", "toolkit"}
 ORDER = {"paper": 0, "code": 1, "dataset": 2, "model": 2, "project": 3}
 
 
@@ -110,7 +119,7 @@ def open_page(url, get=None, failed=None):
     return {"title": title, "about": meta("citation_abstract", "og:description", "description"), "url": final}
 
 
-def is_itself(names, url):
+def is_itself(names, url, others=SAME_THING):
     """Is this dataset or model the named one, not something built from it (`Llama-3-Nemotron` is no Llama)?"""
     tokens = [t for t in re.split(r"[^a-z0-9]+", urlparse(url).path.rsplit("/", 1)[-1].lower()) if t]
     for name in names:
@@ -120,25 +129,22 @@ def is_itself(names, url):
                 run = "".join(tokens[i:j])
                 if key and run.startswith(key) and re.fullmatch(r"(?:\d+[a-z]?)?", run[len(key):]):
                     rest = [t for t in tokens[:i] + tokens[j:] if not any(c.isdigit() for c in t)]
-                    if set(rest) <= SAME_THING:
+                    if set(rest) <= others:
                         return True
     return False
 
 
-def _named_in(pattern, names, url, page, kind):
-    """Is this page about the concept? A repository says so in its address or title, a dataset or
-    model in its address, a project page in its title, a paper in its title or, as the thing it introduces, in its abstract."""
-    path = re.sub(r"[^a-z0-9]+", "", urlparse(url).path.rsplit("/", 1)[-1].lower())
-    keys = [k for k in (re.sub(r"[^a-z0-9]+", "", n.lower()) for n in names) if len(k) > 3]
+def _named_in(pattern, names, url, page, kind, resource=False):
+    """Is this page about the concept? A repository, a dataset or a model says so in its address, a paper as the thing it
+    introduces, the site of a dataset or model by starting its title with the name. A page that only has a method's name
+    in its title is somebody's text about it."""
     if kind in ("dataset", "model"):
         return is_itself(names, url)
-    if kind == "code" and any(path.startswith(k) or path.endswith(k) for k in keys):
-        return True
-    if pattern.search(page["title"]):
-        return True
+    if kind == "code":
+        return is_itself([n for n in names if len(_bare(n)) > 3], url, SAME_CODE)
     if kind == "paper":
         return introduces(pattern, page)
-    return False
+    return resource and bool(pattern.match(page["title"]))
 
 
 def introduces(pattern, page):
@@ -148,17 +154,28 @@ def introduces(pattern, page):
     if LATER_WORK.search(title):
         return False
     m = pattern.match(title)
-    if m and re.match(r"\s*(?:\([^)]*\)\s*)?:", title[m.end():]):
+    if m and re.match(r"\s*(?:\([^)]*\)\s*)?(?::|$)", title[m.end():]):
         return True
     return any(INTRODUCES.search(s[:m.start()]) and NAMED_AFTER.match(s[m.end():])
                for s in re.split(r"(?<=[.!?])\s+", page["about"]) for m in pattern.finditer(s))
 
 
-def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()):
+def brings(pattern, title, pages):
+    """Does a reviewed paper introduce the concept, by its title and first three pages? A digest's word for it is not enough."""
+    return introduces(pattern, {"title": title.split(" \u2013 ", 1)[-1], "about": " ".join(without_references(pages)[:3])})
+
+
+def find(concept, names, pattern, papers, own=(), get=None, records=None, was=(), own_papers=()):
     """The concept's links, [{label, url, note}], at most MAX_LINKS. `papers`: the pages of its reviewed papers;
-    `own`: the ids (`arxiv:…`) of reviewed papers that introduce it; `records(ids)`: their public records;
+    `own`: the ids (`arxiv:…`) of reviewed papers that introduce it, `own_papers` their pages; `records(ids)`: their public records;
     `was`: the links it has now. When something could not be reached, one of those that was not refuted stays."""
     records = records or _records
+    resource = concept.get("type") == "resource"
+    if concept.get("resource") == MODEL:                      # the report of one version is not where the family comes from
+        pattern_own = name_pattern([concept.get("name") or names[0]]) or pattern
+    else:
+        pattern_own = pattern
+    theirs = set(candidates(pattern, own_papers))
     own_urls = [f"https://arxiv.org/abs/{i[6:]}" if i.startswith("arxiv:") else f"https://doi.org/{i[4:]}" for i in own]
     found, seen, failed, opened = [], set(), set(), 0
 
@@ -170,10 +187,11 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
         seen.add(url)
         opened += 1
         page = open_page(url, get, failed)
-        if page is None or not (given or _named_in(pattern, names, url, page, kind)):
+        if page is None or not (given or _named_in(pattern_own, names, url, page, kind, resource)
+                                or kind == "project" and url in theirs and pattern_own.search(page["title"])):
             return None
         row = {"kind": kind, "url": url, "title": page["title"], "official": official,
-               "origin": kind == "paper" and (given or introduces(pattern, page))}
+               "origin": kind == "paper" and (given or introduces(pattern_own, page))}
         found.append(row)
         return row
 
@@ -193,7 +211,7 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
             add(_tidy(u), official=True, given=True)
         for u in [*(f"https://huggingface.co/datasets/{d}" for d in rec.get("datasets") or []),
                   *(f"https://huggingface.co/{m}" for m in rec.get("models") or [])]:
-            if concept.get("type") == "resource":
+            if resource:
                 add(u, official=False)
     for u in [u for u in printed if kind_of(u) != "paper"]:
         add(u)
@@ -201,13 +219,17 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
     for x in found:                         # the authors' own upload: theirs in name, or printed in the paper that brings it
         if x["kind"] in ("dataset", "model"):
             parts = [p for p in urlparse(x["url"]).path.lower().split("/") if p and p != "datasets"]
-            x["official"] = parts[0] in owners or bool(own) and x["url"] in printed
+            x["official"] = parts[0] in owners or bool(own) and x["url"] in printed or _bare(parts[0]) == _bare(concept.get("name"))
     new = _pick(found)
     if failed:
         have = {x["url"] for x in new}
-        kept = [x for x in was if x["url"] not in have and (x["url"] not in seen or x["url"] in failed)]
+        kept = [x for x in was if x["url"] not in have and (x["url"] in failed or x["url"] not in seen and kind_of(x["url"]) in ("code", "dataset", "model"))]
         new = [x for x in new if x["label"] not in {k["label"] for k in kept}] + kept       # no second "Code" beside the one it had
     return new[:MAX_LINKS]
+
+
+def _bare(name):
+    return re.sub(r"[^a-z0-9]+", "", str(name or "").lower())
 
 
 def _pick(found):

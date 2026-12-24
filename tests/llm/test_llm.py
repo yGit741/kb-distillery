@@ -449,6 +449,8 @@ def test_fable_priced():
 @pytest.mark.parametrize("text,want", [
     ('{"a": 1}', {"a": 1}),
     ('Sure!\n```json\n{"a": {"b": [1, 2]}}\n```\nDone.', {"a": {"b": [1, 2]}}),
+    ('{"a": [1, 2,],\n}', {"a": [1, 2]}),
+    (r'{"tex": "x_{1,}, \"q\",]",}', {"tex": 'x_{1,}, "q",]'}),
     ("no json here", None),
     ("{broken", None),
     ("[1, 2]", None),

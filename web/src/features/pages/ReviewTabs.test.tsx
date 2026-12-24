@@ -117,4 +117,13 @@ describe("postText", () => {
     expect(postText("- item <!-- src -->\n- next")).toBe("- item <!-- src -->\n- next");
     expect(postText("write <!-- for a comment, then a --> b")).toBe("write <!-- for a comment, then a --> b");
   });
+
+  it("shows both posts of a paper that was reviewed twice", () =>
+    withFlag("ui.review-page", true, async () => {
+      const second = "raw/web-clips/review-700-post.md";
+      const calls: string[] = [];
+      open(detail({ frontmatter: { type: "paper", review: "609", raw: [PDF, POST, second] } }), {}, calls);
+      fireEvent.click(await screen.findByRole("tab", { name: "Dana's Post" }));
+      await waitFor(() => expect(calls).toEqual([`text ${POST}`, `text ${second}`]));
+    }));
 });

@@ -7,6 +7,7 @@ import pytest
 
 from kb_distillery import llm
 from kb_distillery.ingest import concept_links, concept_pages, concept_round, concept_write, paths, review
+from kb_distillery.ingest.concept_names import name_pattern
 from kb_distillery.vault import concepts
 from tests.ingest.test_review_digest import BENCH, Q, _m, kb  # noqa: F401  (kb is a fixture)
 
@@ -404,3 +405,69 @@ def test_a_kept_merge_turns_round_when_the_other_name_got_the_page(lab):
     lab.answers += [NOTHING] * 4
     concept_round.recheck()
     assert [(x["from"], x["into"]) for x in _items(lab) if x["do"] == "merge"] == [("other", "bench")]
+
+
+def test_a_model_built_from_a_concept_is_not_its_original_paper():
+    about = "To this end, we present PubMedCLIP, a fine-tuned version of CLIP for the medical domain."
+    p = concept_round.name_pattern(["CLIP"])
+    assert not concept_links.introduces(p, {"title": "Does CLIP help?", "about": about})
+    assert concept_links.introduces(p, {"title": "T", "about": "We propose a new method for images and text called CLIP."})
+
+
+def test_the_report_of_one_version_is_not_where_a_family_comes_from():
+    url = "https://arxiv.org/abs/2505.09388"
+    names, pages = ["Qwen", "Qwen3-1.7B"], {url: ("Qwen3 Technical Report", "In this work, we present Qwen3, the latest version of the family.")}
+    concept = {"type": "resource", "resource": "model", "name": "Qwen"}
+    pattern = concept_round.name_pattern(names, versions=True)
+    papers = [["We train Qwen3-1.7B (arXiv:2505.09388)."]]
+    assert concept_links.find(concept, names, pattern, papers, get=_web(pages), records=lambda _c: {}) == []
+
+
+def test_text_about_a_method_is_not_its_project_page_and_a_repository_must_carry_its_name():
+    pages = {"https://example.com/grokking": ("Grokking grokking", ""), "https://github.com/octocat/align": ("octocat/align: grokking code", "")}
+    papers = [["On grokking see https://example.com/grokking and https://github.com/octocat/align ."]]
+    names = ["Grokking"]
+    args = ({"type": "idea", "name": "Grokking"}, names, concept_round.name_pattern(names), papers)
+    assert concept_links.find(*args, get=_web(pages), records=lambda _c: {}) == []
+    got = concept_links.find(*args, get=_web(pages), records=lambda _c: {}, own_papers=papers)
+    assert [x["label"] for x in got] == ["Project page"]
+
+
+def test_a_wrong_original_paper_does_not_come_back_when_another_page_fails():
+    was = [{"label": "Original paper", "url": "https://arxiv.org/abs/2010.00747", "note": "x"}]
+    assert _find({}, {}, was=was) == []
+
+
+def test_recheck_believes_introduces_only_when_the_paper_says_so(lab):
+    for n in (1, 2):
+        lab.digest(n, [_m("bench")], [BENCH])
+    led = concepts.load(concept_round.ROOT)
+    r = lab.review(1)
+    page = concept_round.texts_of(concept_round.reviews_of()[r])[0][0]
+    quote = " ".join(page.split()[:8])
+    rows = concept_round._mentions("bench", [r], {"same": [{"review": r, "says": "It.", "main": True, "kind": "introduces", "quote": quote}]},
+                                   led, concept_round.reviews_of())
+    assert rows[0]["role"] == "main" and rows[0]["kind"] == "uses"
+
+
+def test_the_writer_sees_where_a_paper_may_print_an_item():
+    pages = ["Intro.", "We test on Bench. Example: how many legs has a chair? Answer: 4."]
+    got = concept_write.example_passages(concept_round.name_pattern(["Bench"]), pages)
+    assert len(got) == 1 and "how many legs" in got[0] and got[0].startswith("[page 2")
+
+
+def test_a_new_thing_for_a_known_one_does_not_introduce_the_known_one():
+    clip, gsm = name_pattern(["CLIP"]), name_pattern(["GSM8K"])
+    def says(p, text):
+        return concept_links.introduces(p, {"title": "T", "about": text})
+    assert not says(clip, "We propose an adapter for the vision-language model called CLIP.")
+    assert not says(clip, "We introduce a benchmark based on a dataset named CLIP.")
+    assert says(gsm, "We introduce a set for grade school math called GSM8K, with answers.")
+
+
+def test_a_repository_built_on_the_concept_is_not_its_code():
+    page = {"title": "x", "about": "", "url": ""}
+    def ok(name, repo):
+        return concept_links._named_in(name_pattern([name]), [name], f"https://github.com/{repo}", page, "code")
+    assert ok("CLIP", "openai/CLIP") and ok("CLIP", "mlfoundations/open_clip") and ok("SimCLR", "x/simclr-pytorch")
+    assert not ok("BERT", "x/bert_score") and not ok("CLIP", "x/clip-adapter")

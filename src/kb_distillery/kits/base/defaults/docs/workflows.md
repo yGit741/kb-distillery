@@ -143,14 +143,19 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
 - **Outside links.** `concepts write` also fills "External links", at most 5, without a model: the original paper, code,
   dataset, model or project page. Candidates are addresses printed near the concept's name in the reviewed papers and
   what the public record of its original paper lists. Each is opened, and kept only when the page names the concept.
-  Code counts as official only when that record lists it. `--no-links` opens nothing; a link you add stays.
+  A repository must carry the concept's name, and
+  a method gets a project page only from the paper that introduced it. Code counts as official only when that record lists it. `--no-links` opens nothing; a link you add stays.
 - **Recheck round.** After a batch, `ingest concepts recheck` looks for every name of the ledger, with a page or without,
   in the text of the reviews that did not mention it (not in their reference lists), asks whether each hit means the same thing, and proposes merges (one concept, two names) and splits (one name, two
   meanings) in `.local/concepts/proposal.json`. `ingest concepts apply` records the mentions it found and creates the pages
   that now meet the bar; merges and splits need `--accept g3,s5`, and `--reject` remembers a no. When both concepts have a
   page, merge the pages by hand and add a line to `meta/aliases.tsv`.
 - **Review page.** A summary, the reviewer's take, how it works, what it found (one table, one figure), limits,
-  connected pages (then the names without a page) and links printed in the paper.
+  connected pages (then the names without a page) and links printed in the paper; about 400 words before the connected
+  pages. A paper that was reviewed twice has one row (the paper, then both posts) and one page, with both numbers in its title.
+- **Label ideas.** A digest may set aside up to 3 labels that would be useful for coloring or filtering the graph and that
+  no field holds yet ("modality: speech"), in `meta/label-ideas.jsonl`. No page, graph or lint rule reads them;
+  `ingest concepts labels` lists them with how many reviews have each, to choose from later.
 - **Graph.** It opens on the reviews with the ideas and questions they share, colored by area; the other types (resources,
   math tools, area pages) are one click away in the type bar. A line joins a review and a concept only for a main
   reference; a passing mention stays a link on the pages, and counts as one in
