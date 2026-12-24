@@ -267,6 +267,8 @@ def test_only_the_paper_that_brings_a_concept_is_its_original_paper(title, about
     ("Direct preference optimization", "We introduce Multi-Image Augmented Direct Preference Optimization (MIA-DPO), a method.", False),
     ("Self-attention", "In this paper, we present focal self-attention, a new mechanism.", False),
     ("Mixture of Experts", "We present OctoMoE, a strong Mixture of Experts (MoE) language model.", False),
+    ("Self-attention", "We propose an adapter for the mechanism called self-attention.", False),
+    ("Self-attention", "We introduce a faster variant of the mechanism called self-attention.", False),
     ("Self-attention", "We propose a new method called self-attention, which relates positions.", True),
     ("Direct preference optimization", "We introduce the novel approach Direct Preference Optimization (DPO).", True)])
 def test_the_paper_of_a_version_is_not_the_original_paper_of_the_idea(name, about, ok):

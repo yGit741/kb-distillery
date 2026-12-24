@@ -3,7 +3,7 @@ import re
 
 _CAPS = re.compile(r"[A-Za-z0-9]+")
 _NAMES_IT = re.compile(r"\b(?:stands for|short for|is the name of|refers to|is named after|no (?:official|full) (?:name|expansion))\b", re.I)
-_X = re.compile(r"^(?:cross|ex)(?=.)|^cross$")                 # an X stands for them: Cross-Covariance Image Transformer (XCiT)
+_X = re.compile(r"^cross")                                     # an X stands for it: Cross-Covariance Image Transformer (XCiT)
 _SKIP = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with", "via"}
 
 

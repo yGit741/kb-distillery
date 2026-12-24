@@ -33,7 +33,9 @@ INTRODUCES = re.compile(r"\b(?:we|paper|work|article|report)\b[^.]{0,60}?\b(?:in
 # an idea's name is made of common words, so any word before it makes it another idea ("we introduce focal self-attention"): only these may
 _PLAIN = "|".join("a an the new novel simple general generic our method technique approach framework algorithm concept idea notion paradigm of".split())
 INTRODUCES_IDEA = re.compile(r"\b(?:we|paper|work|article|report)\b[^.]{0,60}?\b(?:introduc|present|propos|releas|creat|develop)\w*\s+"
-                             rf"(?:(?:(?:{_PLAIN})\s+){{0,6}}|[^.]{{0,120}}?\b(?:called|named|dubbed|termed)\s+)[\"'(\u201c\u2018]?$", re.I)
+                             rf"(?:(?:(?:{_PLAIN})\s+){{0,6}}"
+                             r"|(?:(?!\b(?:of|for|on|from|with|to|in|into|using|via|over|than|by|that|which)\s+(?:the|an?|this|our|existing)\b)[^.]){0,120}?"
+                             r"\b(?:called|named|dubbed|termed)\s+)[\"'(\u201c\u2018]?$", re.I)
 NAMED_AFTER = re.compile(r"[\"')”’]*\s*(?:\([^)]{1,60}\)\s*)?(?:[,:;.(–—]|$|(?:a|an|the|which|that|as|to|is|for)\b)", re.I)
 LATER_WORK = re.compile(r"\b(?:survey|review|overview|revisit\w*|rethinking|tutorial|understanding|towards?)\b", re.I)
 # words a dataset's or model's address may hold besides the name; any other makes it something built from it
