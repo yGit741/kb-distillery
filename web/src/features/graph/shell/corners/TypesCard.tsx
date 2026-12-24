@@ -12,6 +12,8 @@ interface Props {
   concepts: readonly TypeRow[];
   /** sources, with the collections folded in */
   sources: readonly TypeRow[];
+  /** a source type goes by the name the kb gave it (a kb of reviews: "Reviews", not "Papers") */
+  ownNames?: boolean;
   /** show (on) or hide every one of these types */
   onToggle: (types: readonly string[], on: boolean) => void;
   /** what to call to put the drawn types back exactly as they are now (a double click takes its first click back) */
@@ -33,7 +35,7 @@ const GROUP = "flex h-6 min-w-0 max-w-full items-center overflow-x-auto [scrollb
  * counts, concepts to the left and sources to the right, the divider staying at the centre of the screen.
  * A double click on a name folds the card and leaves the types as they were before it. A dimmed name is a type that is hidden (sources are by default). Types that share an icon are one name with their counts summed; pressing a name hides or shows all of them.
  */
-export function TypesCard({ concepts, sources, onToggle, keep, onSpot }: Props) {
+export function TypesCard({ concepts, sources, ownNames, onToggle, keep, onSpot }: Props) {
   const MS = useReducedMotion() ? 0 : FULL_MS;
   const open = useCorners((s) => s.order.includes("types"));
   const toggle = useCorners((s) => s.toggle);
@@ -62,7 +64,7 @@ export function TypesCard({ concepts, sources, onToggle, keep, onSpot }: Props) 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on folding only
   }, [open]);
   const conceptGroups = useMemo(() => groupTypes(concepts), [concepts]);
-  const sourceGroups = useMemo(() => groupTypes(sources), [sources]);
+  const sourceGroups = useMemo(() => groupTypes(sources, ownNames), [sources, ownNames]);
   if (!conceptGroups.length && !sourceGroups.length) return null;
   const both = conceptGroups.length > 0 && sourceGroups.length > 0;
 

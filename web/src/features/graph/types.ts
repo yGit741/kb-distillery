@@ -131,7 +131,8 @@ export function toModel(snap: GraphSnapshot): GraphModel {
       : {}),
     nodes: snap.nodes,
     kbs: snap.kbs ?? [],
-    links: snap.links.map((l) => ({
+    // a review that only names a concept in passing: the pages link, the graph draws no line
+    links: snap.links.filter((l) => l.kind !== "mention").map((l) => ({
       source: l.source,
       target: l.target,
       kind: l.kind === "related" || l.kind === "book" ? l.kind : "wikilink",

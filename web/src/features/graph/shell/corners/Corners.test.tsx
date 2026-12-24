@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DataSourceProvider, type DataSource } from "@/api";
 import { withFlag } from "@/flags/testing";
@@ -406,6 +406,21 @@ describe("legends", () => {
     const shown = useGraphUi.getState().shownTypes;
     expect(shown?.has("company")).toBe(false);
     expect(shown?.has("role")).toBe(true);
+  });
+
+  it("a kb of reviews lists the reviews too, and switching a type on keeps them drawn", async () => {
+    const own = parseSchema({ types: [{ id: "topic", label: "Topic", layer: "concept" }, { id: "idea", label: "Idea", layer: "concept" }, { id: "resource", label: "Resource", layer: "concept" }, { id: "paper", label: "Review", layer: "source" }], default_visible: ["topic", "idea"], start_types: ["idea", "paper"] });
+    const pages = [{ ...sampleNodes[0]!, id: "t1", type: "topic", layer: "concept" as const }, { ...sampleNodes[0]!, id: "i1", type: "idea", layer: "concept" as const }, { ...sampleNodes[0]!, id: "x1", type: "resource", layer: "concept" as const }, { ...sampleNodes[0]!, id: "p1", type: "paper", layer: "source" as const }];
+    mount(fakeServer(), { nodes: pages, visible: new Set(["i1", "p1"]), schema: own, shownTypes: new Set(["idea", "paper"]) });
+    await userEvent.click(screen.getByRole("button", { name: /show page types/i }));
+    moveAway();
+    expect(screen.getByRole("button", { name: /^Review/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: /^Resource/ }));
+    expect([...useGraphUi.getState().shownTypes!].sort()).toEqual(["idea", "paper", "resource"]);
+    // with every concept type hidden their names stay in the bar, to bring them back
+    cleanup();
+    mount(fakeServer(), { nodes: pages, visible: new Set(["p1"]), schema: own, shownTypes: new Set(["paper"]) });
+    expect(screen.getByRole("button", { name: /^Idea/, hidden: true })).toBeInTheDocument();
   });
 
   it("two clicks on the same spot open and close the colour legend, and never hide the name under the pointer", async () => {

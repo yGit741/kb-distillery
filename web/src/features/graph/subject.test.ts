@@ -1,9 +1,11 @@
 import { buildNeighborMap } from "./graphData";
+import { CALM_STORY, storyById, storyTypes } from "./lab/views";
 import { parseSchema } from "./schema";
 import { DEFAULT_PREFS, useGraphUi } from "./store";
 import { withFlag } from "@/flags/testing";
 import { applySubject, colourFor, settledColour, sideOffset, sourceCounts, subjectOf, subjectWord, typesFor } from "./subject";
 import { node } from "./fixtures";
+import { toModel } from "./types";
 
 const schema = parseSchema({
   types: [
@@ -167,4 +169,36 @@ describe("the Health view (flag knowledge-health)", () => {
         expect(applySubject("concepts", schema, new Set(["topic", "idea"]))).toBe(true);
         expect(useGraphUi.getState().colorBy).toBe("area");
       }));
+});
+
+describe("a kb of reviews", () => {
+  const reviews = parseSchema({
+    types: [
+      { id: "idea", label: "Idea", layer: "concept" },
+      { id: "resource", label: "Resource", layer: "concept" },
+      { id: "paper", label: "Review", layer: "source" },
+    ],
+    default_visible: ["idea"],
+    start_types: ["idea", "paper"],
+  });
+  it("opens on reviews and concepts together, and calls that Concepts", () => {
+    const open = storyTypes(storyById(CALM_STORY), reviews)!;
+    expect([...open]).toEqual(["idea", "paper"]);
+    expect(subjectOf(reviews, open)).toBe("concepts");
+    expect(subjectOf(reviews, new Set(["paper"]))).toBe("sources");
+    expect([...typesFor("concepts", reviews, new Set(["paper"]))]).toEqual(["idea", "paper"]);
+    expect([...typesFor("sources", reviews, open)]).toEqual(["paper"]);
+    // every type switched on is still this view, and the types chosen by hand stay
+    expect(subjectOf(reviews, null)).toBe("concepts");
+    expect([...typesFor("concepts", reviews, new Set(["idea", "resource"]))]).toEqual(["idea", "resource", "paper"]);
+  });
+  it("draws no line for a passing mention", () => {
+    const link = (target: string, kind: string) => ({ source: "p", target, kind });
+    const snap = { nodes: [], links: [link("a", "wikilink"), link("b", "mention")], concept_links: [], schema: {} } as unknown as Parameters<typeof toModel>[0];
+    expect(toModel(snap).links.map((l) => l.target)).toEqual(["a"]);
+  });
+  it("changes nothing where the kb names no opening types", () => {
+    expect(schema.startTypes).toBeUndefined();
+    expect([...storyTypes(storyById(CALM_STORY), schema)!]).toEqual(["topic", "idea"]);
+  });
 });

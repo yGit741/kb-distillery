@@ -13,6 +13,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Changed
 
 - Review profile: a shorter review page, and concept pages made of an opening paragraph, one block by type and references. Knowledge bases without the profile digest as before.
+- Review profile: the graph opens on reviews, ideas and questions together, and draws a line only for a main reference.
 
 ### Removed
 

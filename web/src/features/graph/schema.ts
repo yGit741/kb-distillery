@@ -11,6 +11,8 @@ export interface GraphSchema {
   types: TypeInfo[];
   /** The types drawn when the graph opens: the concept layer, minus people. */
   defaultVisible: string[];
+  /** A kb of reviews: the types its graph opens on, reviews and concepts together (absent in any other kb). */
+  startTypes?: string[];
   depths: readonly string[];
 }
 
@@ -33,7 +35,8 @@ export function parseSchema(raw: unknown): GraphSchema {
     for (const layer of LAYERS) for (const id of LAYER_TYPES[layer]) types.push({ id, label: title(id), layer });
   }
   const dv = isObj(raw) && Array.isArray(raw["default_visible"]) ? (raw["default_visible"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
-  return { types, defaultVisible: dv.length ? dv : FALLBACK_DEFAULT_VISIBLE, depths: DEPTHS };
+  const start = isObj(raw) && Array.isArray(raw["start_types"]) ? (raw["start_types"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+  return { types, ...(start.length ? { startTypes: start } : {}), defaultVisible: dv.length ? dv : FALLBACK_DEFAULT_VISIBLE, depths: DEPTHS };
 }
 
 /**
@@ -70,6 +73,7 @@ export const typeLabel = (schema: GraphSchema, id: string): string =>
  * default is the whole concept layer, so leaving a view never draws an empty graph.
  */
 export function defaultTypes(schema: GraphSchema, nodes: readonly { type: string }[]): Set<string> {
+  if (schema.startTypes) return new Set(schema.startTypes);
   const defaults = new Set(schema.defaultVisible);
   if (nodes.length && !nodes.some((n) => defaults.has(n.type))) return new Set(schema.types.filter((t) => t.layer === "concept").map((t) => t.id));
   return defaults;

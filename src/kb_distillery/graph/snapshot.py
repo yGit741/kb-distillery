@@ -13,7 +13,7 @@ META_DIR = os.path.join(vault_root(), "meta")
 from kb_distillery.vault.books import DIGESTED, coverage, parse_partition
 from kb_distillery.vault.graph import inbound_index, outbound_links
 from kb_distillery.search.semfind import load_pages
-from kb_distillery.vault import frontmatter
+from kb_distillery.vault import concepts, frontmatter
 from kb_distillery.vault import links as page_links
 from kb_distillery.vault.schema import LAYER_OF
 
@@ -134,6 +134,17 @@ def _part_info(fm):
             "section": str(fm.get("section") or "")}
 
 
+def _passing(root):
+    """{concept, review} pairs of a review kb whose review only names the concept: their link has the kind `mention`,
+    which counts like any link and is not drawn."""
+    try:
+        ledger = concepts.load(root)
+    except concepts.LedgerError as e:
+        print(f"graph: {e}; every link is drawn", file=sys.stderr)
+        return set()
+    return {frozenset(pair) for pair, m in ledger.mentions.items() if m.get("role") != "main"}
+
+
 def _etag(pages, root=ROOT):
     parts = []
     for slug in sorted(pages):
@@ -200,6 +211,8 @@ def build_graph_snapshot(layer=None, view=None, relations=None):
     layer_of = view.types.layer_of if view else LAYER_OF
     kb_id = view.id if view else _active_id()
     pages = load_pages(root)
+    review = concepts.review_kb(root)
+    passing = _passing(root) if review else set()
     inbound = inbound_index(pages)
     dates = _dates_for(root)
     if not dates and os.environ.get(DATES_ENV):   # a share build's export has no history: its dates come in a file
@@ -266,21 +279,26 @@ def build_graph_snapshot(layer=None, view=None, relations=None):
                 continue
             link_keys.add(key)
             kind = "related" if target in _related_set(fm) and target not in _wikilink_set(text) else "wikilink"
+            if frozenset((slug, target)) in passing:
+                kind = "mention"
             links.append({"source": slug, "target": target, "kind": kind})
         book = str(fm.get("book") or "") if fm.get("type") == "part" else ""
         if book in pages and (slug, book) not in link_keys:      # a part always hangs off its book
             link_keys.add((slug, book))
             links.append({"source": slug, "target": book, "kind": "book"})
 
+    etag = _etag(pages, root)
+    if review:      # the lines also follow the ledger
+        etag = hashlib.sha1(f"{etag}|{concepts.digest(root)}".encode()).hexdigest()[:16]
     snap = {
         "generated_at": _now(),
-        "etag": _etag(pages, root),
+        "etag": etag,
         "node_count": len(nodes),
         "link_count": len(links),
         "nodes": nodes,
         "links": links,
-        "schema": _schema(view.types if view else None),
-        "concept_links": concept_links(nodes, links),
+        "schema": _schema(view.types if view else None, review),
+        "concept_links": concept_links(nodes, [x for x in links if x["kind"] != "mention"]),
         "facets": {
             "types": sorted(types),
             "maturities": sorted(maturities),
@@ -339,9 +357,9 @@ def _relations(pages, nodes, links, concept, root, view=None):
     return relations.build(pages, nodes, links, concept, config, root)
 
 
-def _schema(types=None):
+def _schema(types=None, review=False):
     from kb_distillery.graph.schema import schema_payload
-    return schema_payload(types)
+    return schema_payload(types, review)
 
 
 def _active_id():
@@ -404,6 +422,7 @@ def merge_snapshots(snaps):
     first = snaps[0][1]["schema"] if snaps else {}
     schema_ = {**first, "layers": list(layer_types.values()), "types": type_rows,
                "default_visible": sorted(visible)}
+    schema_.pop("start_types", None)            # one kb's opening view, not that of several together
     for key in ("source", "collection", "concept"):
         schema_[f"{key}_types"] = sorted(t["id"] for t in type_rows if t["layer"] == key)
     out = {

@@ -59,10 +59,13 @@ def declared_types(cfg=None):
     return [t for t in TYPES if t in have]
 
 
-def review_kb():
-    """Does the active kb digest with the review profile?"""
+def review_kb(root=None):
+    """Does the active kb, or the one in `root`, digest with the review profile?"""
     from kb_distillery.config import kb as kbconfig
-    cfg = kbconfig.current()
+    try:
+        cfg = kbconfig.load_dir(root, strict=False) if root else kbconfig.current()
+    except kbconfig.KbConfigError:
+        return False
     return bool(cfg) and cfg.section("digest").get("profile") == "review"
 
 
