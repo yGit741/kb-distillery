@@ -66,7 +66,8 @@ Answer with one JSON object:
   the concept is and, when its name is or holds an acronym, gives the full name ("CLIP (Contrastive Language-Image
   Pre-training) is a model that ..."). When a name has no official long form, say what it refers to ("SimCLR is the name
   of a method ..."); never invent one. Spell out every other acronym where it first appears. Do not name the reviewer
-  or list the reviews: the references follow below the text.
+  or list the reviews: the references follow below the text. Never write about this page or about what the sources leave
+  out: a part they say nothing about comes from general knowledge, or is left out.
 {block}
 
 The reviews that deal with it:

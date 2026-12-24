@@ -26,6 +26,7 @@ to ("SimCLR is the name of a method …") and never invent one. Leave exact quot
     their spirit, at most 25 words, in English only (translate a phrase you quote).
   - `liked`: what {reviewer} praised (0 to 2 items). `doubts`: their reservations (0 to 2). `own_work`: experience or
     experiments of {reviewer} or a co-reviewer that the post brings in (0 to 2). At most 15 words an item. Leave a list empty when the post has none.
+  Never use he, she, his or her for the reviewer: write the judgement itself ("The explanations are hand-waving").
 - `summary`: one paragraph: the problem, what the paper does about it, the main result; at most 65 words.
 - `method`: how it works: the core idea in plain words, at most 95 words; leave
   out settings, dataset sizes and training details unless the idea needs them.

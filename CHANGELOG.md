@@ -8,12 +8,15 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 - Review profile (`[digest] profile = "review"`): digests keep a concept ledger, `meta/concepts.jsonl`. A concept gets its page when enough reviews of different papers name it (`min_reviews`), with the references of all of them. Two new concept types, `resource` and `math-tool`, can be declared in `kb.toml`.
 - `distill ingest concepts recheck|apply|write` (review profile): find known names in the reviews that did not mention them, propose merges and splits for confirmation, write the opening paragraph and block of each concept page, and add outside links that were opened and checked.
+- Review profile: a digest may set aside up to 3 labels that would be useful for coloring or filtering the graph, in `meta/label-ideas.jsonl`; `distill ingest concepts labels` lists them with how many reviews have each. Nothing else reads them.
+- Review profile: one page for a paper that was reviewed twice (a series row with the paper and both posts).
 - `[types] labels` in `kb.toml` gives a type of the kit another display name.
 
 ### Changed
 
 - Review profile: a shorter review page, and concept pages made of an opening paragraph, one block by type and references. Knowledge bases without the profile digest as before.
 - Review profile: the graph opens on reviews, ideas and questions together, and draws a line only for a main reference.
+- Figures whose record holds no caption take the one printed next to them in the transcript.
 
 ### Removed
 
