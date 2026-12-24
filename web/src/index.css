@@ -121,6 +121,8 @@
 .kb-prose h1 { font-size: 1.5rem; } .kb-prose h2 { font-size: 1.25rem; } .kb-prose h3 { font-size: 1.1rem; }
 .kb-prose ul { list-style: disc; padding-inline-start: 1.5rem; } .kb-prose ol { list-style: decimal; padding-inline-start: 1.5rem; }
 .kb-prose pre, .kb-prose code, .kb-prose .katex-display { direction: ltr; text-align: left; unicode-bidi: isolate; }
+/* A post kept line by line: a Hebrew line under an English title aligns right, instead of following the first line of its block. */
+.kb-lines p, .kb-lines li { unicode-bidi: plaintext; }
 .kb-prose a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
 .kb-prose a.wikilink { text-decoration-style: dotted; }
 .kb-prose a.wikilink[data-missing="true"] { color: var(--muted-foreground); text-decoration-style: dashed; }

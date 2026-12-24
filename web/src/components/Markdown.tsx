@@ -232,7 +232,7 @@ export interface MarkdownProps {
   /** Unsure-formula marks (flag parsed-pdf): how to draw the mark `ref` (`<sha12>/p0188/3`) of `level`. Without it, or with
    * the flag off, a mark is plain small text. */
   doubt?: { render: (ref: string, level: "!" | "!!") => ReactNode };
-  /** Keep the line breaks of the source (a clipped post). */
+  /** Keep the line breaks of the source (a clipped post); each line then sets its own direction (`.kb-lines`). */
   breaks?: boolean;
 }
 
@@ -342,7 +342,7 @@ export function Markdown({ children, className, resolveSlug, transformUrl, linkS
   const plugin = marks?.plugin;
   const remarkPlugins = useMemo(() => [remarkGfm, remarkMath, remarkInlineTag, remarkWikilinks, remarkDoubtTag, ...(breaks ? [remarkBreaks] : []), ...(plugin ? [plugin] : [])], [plugin, breaks]);
   return (
-    <div className={cn("kb-prose", className)}>
+    <div className={cn("kb-prose", breaks && "kb-lines", className)}>
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={[rehypeKatex, [rehypeHighlight, { detect: false, ignoreMissing: true }]]}
