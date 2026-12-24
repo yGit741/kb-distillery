@@ -750,7 +750,7 @@ export interface paths {
         /** The ingest jobs of this kb, newest first (the last 200), each with its proposal's current status */
         get: operations["jobs_api_ingest_get"];
         put?: never;
-        /** Start an ingest job: multipart `file` (+ tier, collection, backend) or JSON {url, tier, collection, backend} */
+        /** Start an ingest job: multipart `file` (+ tier, collection, backend, year) or JSON {url, tier, collection, backend} */
         post: operations["start_api_ingest_post"];
         delete?: never;
         options?: never;
@@ -1762,6 +1762,23 @@ export interface paths {
         };
         /** Page-1 PNG of a raw PDF (images are served as they are) */
         get: operations["get_raw_thumb_api_raw__path__thumb_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/raw/{path}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The stored transcript of a raw PDF as Markdown (figures as figure: links) */
+        get: operations["get_raw_transcript_api_raw__path__transcript_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5739,6 +5756,8 @@ export interface components {
             path: string;
             /** Read Only */
             read_only?: boolean | null;
+            /** Review Label */
+            review_label?: string | null;
             /**
              * Suggested
              * @default []
@@ -6566,6 +6585,20 @@ export interface components {
              * @default
              */
             text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RawTranscript */
+        RawTranscript: {
+            /** Available */
+            available: boolean;
+            /**
+             * Markdown
+             * @default
+             */
+            markdown: string;
+            /** Path */
+            path: string;
         } & {
             [key: string]: unknown;
         };
@@ -13014,6 +13047,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_raw_transcript_api_raw__path__transcript_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RawTranscript"];
+                };
             };
             /** @description Validation Error */
             422: {
