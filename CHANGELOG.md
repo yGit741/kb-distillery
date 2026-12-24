@@ -12,6 +12,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - Review profile: one page for a paper that was reviewed twice (a series row with the paper and both posts).
 - `[types] labels` in `kb.toml` gives a type of the kit another display name.
 
+### Fixed
+
+- Review profile: the paper of a version of an idea (focal self-attention) is no longer linked as the original paper of the idea (self-attention), nor said to introduce it. An X that stands for "cross" counts when a page's first sentence spells out an acronym.
+
 ### Changed
 
 - Review profile: a shorter review page, and concept pages made of an opening paragraph, one block by type and references. Knowledge bases without the profile digest as before.

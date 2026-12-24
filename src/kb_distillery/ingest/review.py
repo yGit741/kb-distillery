@@ -476,7 +476,7 @@ def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, po
             kind = "uses"
         if kind == "introduces" and slug in have and t != "resource":           # known before: the paper itself has to say so
             look = pattern_of(slug, concept)
-            if not (look and concept_links.brings(look, claims["title"], pages)):
+            if not (look and concept_links.brings(look, claims["title"], pages, False)):
                 kind = "uses"
         page = find_page(m.get("quote") if isinstance(m.get("quote"), str) else "", pages, normed)
         main = m.get("role") == "main" and page is not None

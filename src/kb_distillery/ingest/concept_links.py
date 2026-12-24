@@ -30,6 +30,10 @@ INTRODUCES = re.compile(r"\b(?:we|paper|work|article|report)\b[^.]{0,60}?\b(?:in
                         r"(?:(?:(?!(?:of|for|on|from|with|to|in|into|using|via|based|over|than|and|that|which|by)\b)[\w-]+,?\s+){0,5}"
                         r"|(?:(?!\b(?:of|for|on|from|with|to|in|into|using|via|over|than|by|that|which)\s+(?:the|an?|this|our|existing)\b)[^.]){0,120}?"
                         r"\b(?:called|named|dubbed|termed)\s+)[\"'(“‘]?$", re.I)
+# an idea's name is made of common words, so any word before it makes it another idea ("we introduce focal self-attention"): only these may
+_PLAIN = "|".join("a an the new novel simple general generic our method technique approach framework algorithm concept idea notion paradigm of".split())
+INTRODUCES_IDEA = re.compile(r"\b(?:we|paper|work|article|report)\b[^.]{0,60}?\b(?:introduc|present|propos|releas|creat|develop)\w*\s+"
+                             rf"(?:(?:(?:{_PLAIN})\s+){{0,6}}|[^.]{{0,120}}?\b(?:called|named|dubbed|termed)\s+)[\"'(\u201c\u2018]?$", re.I)
 NAMED_AFTER = re.compile(r"[\"')”’]*\s*(?:\([^)]{1,60}\)\s*)?(?:[,:;.(–—]|$|(?:a|an|the|which|that|as|to|is|for)\b)", re.I)
 LATER_WORK = re.compile(r"\b(?:survey|review|overview|revisit\w*|rethinking|tutorial|understanding|towards?)\b", re.I)
 # words a dataset's or model's address may hold besides the name; any other makes it something built from it
@@ -134,7 +138,7 @@ def is_itself(names, url, others=SAME_THING):
     return False
 
 
-def _named_in(pattern, names, url, page, kind, resource=False):
+def _named_in(pattern, names, url, page, kind, resource):
     """Is this page about the concept? A repository, a dataset or a model says so in its address, a paper as the thing it
     introduces, the site of a dataset or model by starting its title with the name. A page that only has a method's name
     in its title is somebody's text about it."""
@@ -143,26 +147,28 @@ def _named_in(pattern, names, url, page, kind, resource=False):
     if kind == "code":
         return is_itself([n for n in names if len(_bare(n)) > 3], url, SAME_CODE)
     if kind == "paper":
-        return introduces(pattern, page)
+        return introduces(pattern, page, resource)
     return resource and bool(pattern.match(page["title"]))
 
 
-def introduces(pattern, page):
+def introduces(pattern, page, resource):
     """Does the paper itself bring the concept: its title is `Name: ...`, or its abstract says "we introduce Name, a ..."?
-    A paper on a concept that was there before is not its source, and no link is better than a wrong one."""
+    A paper on a concept that was there before, or on a version of it, is not its source, and no link is better than a
+    wrong one. `resource`: the concept is a model, dataset or benchmark, whose name may follow what it is ("the dataset X")."""
     title = re.sub(r"^\[[\w./-]+\]\s*", "", page["title"])
     if LATER_WORK.search(title):
         return False
     m = pattern.match(title)
     if m and re.match(r"\s*(?:\([^)]*\)\s*)?(?::|$)", title[m.end():]):
         return True
-    return any(INTRODUCES.search(s[:m.start()]) and NAMED_AFTER.match(s[m.end():])
+    verb = INTRODUCES if resource else INTRODUCES_IDEA
+    return any(verb.search(s[:m.start()]) and NAMED_AFTER.match(s[m.end():])
                for s in re.split(r"(?<=[.!?])\s+", page["about"]) for m in pattern.finditer(s))
 
 
-def brings(pattern, title, pages):
+def brings(pattern, title, pages, resource):
     """Does a reviewed paper introduce the concept, by its title and first three pages? A digest's word for it is not enough."""
-    return introduces(pattern, {"title": title.split(" \u2013 ", 1)[-1], "about": " ".join(without_references(pages)[:3])})
+    return introduces(pattern, {"title": title.split(" \u2013 ", 1)[-1], "about": " ".join(without_references(pages)[:3])}, resource)
 
 
 def find(concept, names, pattern, papers, own=(), get=None, records=None, was=(), own_papers=()):
@@ -191,7 +197,7 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
                                 or kind == "project" and url in theirs and pattern_own.search(page["title"])):
             return None
         row = {"kind": kind, "url": url, "title": page["title"], "official": official,
-               "origin": kind == "paper" and (given or introduces(pattern_own, page))}
+               "origin": kind == "paper" and (given or introduces(pattern_own, page, resource))}
         found.append(row)
         return row
 
