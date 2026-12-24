@@ -201,6 +201,9 @@ def recheck(backend=None, model="standard", limit=None, dry_run=False):
     answers = {r.id: r for r in llm.run(reqs, backend=backend)} if reqs else {}
     usd, failed, reviews = sum(r.usd for r in answers.values()), 0, reviews_of()
     items = [x for x in _read_json(PROPOSAL, {}).get("items") or [] if _open(x, led, reviews, checked)]     # found before, not applied yet
+    for x in items:
+        if x["do"] == "merge" and x["from"] in titles and x["into"] not in titles:      # it got its page since
+            x["from"], x["into"] = x["into"], x["from"]
     for i, (slug, asked, _p) in enumerate(same):
         got = llm.json_object(answers[f"s{i}"].text) if not answers[f"s{i}"].error else None
         if got is None:
@@ -289,7 +292,7 @@ def _splits(got, slugs, led, items=()):
         for m in x.get("meanings") if isinstance(x.get("meanings"), list) else []:
             if not isinstance(m, dict) or not str(m.get("name") or "").strip() or not str(m.get("definition") or "").strip():
                 continue
-            rs = [r for r in m.get("reviews") or [] if isinstance(r, str) and r in mine and r not in seen]
+            rs = [r for r in (m["reviews"] if isinstance(m.get("reviews"), list) else []) if isinstance(r, str) and r in mine and r not in seen]
             seen.update(rs)
             if rs:
                 rows.append({"name": str(m["name"]).strip(), "definition": str(m["definition"]).strip(), "reviews": rs})

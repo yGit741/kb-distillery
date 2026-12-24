@@ -12,7 +12,7 @@ def family(name):
     """The family a released model belongs to: its name without version, size and what follows (`Qwen2.5-7B-Instruct`
     -> `Qwen`, `DeepSeek-R1` -> `DeepSeek`). A name that is hardly more than its version (`T5`, `o1`) stays."""
     name = " ".join(str(name or "").split())
-    m = re.match(r"(.*?)(?:[\s-]+[A-Za-z]{0,2})?\d[\d.]*[A-Za-z]?(?=[\s/:(-]|$)", name)      # not the 2 of Word2Vec
+    m = re.match(r"(.*?)(?:[\s-]+[A-Za-z]{0,2})?\d[\d._]*(?:x\d+)?[A-Za-z]?(?=[\s/:(-]|$)", name)      # not the 2 of Word2Vec
     base = m.group(1).rstrip(" -/(") if m else name
     return base if len(re.sub(r"[^A-Za-z]", "", base)) >= 3 else name
 
@@ -54,8 +54,11 @@ def pattern_of(slug, concept):
 
 
 REFERENCES = re.compile(r"^[ \t#*]*(?:\d+[. ]+)?(?:references|bibliography)[ \t*:]*$", re.I | re.M)
-# a heading, not a wrapped line of a reference ("a benchmark for ...", "E. Brown, Benjamin Mann")
-APPENDIX = re.compile(r"^[ \t#*]*(?:(?:Appendix|APPENDIX|Appendices|Supplementary|SUPPLEMENTARY|Supplemental)\b.*|[A-H](?:\.|[ \t])[ \t]*[A-Z][^.,\n]{2,70})$", re.M)
+# What ends the references: a marked heading (a parsed page marks them all), or in plain text a line of its own after a
+# blank one. A wrapped line of a reference ("E. Brown, Benjamin Mann", "A Survey of ...") is neither.
+_SUPPLEMENT = r"(?:Appendix|APPENDIX|Appendices|Supplement(?:ary|al)|SUPPLEMENTARY)\b.*"
+APPENDIX = re.compile(rf"^[ \t]*\#+[ \t*]*(?:{_SUPPLEMENT}|[A-H](?:\.\d+)*\.?[ \t]+\S.*)$"
+                      rf"|(?:(?<=\n\n)|\A)[ \t*]*(?:{_SUPPLEMENT}|[A-H]\.?[ \t]+[A-Z][^.,\n]{{2,70}})$", re.M)
 
 
 def without_references(pages):

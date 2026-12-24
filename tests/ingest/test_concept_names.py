@@ -16,7 +16,8 @@ PAGES = ["We train Qwen2.5-7B-Instruct and Qwen3-1.7B on it and report the MATH5
 @pytest.mark.parametrize("name, short", [
     ("Qwen2.5-7B-Instruct", "Qwen"), ("Llama-3.1-70B", "Llama"), ("DeepSeek-R1", "DeepSeek"), ("OLMo3", "OLMo"), ("GPT-4o", "GPT"),
     ("Qwen", "Qwen"), ("CLIP", "CLIP"), ("T5", "T5"), ("o1", "o1"),
-    ("Word2Vec", "Word2Vec"), ("data2vec", "data2vec"), ("wav2vec 2.0", "wav2vec")])
+    ("Word2Vec", "Word2Vec"), ("data2vec", "data2vec"), ("wav2vec 2.0", "wav2vec"),
+    ("Mixtral-8x7B", "Mixtral"), ("Mixtral-8x22B-Instruct", "Mixtral"), ("InternVL2_5-8B", "InternVL")])
 def test_a_model_belongs_to_its_family(name, short):
     assert family(name) == short
 
@@ -85,8 +86,15 @@ def test_only_fields_over_their_limit_are_shortened_and_no_number_is_added(monke
     assert review.shorten(claims, dropped, "api", "m", "low", 100) == 0.0 and len(asked) == 1
 
 
-@pytest.mark.parametrize("line", ["a benchmark for general assistants", "E. Brown, Benjamin Mann, Nick Ryder", "appendix of the first"])
+@pytest.mark.parametrize("line", ["a benchmark for general assistants", "E. Brown, Benjamin Mann, Nick Ryder", "appendix of the first",
+                                  "A Survey of Large Language Models", "G. Neubig"])
 def test_a_wrapped_reference_line_does_not_end_the_references(line):
     page = f"Body.\n\n## References\n\nSome work:\n{line}\nCited work.\n\n## A Proofs\n\nAppendix text."
     kept = without_references([page])[0]
     assert "Cited work" not in kept and "Body." in kept and "Appendix text." in kept
+
+
+@pytest.mark.parametrize("heading", ["# B Datasets, Models and Prompts", "## A.1 Human evaluation", "# Appendix", "Supplementary Material", "B Datasets"])
+def test_an_appendix_after_the_references_is_kept(heading):
+    kept = without_references([f"# References\n\nCited work.\n\n{heading}\n\nAppendix text."])[0]
+    assert "Cited work" not in kept and "Appendix text." in kept

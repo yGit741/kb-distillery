@@ -392,3 +392,15 @@ def test_links_stay_when_the_network_fails_but_not_when_the_page_is_gone(code, s
     got = concept_links.find({"type": "resource"}, names, concept_round.name_pattern(names), [[PAPER]], get=get,
                              records=lambda _c: {}, was=old)
     assert got == (old if stays else [])
+
+
+def test_a_kept_merge_turns_round_when_the_other_name_got_the_page(lab):
+    for n in (1, 2):
+        lab.digest(n, [_m("bench")], [BENCH])
+    lab.digest(3, [_m("other")], [{**BENCH, "slug": "other", "name": "Other bench"}])
+    path = lab.root / ".local/concepts/proposal.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"ledger": "", "items": [{"do": "merge", "from": "bench", "into": "other", "why": "same"}]}))
+    lab.answers += [NOTHING] * 4
+    concept_round.recheck()
+    assert [(x["from"], x["into"]) for x in _items(lab) if x["do"] == "merge"] == [("other", "bench")]

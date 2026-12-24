@@ -205,7 +205,8 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
     new = _pick(found)
     if failed:
         have = {x["url"] for x in new}
-        new += [x for x in was if x["url"] not in have and (x["url"] not in seen or x["url"] in failed)]
+        kept = [x for x in was if x["url"] not in have and (x["url"] not in seen or x["url"] in failed)]
+        new = [x for x in new if x["label"] not in {k["label"] for k in kept}] + kept       # no second "Code" beside the one it had
     return new[:MAX_LINKS]
 
 
