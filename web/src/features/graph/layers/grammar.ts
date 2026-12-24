@@ -54,6 +54,35 @@ export const NODE_SPECS: Spec<NodeCond>[] = [
     write: (c) => (c.t === "hops" ? `within ${c.n} hop${c.n === 1 ? "" : "s"} of ${ofWord(c.of)}` : null),
   },
   {
+    re: new RegExp(`^(all )?shortest paths? between ${STR} and ${STR}$`),
+    read: (m) => ({ t: "shortest", a: unquote(m[2]!), b: unquote(m[3]!), ...(m[1] ? { all: true } : {}) }),
+    write: (c) => (c.t === "shortest" ? `${c.all ? "all shortest paths" : "shortest path"} between ${quote(c.a)} and ${quote(c.b)}` : null),
+  },
+  {
+    re: new RegExp(`^common neighbou?rs of ${STR} and ${STR}$`),
+    read: (m) => ({ t: "common", a: unquote(m[1]!), b: unquote(m[2]!) }),
+    write: (c) => (c.t === "common" ? `common neighbours of ${quote(c.a)} and ${quote(c.b)}` : null),
+  },
+  {
+    re: new RegExp(`^(?:largest component|component (\\d+)|component of ${STR})$`),
+    read: (m) => (m[2] !== undefined ? { t: "component", of: unquote(m[2]) } : { t: "component", rank: m[1] ? Number(m[1]) : 1 }),
+    write: (c) => (c.t === "component" ? (c.of ? `component of ${quote(c.of)}` : !c.rank || c.rank === 1 ? "largest component" : `component ${c.rank}`) : null),
+  },
+  { re: /^clique >= (\d+)$/, read: (m) => ({ t: "clique", min: Math.max(2, Number(m[1])) }), write: (c) => (c.t === "clique" ? `clique >= ${c.min}` : null) },
+  { re: /^core (\d+)$/, read: (m) => ({ t: "core", k: Math.max(1, Number(m[1])) }), write: (c) => (c.t === "core" ? `core ${c.k}` : null) },
+  { re: /^cut vertex$/, read: () => ({ t: "cut" }), write: (c) => (c.t === "cut" ? "cut vertex" : null) },
+  { re: /^bridge end$/, read: () => ({ t: "bridge" }), write: (c) => (c.t === "bridge" ? "bridge end" : null) },
+  {
+    re: /^top (\d+) by (degree|betweenness|pagerank|closeness)$/,
+    read: (m) => ({ t: "top", n: Math.max(1, Number(m[1])), by: m[2] as "degree" | "betweenness" | "pagerank" | "closeness" }),
+    write: (c) => (c.t === "top" ? `top ${c.n} by ${c.by}` : null),
+  },
+  {
+    re: new RegExp(`^(?:largest community|community (\\d+)|community of ${STR})$`),
+    read: (m) => (m[2] !== undefined ? { t: "community", of: unquote(m[2]) } : { t: "community", rank: m[1] ? Number(m[1]) : 1 }),
+    write: (c) => (c.t === "community" ? (c.of ? `community of ${quote(c.of)}` : !c.rank || c.rank === 1 ? "largest community" : `community ${c.rank}`) : null),
+  },
+  {
     re: new RegExp(`^paths between ${STR} and ${STR} up to (\\d+) hops?$`),
     read: (m) => ({ t: "paths", a: unquote(m[1]!), b: unquote(m[2]!), n: Number(m[3]) }),
     write: (c) => (c.t === "paths" ? `paths between ${quote(c.a)} and ${quote(c.b)} up to ${c.n} hops` : null),
@@ -68,6 +97,7 @@ export const NODE_SPECS: Spec<NodeCond>[] = [
   { re: new RegExp(`^in area ${STR}$`), read: (m) => ({ t: "inArea", area: unquote(m[1]!) }), write: (c) => (c.t === "inArea" ? `in area ${quote(c.area)}` : null) },
   { re: new RegExp(`^about ${STR}$`), read: (m) => ({ t: "about", phrase: unquote(m[1]!) }), write: (c) => (c.t === "about" ? `about ${quote(c.phrase)}` : null) },
   { re: /^favorite$/, read: () => ({ t: "favorite" }), write: (c) => (c.t === "favorite" ? "favorite" : null) },
+  { re: /^favorite focus$/, read: () => ({ t: "favoriteFocus" }), write: (c) => (c.t === "favoriteFocus" ? "favorite focus" : null) },
   { re: new RegExp(`^mentioned_in chat ${STR}$`), read: (m) => ({ t: "mentionedIn", chat: unquote(m[1]!) }), write: (c) => (c.t === "mentionedIn" ? `mentioned_in chat ${quote(c.chat)}` : null) },
   { re: new RegExp(`^text ${STR}$`), read: (m) => ({ t: "text", phrase: unquote(m[1]!) }), write: (c) => (c.t === "text" ? `text ${quote(c.phrase)}` : null) },
   {
@@ -111,7 +141,7 @@ const STYLE_PROPS = ["color", "size", "width", "label"] as const;
 export function print(layer: Layer): string {
   const target = layer.target;
   const conds = target === "nodes" ? printConds(NODE_SPECS, layer.subgraph.nodes) : printConds(EDGE_SPECS, layer.subgraph.edges);
-  if (layer.kind !== "style") return [layer.kind, target, conds].filter(Boolean).join(" ");
+  if (layer.kind !== "style") return [layer.kind, target, conds, layer.expand ? `expand ${layer.expand}` : ""].filter(Boolean).join(" ");
   const s = layer.style ?? {};
   const prop = STYLE_PROPS.find((p) => s[p] !== undefined) ?? "color";
   return [`style ${target} ${prop} by ${styleWord(s[prop])}`, conds && `for ${conds}`].filter(Boolean).join(" ");
@@ -119,7 +149,7 @@ export function print(layer: Layer): string {
 
 // ---- parse
 /** Split on `and` only where a condition starts, so `paths between "A" and "B"` stays whole. */
-const COND_START = /^(?:not |all\b|type |degree |within |paths |having |linked_from |created |in area |about |favorite\b|mentioned_in |text |name |count |direction |between )/;
+const COND_START = /^(?:not |all\b|type |degree |within |paths |shortest |common |largest component|component |clique |core |cut vertex|bridge end|top |largest community|community |having |linked_from |created |in area |about |favorite\b|mentioned_in |text |name |count |direction |between )/;
 
 function splitConds(s: string): string[] {
   const out: string[] = [];
@@ -169,7 +199,7 @@ function readConds<C>(specs: Spec<C>[], s: string, at: number): C[] | ParseError
   return out;
 }
 
-const COLORS = new Set(["type", "layer", "depth", "status", "area", "degree", "evidence", "score", "none"]);
+const COLORS = new Set(["type", "layer", "depth", "status", "area", "degree", "evidence", "score", "none", "format", "recency", "added", "support", "community", "component"]);
 const SIZES = new Set(["connections", "in", "out", "uniform", "tier", "evidence", "score", "gap", "logdeg"]);
 const WIDTHS = new Set(["thin", "normal", "thick"]);
 
@@ -196,10 +226,13 @@ export function parse(line: string): Layer | ParseError {
   const head = src.match(/^(show|hide) (nodes|edges)(?: (.*))?$/);
   if (head) {
     const target = head[2] as "nodes" | "edges";
+    // a nodes layer may end in `expand <n>`: the pages that many links away join the ones kept
+    const grow = target === "nodes" ? head[3]?.match(/^(.*?)\s*\bexpand (\d+)$/) : null;
+    const body = grow ? grow[1] || undefined : head[3];
     const at = src.length - (head[3]?.length ?? 0);
-    const subgraph = readSubgraph(target, head[3], at);
+    const subgraph = readSubgraph(target, body, at);
     if (isParseError(subgraph)) return subgraph;
-    return { id: newLayerId(), kind: head[1] as "show" | "hide", target, subgraph, text: "" };
+    return { id: newLayerId(), kind: head[1] as "show" | "hide", target, subgraph, ...(grow ? { expand: Number(grow[2]) } : {}), text: "" };
   }
   const st = src.match(new RegExp(`^style (nodes|edges) (color|size|width|label) by (${WORD})(?: for (.*))?$`));
   if (st) {

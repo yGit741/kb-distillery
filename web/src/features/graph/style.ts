@@ -1,9 +1,12 @@
-import { depthColor, layerColor, statusColor, typeColor, UNKNOWN_COLOR } from "@/theme/palette";
+import { useVariant } from "@/components/variants";
+import { useTheme } from "@/theme/theme";
+import { readCanvasColors } from "./encoding/theme";
+import { AREA_PALETTES, depthColor, layerColor, PERSON_INK_DARK, statusColor, supportColor, topicColor, typeColor, UNKNOWN_COLOR } from "@/theme/palette";
 import { areaDisplay } from "./displayNames";
 import { markOf, RING_BOOST } from "./encoding/spec";
 import { degreeOf, type GNode } from "./types";
 
-export type ColorBy = "type" | "layer" | "depth" | "status" | "area" | "degree" | "evidence" | "score" | "none";
+export type ColorBy = "type" | "layer" | "depth" | "status" | "area" | "degree" | "evidence" | "score" | "none" | "format" | "recency" | "added" | "support" | "topic" | "community" | "component";
 export type SizeBy = "connections" | "in" | "out" | "uniform" | "tier" | "evidence" | "score" | "gap" | "logdeg";
 
 /** Size and colour modes that read a 0..1 signal of the importance score (lab/importance) instead of the page. */
@@ -60,12 +63,37 @@ export const AREA_PALETTE: readonly string[] = [
   // Paired's pale yellow (#FFFF99) vanishes on the light canvas: a mustard in its slot
   "#A6CEE3", "#B2DF8A", "#FB9A99", "#FDBF6F", "#CAB2D6", "#D9B43B",
 ];
+export const AREA_SET_IDS = ["current", "field", "clear"] as const;
+export type AreaSet = (typeof AREA_SET_IDS)[number];
+/** The area hues of a variant (`area-colours`) for the theme on screen. Each set is one constant array, so its
+ *  identity changes only when the choice or the theme does (safe as a memo dependency). */
+export function areaPalette(set: string, dark: boolean): readonly string[] {
+  if (set === "field" || set === "clear") return AREA_PALETTES[set][dark ? "dark" : "light"];
+  return AREA_PALETTE;
+}
+
+/**
+ * The area hues every surface ranks its areas onto (the full graph, Home, a page's mini graph, the edit preview), so
+ * an area has the same colour everywhere; a memo or a redraw that colours by area depends on it.
+ */
+export function useAreaPalette(): readonly string[] {
+  const [set] = useVariant("area-colours", AREA_SET_IDS, "current");
+  const dark = useTheme((s) => s.theme) === "dark";
+  return areaPalette(set, dark);
+}
+
 /** The two greys sit far apart in lightness: "Other areas" a solid mid grey, "No area" a faint one. */
 export const OTHER_GREY = "#7C808B";
 /** No area: darker than the edges' grey, so a page without one never reads as a link. */
 export const NONE_GREY = "#B3B7C3";
 /** People have no area of their own: a deep ink, unlike any area colour and unlike the edges. */
 export const PERSON_INK = "#2F3542";
+/** The deep ink vanishes on graphite: the dark ground has its own value (the palette's, like every new colour). */
+export { PERSON_INK_DARK };
+/** The theme on screen, for the colours that have a value per ground (support, people). The canvas, the legend and
+ *  the swatches recompute when the theme changes, so a read at call time is always the theme being drawn. */
+const onDark = (): boolean => useTheme.getState().theme === "dark";
+const personInk = (): string => (onDark() ? PERSON_INK_DARK : PERSON_INK);
 export const PEOPLE = "People";
 export const OTHER_AREAS = "Other areas";
 export const NO_AREA = "No area";
@@ -81,15 +109,15 @@ export const areaOf = (n: Pick<GNode, "areas" | "type">, typeAsArea = false): st
  * The areas' colours by size (pages whose first area it is), largest first; ties by name. Pure: no global set.
  * Over pages none of which has an area, the page types take the slots instead, so such a kb is not all grey.
  */
-export function areaSlots(nodes: readonly Pick<GNode, "areas" | "type">[]): ReadonlyMap<string, string> {
+export function areaSlots(nodes: readonly Pick<GNode, "areas" | "type">[], palette: readonly string[] = AREA_PALETTE): ReadonlyMap<string, string> {
   const typeAsArea = nodes.length > 0 && !nodes.some((n) => n.areas.length > 0);
   const count = new Map<string, number>();
   for (const n of nodes) {
     const a = areaOf(n, typeAsArea);
     if (a) count.set(a, (count.get(a) ?? 0) + 1);
   }
-  const ranked = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, AREA_PALETTE.length);
-  const slots = new Map(ranked.map(([a], i) => [a, AREA_PALETTE[i]!]));
+  const ranked = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, palette.length);
+  const slots = new Map(ranked.map(([a], i) => [a, palette[i]!]));
   if (typeAsArea) TYPE_KEYED.add(slots);
   return slots;
 }
@@ -98,8 +126,8 @@ export function areaSlots(nodes: readonly Pick<GNode, "areas" | "type">[]): Read
 export const typeKeyed = (slots: ReadonlyMap<string, string>): boolean => TYPE_KEYED.has(slots);
 
 /** The Full Graph's area colours (`areaSlots` over its model), the default for every colouring by area. */
-export function assignAreaColors(nodes: readonly GNode[]): ReadonlyMap<string, string> {
-  AREA_SLOT = areaSlots(nodes);
+export function assignAreaColors(nodes: readonly GNode[], palette: readonly string[] = AREA_PALETTE): ReadonlyMap<string, string> {
+  AREA_SLOT = areaSlots(nodes, palette);
   return AREA_SLOT;
 }
 
@@ -109,9 +137,72 @@ export type AreaSlots = ReadonlyMap<string, string>;
 /** An area's colour: its slot, grey past the palette, lighter grey for none. */
 export const areaHue = (area?: string | null, slots: AreaSlots = AREA_SLOT): string => (!area ? NONE_GREY : (slots.get(area) ?? OTHER_GREY));
 
+/**
+ * How many source pages back a concept, as the Health view says it. People are not counted (a person page is not a
+ * claim): they keep their own ink and their own row of the key.
+ */
+export type Support = "none" | "one" | "many";
+export const SUPPORT_LABEL: Readonly<Record<Support, string>> = { none: "No source", one: "One source", many: "Two or more sources" };
+let SUPPORT: ReadonlyMap<string, number> = new Map();
+/** The source count behind each concept (./subject sourceCounts), set by the graph screen for the "support" colouring. */
+export function assignSupport(counts: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
+  SUPPORT = counts;
+  return SUPPORT;
+}
+export function supportOf(n: GNode, counts: ReadonlyMap<string, number> = SUPPORT): Support | null {
+  if (n.layer !== "concept" || n.type === "person") return null;
+  const c = counts.get(n.id) ?? 0;
+  return c === 0 ? "none" : c === 1 ? "one" : "many";
+}
+/** A colour key with a fixed order (worst first) instead of largest first. */
+export const KEY_ORDER: Readonly<Partial<Record<ColorBy, readonly string[]>>> = { support: [SUPPORT_LABEL.none, SUPPORT_LABEL.one, SUPPORT_LABEL.many] };
+/** Topics (flag ui.embedding-views): each page's embedding cluster and each cluster's name, set once the embedding loads. */
+let TOPICS: { of: ReadonlyMap<string, number>; names: ReadonlyMap<number, string> } = { of: new Map(), names: new Map() };
+export function setTopics(of: ReadonlyMap<string, number>, names: ReadonlyMap<number, string>): void {
+  TOPICS = { of, names };
+}
+/** Communities and components of the drawn pages (flag graph-algos), set when a `>` line colours by them. */
+const GROUPS: Record<"community" | "component", ReadonlyMap<string, number>> = { community: new Map(), component: new Map() };
+export function setGroups(by: "community" | "component", of: ReadonlyMap<string, number>): void {
+  GROUPS[by] = of;
+}
+export const getGroups = (by: "community" | "component"): ReadonlyMap<string, number> => GROUPS[by];
+const NOT_DRAWN = "(not drawn)";
+/** A page without a vector has no topic: the neutral "none" colour, its own key row (sorted last). */
+export const NO_TOPIC = "No vector";
+const topicOf = (n: Pick<GNode, "id">): number | undefined => TOPICS.of.get(n.id);
+
 /** Colourings with an order (little -> much): they take the neutral ramp, not a hue. */
-export const RAMP_BY: ReadonlySet<ColorBy> = new Set(["depth", "degree", "evidence", "score"]);
+export const RAMP_BY: ReadonlySet<ColorBy> = new Set(["depth", "degree", "evidence", "score", "recency", "added"]);
+/** Continuous colourings: their legend is one gradient bar with its two ends named, never a list of swatches. */
+export const BAR_BY: ReadonlySet<ColorBy> = new Set(["evidence", "score", "recency", "added"]);
+const DAY_MS = 86_400_000;
+/**
+ * How fresh a date is, 0 (a year old or more) to 1 (this week); undefined without a date. It returns exactly the
+ * ramp's `RAMP_STEPS` values (i / 4), so a node matches a step of the legend bar without the metric snap
+ * (`rampStep`); colourDimensions.test.ts pins that.
+ */
+export function freshness(date: string | undefined | null, now: number = Date.now()): number | undefined {
+  const at = date ? Date.parse(date) : NaN;
+  if (Number.isNaN(at)) return undefined;
+  const days = (now - at) / DAY_MS;
+  return days <= 7 ? 1 : days <= 30 ? 0.75 : days <= 90 ? 0.5 : days <= 365 ? 0.25 : 0;
+}
 const DEPTH_T: Readonly<Record<string, number>> = { listed: 0, easy: 1 / 3, full: 2 / 3, deep: 1 };
+/** How each depth reads in a colour key: a listed source was ingested but never digested. */
+export const DEPTH_LABEL: Readonly<Record<string, string>> = { listed: "Ingest only", easy: "Easy digest", full: "Full digest", deep: "Deep digest" };
+const depthOf = (n: GNode): string => n.depth || "listed";
+
+/** The --bad status token, read once per theme: an ingested source nobody digested yet stands out on the ramp. */
+const attention = new Map<string, string>();
+function attentionColor(theme: string): string {
+  const hit = attention.get(theme);
+  if (hit) return hit;
+  const bad = readCanvasColors().bad;
+  if (!bad) return UNKNOWN_COLOR;          // the tokens are not there yet: read again next time
+  attention.set(theme, bad);
+  return bad;
+}
 
 /** Where the page sits on an ordered colouring, 0..1; undefined when the colouring does not apply to it. */
 export function ordinalOf(n: GNode, by: ColorBy, metric?: number): number | undefined {
@@ -123,6 +214,10 @@ export function ordinalOf(n: GNode, by: ColorBy, metric?: number): number | unde
     case "evidence":
     case "score":
       return metric;
+    case "recency":
+      return freshness(n.changed || n.added);
+    case "added":
+      return freshness(n.added);
     default:
       return undefined;
   }
@@ -136,8 +231,10 @@ export const rampStep = (t: number): number => Math.round(Math.max(0, Math.min(1
 export const RAMP_MEANING: Readonly<Partial<Record<ColorBy, { what: string; low: string; high: string }>>> = {
   evidence: { what: "How many digested sources back the page", low: "little", high: "much" },
   score: { what: "How central the page is (importance score)", low: "peripheral", high: "central" },
-  depth: { what: "How deeply the source was read", low: "listed", high: "deep" },
+  depth: { what: "How deeply the source was read", low: "ingest only", high: "deep digest" },
   degree: { what: "How many links the page has", low: "few", high: "many" },
+  recency: { what: "How recently the page changed", low: "a year or more", high: "this week" },
+  added: { what: "When the page was added", low: "a year or more", high: "this week" },
 };
 
 /** Grey to black (light theme) or dim to white (dark) for a 0..1 signal: lightness, so it never fights the area hues. */
@@ -162,6 +259,8 @@ const RAMP_DARK = ["#2B4C8C", "#2C7FB8", "#41B6C4", "#7FCDBB", "#D2F0B4"].map(he
  */
 export function colorOf(n: GNode, by: ColorBy, metric?: number, ramp?: "light" | "dark" | null, slots?: AreaSlots): string {
   if (ramp && RAMP_BY.has(by)) {
+    // ingested but never digested is a state to act on, not the low end of the ramp: the status red
+    if (by === "depth" && n.layer === "source" && depthOf(n) === "listed") return attentionColor(ramp);
     const t = ordinalOf(n, by, metric);
     // a continuous signal snaps to the legend bar's steps: neighbours stay apart, and the node matches its step
     return t === undefined ? UNKNOWN_COLOR : neutralRamp(METRIC_COLORS.has(by) ? rampStep(t) : t, ramp === "dark");
@@ -171,7 +270,17 @@ export function colorOf(n: GNode, by: ColorBy, metric?: number, ramp?: "light" |
     case "score":
       return metric === undefined ? UNKNOWN_COLOR : sequentialColor(metric);
     case "type":
+    case "format":
       return typeColor(n.type);
+    case "recency":
+    case "added": {
+      const t = ordinalOf(n, by);
+      return t === undefined ? UNKNOWN_COLOR : sequentialColor(t);
+    }
+    case "support": {
+      const s = supportOf(n);
+      return s ? supportColor(s, onDark()) : n.type === "person" ? personInk() : UNKNOWN_COLOR;
+    }
     case "layer":
       return layerColor(n.layer);
     case "depth":
@@ -179,9 +288,18 @@ export function colorOf(n: GNode, by: ColorBy, metric?: number, ramp?: "light" |
     case "status":
       return statusColor(n.maturity);
     case "area":
-      return n.type === "person" && !n.areas[0] ? PERSON_INK : areaHue(areaOf(n, typeKeyed(slots ?? AREA_SLOT)), slots);
+      return n.type === "person" && !n.areas[0] ? personInk() : areaHue(areaOf(n, typeKeyed(slots ?? AREA_SLOT)), slots);
     case "degree":
       return degreeBand(n).color;
+    case "topic": {
+      const t = topicOf(n);
+      return t === undefined ? NONE_GREY : topicColor(t);
+    }
+    case "community":
+    case "component": {
+      const g = GROUPS[by].get(n.id);
+      return g === undefined ? NONE_GREY : topicColor(g);
+    }
     default:
       return "#7aa2ff";
   }
@@ -194,10 +312,18 @@ export function colorKey(n: GNode, by: ColorBy, slots: AreaSlots = AREA_SLOT): s
       return "Evidence: light = little, dark = much";
     case "score":
       return "Importance: light = low, dark = high";
+    case "recency":
+      return "Recency: light = old, dark = new";
+    case "added":
+      return "Date added: light = old, dark = new";
+    case "support": {
+      const s = supportOf(n);
+      return s ? SUPPORT_LABEL[s] : n.type === "person" ? PEOPLE : "(not a concept)";
+    }
     case "layer":
       return n.layer || "unknown";
     case "depth":
-      return n.layer === "source" ? n.depth || "listed" : "(not a source)";
+      return n.layer === "source" ? (DEPTH_LABEL[depthOf(n)] ?? depthOf(n)) : "(not a source)";
     case "status":
       return n.maturity || "(none)";
     case "area":
@@ -208,6 +334,15 @@ export function colorKey(n: GNode, by: ColorBy, slots: AreaSlots = AREA_SLOT): s
       }
     case "degree":
       return degreeBand(n).label;
+    case "topic": {
+      const t = topicOf(n);
+      return t === undefined ? NO_TOPIC : (TOPICS.names.get(t) ?? `Topic ${t + 1}`);
+    }
+    case "community":
+    case "component": {
+      const g = GROUPS[by].get(n.id);
+      return g === undefined ? NOT_DRAWN : `${by === "community" ? "Community" : "Component"} ${g + 1}`;
+    }
     case "none":
       return "All pages";
     default:
@@ -286,7 +421,7 @@ export function layeredRadii(nodes: readonly GNode[], o: SizeOptions): Map<strin
     else if (n.type === "person") r = Math.max(con.get(n.id) ?? 0, ideaMedian);
     else r = lift(con.get(n.id) ?? 0);
     const mark = markOf(n.type);
-    out.set(n.id, mark === "source" || mark === "person" ? r : r * RING_BOOST);
+    out.set(n.id, mark === "source" || mark === "person" || mark === "dot" ? r : r * RING_BOOST);
   }
   return out;
 }
@@ -305,4 +440,6 @@ export function semanticRadius(rGraph: number, scale: number, zr: number): numbe
 }
 
 /** Type is the mark (./encoding), so colour by type would repeat the shape: such a view colours by area instead. */
-export const effectiveColorBy = (by: ColorBy): ColorBy => (by === "type" ? "area" : by);
+/** A topic colouring without topics loaded (flag off, no embedding) colours by theme instead of all grey. */
+export const effectiveColorBy = (by: ColorBy): ColorBy =>
+  by === "type" || (by === "topic" && !TOPICS.of.size) || ((by === "community" || by === "component") && !GROUPS[by].size) ? "area" : by;

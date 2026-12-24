@@ -1,6 +1,7 @@
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
-import { Markdown, type MarkdownProps } from "./Markdown";
+import { withFlag } from "@/flags/testing";
+import { chatVizPath, figureUrl, inlineTag, Markdown, MathText, plainTitle, type MarkdownProps } from "./Markdown";
 
 async function renderMd(source: string, props: Partial<MarkdownProps> = {}) {
   const root = createRootRoute();
@@ -98,5 +99,114 @@ describe("Markdown", () => {
     const ok = links.find((a) => a.textContent === "ok")!;
     expect(ok).toHaveAttribute("href", "https://example.org");
     expect(ok).toHaveAttribute("rel", "noopener noreferrer");
+  });
+});
+
+describe("Markdown unsure-formula marks", () => {
+  const src = "Rank $r = n - 1$ [!!](mark:0123456789ab/p0188/3) here.";
+  const doubt = { render: (ref: string, level: "!" | "!!") => <button type="button" data-ref={ref}>{level}</button> };
+
+  it("draws the doubt hook after the formula when parsed-pdf is on", async () => {
+    await withFlag("parsed-pdf", true, async () => {
+      const { container } = await renderMd(src, { doubt });
+      expect(container.querySelector(".katex")).not.toBeNull();
+      const b = container.querySelector("button[data-ref]");
+      expect(b?.getAttribute("data-ref")).toBe("0123456789ab/p0188/3");
+      expect(b?.textContent).toBe("!!");
+    });
+  });
+
+  it("is plain small text with no button when parsed-pdf is off", async () => {
+    await withFlag("parsed-pdf", false, async () => {
+      const { container } = await renderMd(src, { doubt });
+      expect(container.querySelector("button")).toBeNull();
+      expect(container.querySelector("[data-doubt]")?.textContent).toBe("!!");
+      expect(container.querySelector("a")).toBeNull();
+    });
+  });
+
+  it("drops a mark link whose target is not a mark ref", async () => {
+    await withFlag("parsed-pdf", true, async () => {
+      const { container } = await renderMd("x [!](mark:../../etc/passwd)", { doubt });
+      expect(container.querySelector("button")).toBeNull();
+    });
+  });
+});
+
+describe("Markdown doubt tag on display formulas", () => {
+  it("moves a mark on the line after $$…$$ into the equation's tag", async () => {
+    await withFlag("parsed-pdf", true, async () => {
+      const { container } = await renderMd("$$\nx = 1\n$$\n[!](mark:0123456789ab/p0188/4)\n\nAfter.", {
+        doubt: { render: (ref) => <button type="button" data-ref={ref}>!</button> },
+      });
+      const wrap = container.querySelector(".kb-doubt-display");
+      expect(wrap?.querySelector(".katex-display")).not.toBeNull();
+      expect(wrap?.querySelector(".kb-doubt-tag button[data-ref]")).not.toBeNull();
+    });
+  });
+});
+
+describe("chat visualizations", () => {
+  it("draws an html chat asset as a sandboxed frame, leaves other images alone", async () => {
+    expect(chatVizPath("/api/assets/chat?path=meta%2Fchats%2Fassets%2Fc%2Fv.png")).toBeNull();
+    expect(chatVizPath("/api/assets/chat?path=%E0%A4%A.html")).toBeNull();
+    const { container } = await renderMd("![Visualization](/api/assets/chat?path=meta%2Fchats%2Fassets%2Fc%2Fv.html)");
+    const frame = container.querySelector(".kb-viz iframe");
+    expect(frame?.getAttribute("src")).toBe("/api/assets/chat?path=meta%2Fchats%2Fassets%2Fc%2Fv.html");
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(container.querySelector("img")).toBeNull();
+  });
+});
+
+describe("figures of a transcribed PDF", () => {
+  it("maps a figure ref to its API url and nothing else", () => {
+    expect(figureUrl("figure:0123456789ab/p0073/1")).toBe("/api/figures/0123456789ab/p0073/1");
+    expect(figureUrl("figure:../../etc/p0073/1")).toBeNull();
+    expect(figureUrl("https://example.com/x.png")).toBeNull();
+  });
+
+  it("renders the figure from the API with its label as alt text", async () => {
+    const { container } = await renderMd("![Figure 3.1](figure:0123456789ab/p0073/1)\n\n**Figure 3.1.** A tree");
+    const img = container.querySelector("img.kb-figure");
+    expect(img?.getAttribute("src")).toBe("/api/figures/0123456789ab/p0073/1");
+    expect(img?.getAttribute("alt")).toBe("Figure 3.1");
+  });
+
+  it("numbers an inline formula's \\tag instead of failing it", async () => {
+    expect(inlineTag("q(x)=x,\\tag{1.11}")).toBe("q(x)=x,\\qquad(1.11)");
+    const { container } = await renderMd("the polynomial $$q(x)=x,\\tag{1.11}$$ over the reals");
+    expect(container.querySelector(".katex")).not.toBeNull();
+    expect(container.querySelector(".katex-error")).toBeNull();
+  });
+
+  it("typesets maths in a title and keeps plain titles as text", () => {
+    const { container } = render(<h1><MathText text={"Decomposition of $W_QW_K^\\top$"} /></h1>);
+    expect(container.querySelector("h1 .katex")).not.toBeNull();
+    expect(container.querySelector("h1 p")).toBeNull();
+    expect(render(<h1><MathText text="Plain title" /></h1>).container.textContent).toBe("Plain title");
+    expect(plainTitle("Operator $W_QW_K^\\top$")).toBe("Operator W_QW_K^top");
+    expect(plainTitle("Costs $5 and $6")).toBe("Costs $5 and $6");
+    const price = render(<h1><MathText text={"Costs $5 and $6"} /></h1>).container;
+    expect(price.querySelector(".katex")).toBeNull();
+    expect(price.textContent).toBe("Costs $5 and $6");
+    const list = render(<h1><MathText text={"1. A *list* title with $x$"} /></h1>).container;
+    expect(list.querySelector("ol, em")).toBeNull();
+    expect(list.querySelectorAll(".katex").length).toBe(1);
+  });
+});
+
+describe("Markdown direction and line breaks", () => {
+  it("lets each block pick its direction from its own text, and keeps code left to right", async () => {
+    const { container } = await renderMd("# Title\n\nשלום עולם\n\n- one\n\n> quote\n\n```\ncode\n```\n");
+    for (const sel of ["h1", "p", "li", "blockquote"]) expect(container.querySelector(sel)).toHaveAttribute("dir", "auto");
+    expect(container.querySelector("pre")).not.toHaveAttribute("dir");
+  });
+
+  it("keeps the line breaks of the source only with breaks", async () => {
+    const plain = await renderMd("one\ntwo");
+    expect(plain.container.querySelector("br")).toBeNull();
+    plain.unmount();
+    const kept = await renderMd("one\ntwo", { breaks: true });
+    expect(kept.container.querySelectorAll("p br")).toHaveLength(1);
   });
 });

@@ -1,7 +1,8 @@
 """Parsed pages on disk: `<root>/<raw-sha1>/manifest.json` plus `pNNNN.json`, one per page.
 
-JSON, not Markdown (lint treats every `meta/**/*.md` as a wikilink target). Status per page is `verified` (no flag),
-`repaired` (a model fix that passed the verifier) or `needs-human`; nothing else reaches a digest as checked text.
+JSON, not Markdown (lint treats every `meta/**/*.md` as a wikilink target). Status per page is `verified` (no flag, no
+mark), `repaired` (a model fix that passed the verifier), `marked` (a transcript whose unsure places carry `!` / `!!`
+mark links, see `transcribe`) or `needs-human`; nothing else reaches a digest as checked text.
 `root` is always a parameter: the live location is `<kb>/meta/parsed` (`parsed_root`), tests pass a tmp dir.
 """
 from __future__ import annotations
@@ -12,7 +13,7 @@ import os
 import tempfile
 from collections import Counter
 
-STATUSES = ("verified", "repaired", "needs-human")
+STATUSES = ("verified", "repaired", "marked", "needs-human")
 
 
 def parsed_root(kb_root: str) -> str:
@@ -70,6 +71,44 @@ def write_page(root: str, sha: str, page: int, markdown: str, flags: list, statu
     return rec
 
 
+def write_transcript_page(root: str, sha: str, page: int, markdown: str, marks: list, engine: str = "",
+                          figures: list | None = None) -> dict:
+    """Store one page of a marked transcript: `verified` without marks, `marked` with them (the records ride along).
+    `figures`: the page's figure records (`parse.figures`), each with its PNG under `figures/`."""
+    rec = {"page": page, "status": "marked" if marks else "verified", "markdown": markdown, "engine": engine,
+           "flags": [], "marks": [dict(m) for m in marks], "figures": [dict(f) for f in figures or []]}
+    _write_json(page_path(root, sha, page), rec)
+    return rec
+
+
+def transcript(root: str, sha: str, pages: list) -> str | None:
+    """The stored pages joined in order, mark links included; None when any of them is missing or needs a human."""
+    recs = [read_page(root, sha, n) for n in pages]
+    if not recs or any(r is None or r["status"] == "needs-human" for r in recs):
+        return None
+    return "\n\n".join(r["markdown"].strip() for r in recs) + "\n"
+
+
+def marks(root: str, sha: str, pages: list | None = None) -> list:
+    """Every mark record of the stored pages, each with its `page`."""
+    out = []
+    for n in (pages if pages is not None else pages_on_disk(root, sha)):
+        rec = read_page(root, sha, n)
+        for m in (rec or {}).get("marks", []):
+            out.append(dict(m, page=n))
+    return out
+
+
+def figures(root: str, sha: str, pages: list | None = None) -> list:
+    """Every figure record of the stored pages, in page order, each with its `page`."""
+    out = []
+    for n in (pages if pages is not None else pages_on_disk(root, sha)):
+        rec = read_page(root, sha, n)
+        for f in (rec or {}).get("figures", []):
+            out.append(dict(f, page=n))
+    return out
+
+
 def read_page(root: str, sha: str, page: int) -> dict | None:
     try:
         with open(page_path(root, sha, page), encoding="utf-8") as f:
@@ -123,3 +162,34 @@ def checked_text(root: str, sha: str, pages: list | None = None) -> str | None:
     if not recs or any(r is None or r["status"] == "needs-human" for r in recs):
         return None
     return "\n\n".join(r["markdown"] for r in recs)
+
+
+RESOLUTION_ACTIONS = ("correct", "fixed")
+
+
+def resolutions_path(root: str, sha: str) -> str:
+    return os.path.join(_dir(root, sha), "resolutions.json")
+
+
+def resolutions(root: str, sha: str) -> dict:
+    """What the owner decided about marks: `{"p0188/3": {action, text, slug, time}}`; empty when nothing is decided."""
+    try:
+        with open(resolutions_path(root, sha), encoding="utf-8") as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_resolution(root: str, sha: str, page: int, mark_id: int, action: str, text: str, slug: str,
+                     time: str | None = None) -> dict:
+    """Record one decision: `correct` (the formula stays as it is, `text` empty) or `fixed` (`text` is the replacement)."""
+    if action not in RESOLUTION_ACTIONS:
+        raise ValueError("action %r not in %s" % (action, RESOLUTION_ACTIONS))
+    import datetime
+    rec = {"action": action, "text": text if action == "fixed" else "", "slug": slug,
+           "time": time or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    data = resolutions(root, sha)
+    data["p%04d/%d" % (page, mark_id)] = rec
+    _write_json(resolutions_path(root, sha), data)
+    return rec

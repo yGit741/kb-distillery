@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The artifact layer a builder wrote (nodes, links, views, fact cards) with the pages' cited facts */
+        get: operations["get_artifacts_api_artifacts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/chat": {
         parameters: {
             query?: never;
@@ -502,6 +519,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/figures/{sha12}/{page}/{fig_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One figure of a transcribed PDF page (PNG) */
+        get: operations["get_figure_api_figures__sha12___page___fig_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flags": {
         parameters: {
             query?: never;
@@ -647,6 +681,23 @@ export interface paths {
         };
         /** Vault health snapshot */
         get: operations["get_health_api_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health/knowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Knowledge health: anomaly groups */
+        get: operations["get_knowledge_health_api_health_knowledge_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -861,6 +912,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kb/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Graph size of every knowledge base: concepts, sources, concept-to-concept edges */
+        get: operations["kb_stats_api_kb_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kb/{kb_id}/star": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Star (or unstar) a knowledge base: starred ones lead the header menu */
+        put: operations["star_kb_api_kb__kb_id__star_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lifecycle": {
         parameters: {
             query?: never;
@@ -889,6 +974,95 @@ export interface paths {
         put?: never;
         /** Read a plain line as a page search, a view change, a command or a question */
         post: operations["post_line_route_api_line_route_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marks/{sha12}/{page}/{mark_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One unsure-formula mark: its record, crop url and resolution */
+        get: operations["get_mark_api_marks__sha12___page___mark_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marks/{sha12}/{page}/{mark_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a fix: replace the formula the mark follows and remove the mark (one knowledge step) */
+        post: operations["apply_api_marks__sha12___page___mark_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marks/{sha12}/{page}/{mark_id}/crop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The crop of the original page the mark sits in (PNG) */
+        get: operations["get_crop_api_marks__sha12___page___mark_id__crop_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marks/{sha12}/{page}/{mark_id}/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix me: ask a model for the corrected formula (nothing is saved)
+         * @description One `kb_distillery.llm` request with the crop image. Backend: `backend`, else $KB_LLM_BACKEND, else subscription;
+         *     all three work, but `batch` is a poor fit for an interactive call: it can take minutes and gives up after 10.
+         */
+        post: operations["fix_api_marks__sha12___page___mark_id__fix_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marks/{sha12}/{page}/{mark_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Correct as is: remove the mark link from the page, keep the formula (one knowledge step) */
+        post: operations["resolve_api_marks__sha12___page___mark_id__resolve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1493,6 +1667,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/protect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Protected pages (slug -> structure | content) */
+        get: operations["list_protected_api_protect_get"];
+        put?: never;
+        /** Set a page's protection (one knowledge step) */
+        post: operations["set_protect_api_protect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/raw/{path}": {
         parameters: {
             query?: never;
@@ -1578,6 +1770,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/raw/{path}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The stored transcript of a raw PDF as Markdown (figures as figure: links) */
+        get: operations["get_raw_transcript_api_raw__path__transcript_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recent": {
         parameters: {
             query?: never;
@@ -1608,6 +1817,91 @@ export interface paths {
         get: operations["get_proposals_api_relations_proposals_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record the deck's decisions per proposal, then apply, reject or leave each waiting */
+        post: operations["apply_api_review_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review/deck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Review deck: one card per hunk of every open proposal */
+        get: operations["deck_api_review_deck_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Split a page where the model suggests; the parts arrive as a restructure proposal */
+        post: operations["split_api_review_split_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review/{pid}/hunks/{hid}/rewrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A new revision in which only this card's text follows the owner's sentence (one model call) */
+        post: operations["rewrite_api_review__pid__hunks__hid__rewrite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review/{pid}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Back to the previous revision of a proposal (as a new revision) */
+        post: operations["revert_api_review__pid__revert_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1967,12 +2261,172 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ApplyBatch */
+        ApplyBatch: {
+            /** Items */
+            items: components["schemas"]["BatchItem"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** ApplyResult */
         ApplyResult: {
             /** Commit */
             commit: string | null;
             /** Kb Version */
             kb_version: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ArtifactCard
+         * @description A fact card: fact id (`F` + 5 hex digits) -> the artifact nodes it is about.
+         */
+        ArtifactCard: {
+            /** Facts */
+            facts?: {
+                [key: string]: string[];
+            } | null;
+            /** Nodes */
+            nodes?: string[] | null;
+            /** Repo */
+            repo?: string | null;
+            /** Title */
+            title?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ArtifactGraph */
+        ArtifactGraph: {
+            /** Cards */
+            cards?: {
+                [key: string]: components["schemas"]["ArtifactCard"];
+            } | null;
+            /**
+             * Cites
+             * @default {}
+             */
+            cites: {
+                [key: string]: string[];
+            };
+            /** Generator */
+            generator?: string | null;
+            /** Links */
+            links: components["schemas"]["ArtifactLink"][];
+            /** Nodes */
+            nodes: components["schemas"]["ArtifactNode"][];
+            /** Project */
+            project?: string | null;
+            /** Relations */
+            relations?: {
+                [key: string]: components["schemas"]["ArtifactRelation"];
+            } | null;
+            /** Repos */
+            repos?: {
+                [key: string]: components["schemas"]["ArtifactRepo"];
+            } | null;
+            /** Template */
+            template?: string | null;
+            /** Types */
+            types?: {
+                [key: string]: components["schemas"]["ArtifactType"];
+            } | null;
+            /** Version */
+            version?: number | null;
+            /** Views */
+            views?: components["schemas"]["ArtifactView"][] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ArtifactLink */
+        ArtifactLink: {
+            /** At */
+            at?: string | null;
+            /** Kind */
+            kind: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Weight */
+            weight?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ArtifactNode */
+        ArtifactNode: {
+            /** Commits */
+            commits?: number | null;
+            /** Id */
+            id: string;
+            /** Line */
+            line?: number | null;
+            /** Name */
+            name: string;
+            /** Parent */
+            parent?: string | null;
+            /** Path */
+            path?: string | null;
+            /** Repo */
+            repo?: string | null;
+            /** Stage */
+            stage?: string | null;
+            /** Type */
+            type: string;
+            /** Url */
+            url?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ArtifactRelation */
+        ArtifactRelation: {
+            /** Description */
+            description?: string | null;
+            /** Directed */
+            directed?: boolean | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ArtifactRepo */
+        ArtifactRepo: {
+            /** Sha */
+            sha?: string | null;
+            /** Web */
+            web?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ArtifactType */
+        ArtifactType: {
+            /** Description */
+            description?: string | null;
+            /** Mark */
+            mark?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ArtifactView
+         * @description A view the builder declares: which types and relations it draws.
+         */
+        ArtifactView: {
+            /** Builder */
+            builder?: string | null;
+            /** Color By */
+            color_by?: string | null;
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Nest */
+            nest?: ("tree" | "none") | null;
+            /** Relations */
+            relations?: string[] | null;
+            /** Size By */
+            size_by?: string | null;
+            /** Types */
+            types: string[];
         } & {
             [key: string]: unknown;
         };
@@ -2093,6 +2547,18 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** BatchItem */
+        BatchItem: {
+            /**
+             * Decisions
+             * @default []
+             */
+            decisions: components["schemas"]["CardDecision"][];
+            /** Proposal Id */
+            proposal_id: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** Body_add_files_api_inbox_files_post */
         Body_add_files_api_inbox_files_post: {
             /** Files */
@@ -2105,6 +2571,14 @@ export interface components {
             /** Session */
             session: string;
         };
+        /** BridgeCond */
+        BridgeCond: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "bridge";
+        };
         /** By */
         By: {
             /**
@@ -2112,6 +2586,18 @@ export interface components {
              * @description a page property or `degree`
              */
             by: string;
+        };
+        /** CardDecision */
+        CardDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "reject";
+            /** Hunk Id */
+            hunk_id: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ChatAnswer
@@ -2268,6 +2754,8 @@ export interface components {
             history: {
                 [key: string]: unknown;
             }[];
+            /** Kbs */
+            kbs?: string[] | null;
             /** Model */
             model?: string | null;
             /**
@@ -2539,6 +3027,67 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CliqueCond */
+        CliqueCond: {
+            /**
+             * Min
+             * @description pages in a maximal clique of at least this many drawn pages
+             */
+            min: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "clique";
+        };
+        /** CommonCond */
+        CommonCond: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "common";
+        };
+        /** CommunityCond */
+        CommunityCond: {
+            /**
+             * Of
+             * @description the community holding this page; absent: by size, `rank`
+             */
+            of?: string | null;
+            /**
+             * Rank
+             * @description 1 is the largest community of the drawn pages
+             */
+            rank?: number | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "community";
+        };
+        /** ComponentCond */
+        ComponentCond: {
+            /**
+             * Of
+             * @description the component holding this page; absent: by size, `rank`
+             */
+            of?: string | null;
+            /**
+             * Rank
+             * @description 1 is the largest component of the drawn pages
+             */
+            rank?: number | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "component";
+        };
         /** ConceptLink */
         ConceptLink: {
             /** Shared */
@@ -2549,6 +3098,19 @@ export interface components {
             target: string;
         } & {
             [key: string]: unknown;
+        };
+        /** CoreCond */
+        CoreCond: {
+            /**
+             * K
+             * @description the k-core of the drawn pages
+             */
+            k: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "core";
         };
         /** CorpusColumn */
         CorpusColumn: {
@@ -2644,6 +3206,14 @@ export interface components {
              * @enum {string}
              */
             t: "createdWithin";
+        };
+        /** CutCond */
+        CutCond: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "cut";
         };
         /** CypherRequest */
         CypherRequest: {
@@ -2992,6 +3562,17 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EmbeddingIsolated */
+        EmbeddingIsolated: {
+            /** Nearest */
+            nearest: number;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** EmbeddingNames */
         EmbeddingNames: {
             /** At */
@@ -3090,6 +3671,11 @@ export interface components {
              * @default 0
              */
             effective_dim: number;
+            /**
+             * Isolated
+             * @default []
+             */
+            isolated: components["schemas"]["EmbeddingIsolated"][];
             /** K */
             k: number;
             /** Line */
@@ -3104,6 +3690,11 @@ export interface components {
             /** Model */
             model?: string | null;
             names?: components["schemas"]["EmbeddingNames"] | null;
+            /**
+             * Near
+             * @default []
+             */
+            near: components["schemas"]["EmbeddingDuplicate"][];
             /** Ok */
             ok: boolean;
             /** Points */
@@ -3194,6 +3785,17 @@ export interface components {
              * @enum {string}
              */
             t: "favorite";
+        };
+        /**
+         * FavoriteFocusCond
+         * @description The favorites and the fewest pages that join them (a short tree over the links).
+         */
+        FavoriteFocusCond: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "favoriteFocus";
         };
         /** FavoriteList */
         FavoriteList: {
@@ -3580,6 +4182,56 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** HealthPage */
+        HealthPage: {
+            /**
+             * Degree
+             * @default 0
+             */
+            degree: number;
+            /** Depth */
+            depth?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Layer
+             * @default
+             */
+            layer: string;
+            /** Source */
+            source?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Type
+             * @default
+             */
+            type: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** HealthPair */
+        HealthPair: {
+            /** A */
+            a: string;
+            /**
+             * A Title
+             * @default
+             */
+            a_title: string;
+            /** B */
+            b: string;
+            /**
+             * B Title
+             * @default
+             */
+            b_title: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** HealthSnapshot */
         HealthSnapshot: {
             /** Compression Pct */
@@ -3725,6 +4377,11 @@ export interface components {
              * @default []
              */
             links_removed: string[];
+            /**
+             * Needs Owner
+             * @default false
+             */
+            needs_owner: boolean;
             /** Op */
             op: string;
             /** Op Id */
@@ -4001,6 +4658,31 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** KbGraphSize */
+        KbGraphSize: {
+            /** Concepts */
+            concepts: number;
+            /** Edges */
+            edges: number;
+            /** Sources */
+            sources: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** KbGraphSizes */
+        KbGraphSizes: {
+            /** Kbs */
+            kbs: {
+                [key: string]: components["schemas"]["KbGraphSize"];
+            };
+            /**
+             * Pending
+             * @default []
+             */
+            pending: string[];
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * KbImportPreview
          * @description The dry run: what an import would do. Errors block it, warnings do not.
@@ -4248,6 +4930,15 @@ export interface components {
             root: string;
             /** Schema Version */
             schema_version: string;
+            /** Starred */
+            starred: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** KbStarPut */
+        KbStarPut: {
+            /** Starred */
+            starred: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -4322,8 +5013,24 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** KnowledgeHealth */
+        KnowledgeHealth: {
+            hubs: components["schemas"]["PageGroup"];
+            missing_links: components["schemas"]["MissingLinkGroup"];
+            orphans: components["schemas"]["PageGroup"];
+            single_source_concepts: components["schemas"]["PageGroup"];
+            undigested_sources: components["schemas"]["PageGroup"];
+            unsupported_links: components["schemas"]["PairGroup"];
+        } & {
+            [key: string]: unknown;
+        };
         /** Layer */
         Layer: {
+            /**
+             * Expand
+             * @description nodes layers only: also the pages this many links away from the ones kept; ignored on edges layers
+             */
+            expand?: number | null;
             /** Id */
             id: string;
             /**
@@ -4347,7 +5054,7 @@ export interface components {
         /** LayerStyle */
         LayerStyle: {
             /** Color */
-            color?: ("type" | "layer" | "depth" | "status" | "area" | "degree" | "evidence" | "score" | "none") | components["schemas"]["By"] | null;
+            color?: ("type" | "layer" | "depth" | "status" | "area" | "degree" | "evidence" | "score" | "none" | "format" | "recency" | "added" | "support" | "community" | "component") | components["schemas"]["By"] | null;
             /** Label */
             label?: string | null;
             /** Size */
@@ -4573,6 +5280,135 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** MarkApplyRequest */
+        MarkApplyRequest: {
+            /** Expected Current */
+            expected_current?: string | null;
+            /** Replacement */
+            replacement: string;
+            /** Slug */
+            slug: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * MarkDetail
+         * @description One mark record from the parsed store: `level` `!` (one voice decided) or `!!` (unsettled), `reason`, `text` (the
+         *     formula now), `was` (what a fix replaced), `other` (the parser's reading). `crop_url` is null without a crop file.
+         */
+        MarkDetail: {
+            /** Crop Url */
+            crop_url?: string | null;
+            /**
+             * Default Backend
+             * @default subscription
+             */
+            default_backend: string;
+            /** Id */
+            id: unknown;
+            /** Level */
+            level: string;
+            /** Other */
+            other?: string | null;
+            /** Page */
+            page: string;
+            /**
+             * Read Only
+             * @default false
+             */
+            read_only: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            resolution?: components["schemas"]["MarkResolution"] | null;
+            /** Sha */
+            sha: string;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /** Was */
+            was?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MarkFixReply */
+        MarkFixReply: {
+            /**
+             * Backend
+             * @default
+             */
+            backend: string;
+            /**
+             * Current
+             * @default
+             */
+            current: string;
+            /** Replacement */
+            replacement: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MarkFixRequest */
+        MarkFixRequest: {
+            /** Backend */
+            backend?: ("subscription" | "api" | "batch") | null;
+            /** Instruction */
+            instruction: string;
+            /** Slug */
+            slug: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MarkResolution */
+        MarkResolution: {
+            /** Action */
+            action: string;
+            /**
+             * Slug
+             * @default
+             */
+            slug: string;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Time
+             * @default
+             */
+            time: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MarkResolveRequest */
+        MarkResolveRequest: {
+            /** Expected Current */
+            expected_current?: string | null;
+            /** Slug */
+            slug: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MarkStepResult */
+        MarkStepResult: {
+            /** Commit */
+            commit?: string | null;
+            /** Ok */
+            ok: boolean;
+            /** Slug */
+            slug: string;
+            /** Version */
+            version?: string | null;
+            /** Warning */
+            warning?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** MentionHit */
         MentionHit: {
             /** Slug */
@@ -4641,6 +5477,38 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** MissingLink */
+        MissingLink: {
+            /** A */
+            a: string;
+            /**
+             * A Title
+             * @default
+             */
+            a_title: string;
+            /** B */
+            b: string;
+            /**
+             * B Title
+             * @default
+             */
+            b_title: string;
+            /** Score */
+            score: number;
+            /** Shared */
+            shared: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** MissingLinkGroup */
+        MissingLinkGroup: {
+            /** Count */
+            count: number;
+            /** Items */
+            items: components["schemas"]["MissingLink"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** NameCond */
         NameCond: {
             /** Slugs */
@@ -4704,7 +5572,7 @@ export interface components {
         /** NotCond */
         NotCond: {
             /** Cond */
-            cond: components["schemas"]["TypeCond"] | components["schemas"]["DegreeCond"] | components["schemas"]["HopsCond"] | components["schemas"]["NameCond"] | components["schemas"]["TextCond"] | components["schemas"]["FavoriteCond"] | components["schemas"]["AboutCond"] | components["schemas"]["InAreaCond"] | components["schemas"]["CreatedWithinCond"] | components["schemas"]["LinkedFromTypeCond"] | components["schemas"]["PathsCond"] | components["schemas"]["HasEdgeCond"] | components["schemas"]["MentionedInCond"] | components["schemas"]["NotCond"] | components["schemas"]["AllNodesCond"];
+            cond: components["schemas"]["TypeCond"] | components["schemas"]["DegreeCond"] | components["schemas"]["HopsCond"] | components["schemas"]["NameCond"] | components["schemas"]["TextCond"] | components["schemas"]["FavoriteCond"] | components["schemas"]["FavoriteFocusCond"] | components["schemas"]["AboutCond"] | components["schemas"]["InAreaCond"] | components["schemas"]["CreatedWithinCond"] | components["schemas"]["LinkedFromTypeCond"] | components["schemas"]["PathsCond"] | components["schemas"]["ShortestCond"] | components["schemas"]["CommonCond"] | components["schemas"]["ComponentCond"] | components["schemas"]["CliqueCond"] | components["schemas"]["CoreCond"] | components["schemas"]["CutCond"] | components["schemas"]["BridgeCond"] | components["schemas"]["TopCond"] | components["schemas"]["CommunityCond"] | components["schemas"]["HasEdgeCond"] | components["schemas"]["MentionedInCond"] | components["schemas"]["NotCond"] | components["schemas"]["AllNodesCond"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -4888,6 +5756,8 @@ export interface components {
             path: string;
             /** Read Only */
             read_only?: boolean | null;
+            /** Review Label */
+            review_label?: string | null;
             /**
              * Suggested
              * @default []
@@ -5008,6 +5878,15 @@ export interface components {
             note: string;
             /** Text */
             text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PageGroup */
+        PageGroup: {
+            /** Count */
+            count: number;
+            /** Items */
+            items: components["schemas"]["HealthPage"][];
         } & {
             [key: string]: unknown;
         };
@@ -5151,6 +6030,15 @@ export interface components {
             short: string;
             /** Subject */
             subject: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PairGroup */
+        PairGroup: {
+            /** Count */
+            count: number;
+            /** Items */
+            items: components["schemas"]["HealthPair"][];
         } & {
             [key: string]: unknown;
         };
@@ -5326,6 +6214,13 @@ export interface components {
             /** Id */
             id: string;
             producer: components["schemas"]["Producer"];
+            /**
+             * Protected
+             * @default {}
+             */
+            protected: {
+                [key: string]: string;
+            };
             /** Revision */
             revision: number;
             /** Revisions */
@@ -5483,6 +6378,13 @@ export interface components {
             pages: string[];
             producer: components["schemas"]["ProducerKindOnly"];
             /**
+             * Protected
+             * @default {}
+             */
+            protected: {
+                [key: string]: string;
+            };
+            /**
              * Stale Pages
              * @default []
              */
@@ -5508,6 +6410,50 @@ export interface components {
             top_class: string;
             /** Updated */
             updated: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProtectList */
+        ProtectList: {
+            /** Pages */
+            pages: {
+                [key: string]: "structure" | "content";
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProtectSetRequest */
+        ProtectSetRequest: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "none" | "structure" | "content";
+            /** Slug */
+            slug: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProtectStep */
+        ProtectStep: {
+            /**
+             * Level
+             * @default
+             */
+            level: string;
+            /** Ok */
+            ok: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Sha */
+            sha?: string | null;
+            /**
+             * Slug
+             * @default
+             */
+            slug: string;
+            /** Version */
+            version?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -5639,6 +6585,20 @@ export interface components {
              * @default
              */
             text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RawTranscript */
+        RawTranscript: {
+            /** Available */
+            available: boolean;
+            /**
+             * Markdown
+             * @default
+             */
+            markdown: string;
+            /** Path */
+            path: string;
         } & {
             [key: string]: unknown;
         };
@@ -5885,6 +6845,13 @@ export interface components {
             /** Id */
             id: string;
             producer: components["schemas"]["Producer"];
+            /**
+             * Protected
+             * @default {}
+             */
+            protected: {
+                [key: string]: string;
+            };
             /** Revision */
             revision: number;
             /** Revisions */
@@ -5960,6 +6927,25 @@ export interface components {
              * @default false
              */
             semantic: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RewriteRequest */
+        RewriteRequest: {
+            /** Backend */
+            backend?: ("subscription" | "api" | "batch") | null;
+            /** Instruction */
+            instruction: string;
+            /**
+             * Marks
+             * @default []
+             */
+            marks: string[];
+            /**
+             * Pages
+             * @default []
+             */
+            pages: string[];
         } & {
             [key: string]: unknown;
         };
@@ -6522,6 +7508,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ShortestCond */
+        ShortestCond: {
+            /** A */
+            a: string;
+            /**
+             * All
+             * @description every shortest path, not one
+             */
+            all?: boolean | null;
+            /** B */
+            b: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "shortest";
+        };
         /** SimilarHit */
         SimilarHit: {
             /**
@@ -6586,6 +7589,17 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SplitSuggest */
+        SplitSuggest: {
+            /** Backend */
+            backend?: ("subscription" | "api" | "batch") | null;
+            /** Hint */
+            hint?: string | null;
+            /** Slug */
+            slug: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** StaleWorktree */
         StaleWorktree: {
             /** Ahead */
@@ -6629,7 +7643,7 @@ export interface components {
             /** Edges */
             edges?: (components["schemas"]["EdgeTypeCond"] | components["schemas"]["DirectionCond"] | components["schemas"]["EndpointsCond"] | components["schemas"]["CountCond"] | components["schemas"]["AllEdgesCond"])[] | null;
             /** Nodes */
-            nodes?: (components["schemas"]["TypeCond"] | components["schemas"]["DegreeCond"] | components["schemas"]["HopsCond"] | components["schemas"]["NameCond"] | components["schemas"]["TextCond"] | components["schemas"]["FavoriteCond"] | components["schemas"]["AboutCond"] | components["schemas"]["InAreaCond"] | components["schemas"]["CreatedWithinCond"] | components["schemas"]["LinkedFromTypeCond"] | components["schemas"]["PathsCond"] | components["schemas"]["HasEdgeCond"] | components["schemas"]["MentionedInCond"] | components["schemas"]["NotCond"] | components["schemas"]["AllNodesCond"])[] | null;
+            nodes?: (components["schemas"]["TypeCond"] | components["schemas"]["DegreeCond"] | components["schemas"]["HopsCond"] | components["schemas"]["NameCond"] | components["schemas"]["TextCond"] | components["schemas"]["FavoriteCond"] | components["schemas"]["FavoriteFocusCond"] | components["schemas"]["AboutCond"] | components["schemas"]["InAreaCond"] | components["schemas"]["CreatedWithinCond"] | components["schemas"]["LinkedFromTypeCond"] | components["schemas"]["PathsCond"] | components["schemas"]["ShortestCond"] | components["schemas"]["CommonCond"] | components["schemas"]["ComponentCond"] | components["schemas"]["CliqueCond"] | components["schemas"]["CoreCond"] | components["schemas"]["CutCond"] | components["schemas"]["BridgeCond"] | components["schemas"]["TopCond"] | components["schemas"]["CommunityCond"] | components["schemas"]["HasEdgeCond"] | components["schemas"]["MentionedInCond"] | components["schemas"]["NotCond"] | components["schemas"]["AllNodesCond"])[] | null;
         };
         /** SuggestedPage */
         SuggestedPage: {
@@ -6876,6 +7890,21 @@ export interface components {
             type?: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** TopCond */
+        TopCond: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "degree" | "betweenness" | "pagerank" | "closeness";
+            /** N */
+            n: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "top";
         };
         /**
          * TrustTiers
@@ -7152,6 +8181,44 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_artifacts_api_artifacts_get: {
+        parameters: {
+            query?: {
+                kb?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactGraph"];
+                };
+            };
+            /** @description unknown kb, or the kb has no artifact layer */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     chat_asset_api_assets_chat_get: {
         parameters: {
             query?: {
@@ -8429,6 +9496,47 @@ export interface operations {
             };
         };
     };
+    get_figure_api_figures__sha12___page___fig_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sha12: string;
+                page: string;
+                fig_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/png": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_flags_api_flags_get: {
         parameters: {
             query?: never;
@@ -8742,6 +9850,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthSnapshot"];
+                };
+            };
+        };
+    };
+    get_knowledge_health_api_health_knowledge_get: {
+        parameters: {
+            query?: {
+                /** @description missing_links: minimum Jaccard over linked source pages */
+                min_jaccard?: number;
+                /** @description items per group; `count` stays the full count */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeHealth"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -9212,6 +10354,68 @@ export interface operations {
             };
         };
     };
+    kb_stats_api_kb_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbGraphSizes"];
+                };
+            };
+        };
+    };
+    star_kb_api_kb__kb_id__star_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kb_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KbStarPut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbList"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_lifecycle_api_lifecycle_get: {
         parameters: {
             query?: {
@@ -9273,6 +10477,323 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_mark_api_marks__sha12___page___mark_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sha12: string;
+                page: string;
+                mark_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    apply_api_marks__sha12___page___mark_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sha12: string;
+                page: string;
+                mark_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkStepResult"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_crop_api_marks__sha12___page___mark_id__crop_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sha12: string;
+                page: string;
+                mark_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/png": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fix_api_marks__sha12___page___mark_id__fix_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sha12: string;
+                page: string;
+                mark_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkFixRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkFixReply"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resolve_api_marks__sha12___page___mark_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sha12: string;
+                page: string;
+                mark_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkStepResult"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -11308,6 +12829,74 @@ export interface operations {
             };
         };
     };
+    list_protected_api_protect_get: {
+        parameters: {
+            query?: {
+                /** @description another knowledge base id (read-only, multi-kb mode); empty = the server's own */
+                kb?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtectList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_protect_api_protect_post: {
+        parameters: {
+            query?: {
+                /** @description another knowledge base id (read-only, multi-kb mode); empty = the server's own */
+                kb?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProtectSetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtectStep"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_raw_api_raw__path__get: {
         parameters: {
             query?: never;
@@ -11470,6 +13059,37 @@ export interface operations {
             };
         };
     };
+    get_raw_transcript_api_raw__path__transcript_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RawTranscript"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_recent_api_recent_get: {
         parameters: {
             query?: never;
@@ -11576,6 +13196,291 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    apply_api_review_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyBatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deck_api_review_deck_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    split_api_review_split_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitSuggest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rewrite_api_review__pid__hunks__hid__rewrite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                hid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revert_api_review__pid__revert_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

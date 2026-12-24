@@ -18,6 +18,25 @@ export interface VariantSpec {
  * The choice is per browser, saved under `kbd.variants.<component>`.
  */
 export const VARIANTS: Record<string, VariantSpec> = {
+  "corner-pin": {
+    label: "Pin line weight (flag graph-corners)",
+    default: "normal",
+    options: [
+      { id: "normal", label: "Normal", hint: "The pin drawn with the same line as the brain, the spark and the theme icon." },
+      { id: "bolder", label: "Bolder", hint: "A heavier line, so the pin holding the pile reads first among the four corners." },
+    ],
+  },
+  "view-switch": {
+    label: "Concepts / Sources switch",
+    default: "quiet",
+    options: [
+      { id: "quiet", label: "Quiet", hint: "A small flat switch just left of the search line, shorter than it and with its own gap, so it never reads as part of the line." },
+      { id: "words", label: "Words", hint: "Two plain words left of the search line; the chosen one is darker and underlined. The least chrome." },
+      { id: "icons", label: "Icons", hint: "The quiet switch with two line icons instead of words; the name shows on hover and to screen readers." },
+      { id: "dock", label: "Docked", hint: "Joined to the search line's left edge with one shared seam, the same height as the line." },
+      { id: "tab", label: "Tab below", hint: "A small tab hanging under the centre of the search line; the dropdown covers it while open." },
+    ],
+  },
   "page-sources": {
     label: "Sources on a page",
     default: "footer",
@@ -87,6 +106,15 @@ export const VARIANTS: Record<string, VariantSpec> = {
       { id: "gutter", label: "Gutter", hint: "A thin icon in the right margin of the block under the pointer; click to ask about that block." },
       { id: "command", label: "Command bar", hint: "/ or Cmd+K on a page opens a bar to ask, mention a page or open the chat; a hint in the header." },
       { id: "rail", label: "Rail", hint: "A collapsed Discuss rail on the right edge that expands into the chat and remembers if it was open." },
+    ],
+  },
+  "area-colours": {
+    label: "Area colours on the graph",
+    default: "current",
+    options: [
+      { id: "current", label: "Current", hint: "ColorBrewer Paired: twelve hues in strong and pale pairs, as the graph has them today." },
+      { id: "field", label: "Field", hint: "Eight calm, soft hues tuned for the warm paper and the graphite ground; the rest are Other areas." },
+      { id: "clear", label: "Clear", hint: "Eight crisp, saturated hues that pass the contrast checks on paper; the rest are Other areas." },
     ],
   },
 };

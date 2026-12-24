@@ -23,10 +23,14 @@ const count = (text: string, re: RegExp) => (text.match(re) ?? []).length;
 /** Files that draw a circle that is not a page's node: the exact count, and why. A new circle needs a new reason. */
 const CIRCLE_OK: Readonly<Record<string, { n: number; why: string }>> = {
   "features/graph/ForceGraph.tsx": { n: 1, why: "pointer hit areas (invisible), not marks" },
+  "features/review/ReachGraph.tsx": { n: 2, why: "the selection ring and the keyboard focus ring around a page of a card's reach (state around a mark, never a mark)" },
   "features/edit-preview/TouchedGraph.tsx": { n: 1, why: "the ring around the page being read and the keyboard focus ring (state around a mark, never a mark)" },
   "features/home/SampleGraph.tsx": { n: 1, why: "pointer hit areas (invisible), not marks" },
-  "features/graph/GraphCanvas.tsx": { n: 1, why: "experiment halos (tools/decor) under a node, a Full Graph feature" },
+  "features/graph/GraphCanvas.tsx": { n: 2, why: "experiment halos (tools/decor) under a node, and the soft glow under an open uncited clump's outer dots (Citations by meaning): not nodes" },
+  "features/graph/citeHover.ts": { n: 3, why: "the thin ring round the pages of a lit edge (a hovered citation, or any edge under flag edge-select): an emphasis, not a node; and the two discs that clip the edge so it runs under its pages" },
+  "features/graph/pathDraw.ts": { n: 1, why: "the dashed outline round a page a previewed shortest path brings in (flag graph-algos): state around a mark drawn by the encoding, never a mark" },
   "features/graph/rawLayer.ts": { n: 4, why: "raw piles: stacks of raw files, not pages (Full Graph feature)" },
+  "features/graph/shell/corners/SubjectToggle.tsx": { n: 3, why: "the view switch's line icon for Concepts (three linked rings, a UI icon), never a page mark" },
   "features/graph/shell/thinkingDraw.ts": { n: 5, why: "show-thinking: the citation badge, the hover ring and the temporary web-source mark (not a page), never a page mark" },
   "features/graph/shell/replayDraw.ts": { n: 2, why: "the replay's trail rings around a mark (Full Graph feature, flag spark-chat), never a mark itself" },
   "features/graph/magnet.ts": { n: 2, why: "the magnet hover bubble (Full Graph feature)" },
@@ -54,6 +58,7 @@ const SHARED_OK: Readonly<Record<string, { who: string; why: string }>> = {
   "features/graph/defaultView": { who: "features/home/index.tsx", why: "the Home → Full Graph link target" },
   "features/graph/lab/importance": { who: "features/home/", why: "the importance score Home ranks labels by" },
   "features/graph/lab/config": { who: "features/home/samplers.ts", why: "the default importance settings" },
+  "features/graph/protect/store": { who: "features/restructure/", why: "the protected-page levels a merge or split warns about" },
   // grandfathered: a Home tour drives the Full Graph's own state, and the chat dock is app-wide
   "features/graph/store": { who: "features/home/tours.ts", why: "Home tours drive the Full Graph's state" },
   "features/graph/shell/SearchOverlay": { who: "app/", why: "the search line as a sheet on every screen" },
@@ -140,10 +145,10 @@ describe("graph consistency guard", () => {
   const SURFACES: Readonly<Record<string, { host: string; component: string; legend: "GraphLegend" | "Legend" }>> = {
     "features/graph/GraphCanvas.tsx": { host: "features/graph/GraphScreen.tsx", component: "GraphCanvas", legend: "Legend" },
     "features/graph/CitationView.tsx": { host: "features/graph/CitationView.tsx", component: "ForceGraph", legend: "GraphLegend" },
-    "features/graph/CitationMap.tsx": { host: "features/graph/CitationMap.tsx", component: "ForceGraph", legend: "GraphLegend" },
     "features/home/SampleGraph.tsx": { host: "features/home/ConceptExplorer.tsx", component: "SampleGraph", legend: "GraphLegend" },
     "features/pages/MiniGraph.tsx": { host: "features/pages/MiniGraph.tsx", component: "NodeMarkG", legend: "GraphLegend" },
     "features/edit-preview/TouchedGraph.tsx": { host: "features/edit-preview/TouchedGraph.tsx", component: "NodeMarkG", legend: "GraphLegend" },
+    "features/review/ReachGraph.tsx": { host: "features/review/ReachGraph.tsx", component: "NodeMarkG", legend: "GraphLegend" },
   };
 
   it("lists every graph surface, and each host renders it beside the shared legend", () => {

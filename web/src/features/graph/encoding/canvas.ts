@@ -1,5 +1,5 @@
 import { withAlpha } from "./theme";
-import { GEOMETRY as G, GLYPH_SVG, glyphOf, isConceptSymbol, markOf, STATE, symbolPath, type NodeMark, type NodeState, type SourceGlyph } from "./spec";
+import { GEOMETRY as G, gitBranchPath, GLYPH_SVG, glyphOf, hexPath, isConceptSymbol, markOf, STATE, symbolPath, type NodeMark, type NodeState, type SourceGlyph } from "./spec";
 
 /** A source glyph (`glyphOf(type)`) of a dot of radius r at (x, y), in `color` (white inside a coloured dot). */
 export function drawSourceGlyph(ctx: CanvasRenderingContext2D, type: string, x: number, y: number, r: number, color = "#fff"): void {
@@ -131,6 +131,24 @@ export function drawMark(ctx: CanvasRenderingContext2D, mark: NodeMark, x: numbe
       ctx.stroke(path);
       ctx.lineCap = "butt";
     }
+  } else if (mark === "ring") {
+    ring(r);
+  } else if (mark === "repo") {
+    const hex = new Path2D(hexPath(x, y, r * 1.08));
+    ctx.fillStyle = bg;
+    ctx.fill(hex);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = sw;
+    ctx.lineJoin = "round";
+    ctx.stroke(hex);
+    ctx.lineJoin = "miter";
+    const git = gitBranchPath(x, y, r);
+    ctx.lineWidth = git.width;
+    ctx.lineCap = "round";
+    ctx.stroke(new Path2D(git.line));
+    ctx.lineCap = "butt";
+    ctx.fillStyle = col;
+    ctx.fill(new Path2D(git.dots));
   } else if (mark === "collection") {
     ctx.beginPath();
     ctx.arc(x, y, r * G.collectionOuter, 0, 2 * Math.PI);
@@ -188,6 +206,8 @@ export interface NodeDraw {
   state?: NodeState;
   /** opacity of the mark (dimming); the state ring is always drawn in full */
   alpha?: number;
+  /** the ground colour: a dimmed mark is first laid on a solid disc of it, so links under the node never show through */
+  ground?: string;
   /** a source shows its type glyph (big enough on screen, or hovered) */
   glyph?: boolean;
   /** the zoom: px values (state rings) are divided by it; 1 when drawing in screen px */
@@ -197,6 +217,12 @@ export interface NodeDraw {
 /** One page as a node, the same on every surface: its state ring, then its type's mark (and a source's glyph). */
 export function drawNode(ctx: CanvasRenderingContext2D, type: string, d: NodeDraw): void {
   drawNodeState(ctx, d.state ?? null, d.x, d.y, d.r, d.color, d.ring, d.scale ?? 1);
+  if (d.ground && (d.alpha ?? 1) < 1) {
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.r, 0, 2 * Math.PI);
+    ctx.fillStyle = d.ground;
+    ctx.fill();
+  }
   ctx.globalAlpha = d.alpha ?? 1;
   const mark = markOf(type);
   drawMark(ctx, mark, d.x, d.y, d.r, d.color, d.background, d.font, d.initials);

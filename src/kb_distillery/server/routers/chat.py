@@ -96,10 +96,11 @@ def post_chat(req: ChatRequest):
         info = chat_agent.sdk_info()
         if not info["available"]:
             return _err(400, "agent backend unavailable", f"{info['error']}; or switch the backend to Direct")
-        system = chat_agent.build_agent_system(payload.get("system") or "", scope=scope)
-        extra = {}
+        other_kbs = () if scope else chat_agent.resolve_other_kbs(payload.get("kbs") or [])
+        system = chat_agent.build_agent_system(payload.get("system") or "", scope=scope, other_kbs=other_kbs)
+        extra = {"other_kbs": other_kbs} if other_kbs else {}
         if runtime.effective("agent-mode"):       # ship dark: the new fields are ignored until the flag is on
-            extra = {"effort": payload.get("effort"), "budget": payload.get("budget")}
+            extra |= {"effort": payload.get("effort"), "budget": payload.get("budget")}
             if payload.get("skills") is not None:
                 extra["skills"] = payload["skills"]      # narrowed to the whitelist inside agent_skills
             elif payload.get("skills_session"):          # the subset saved with the session (the panel may not have loaded)

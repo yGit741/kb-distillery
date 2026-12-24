@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* the ground the app sits on (background, cards, the graph's dots): its colour values live in src/theme/ */
+@import "./theme/surfaces.css";
+@import "./theme/corners.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -10,7 +13,6 @@
  */
 :root {
   color-scheme: light;
-  --background: #f4f4f5; /* --bg */
   --foreground: #18181b; /* --text */
   --card: #ffffff; /* --surface */
   --card-foreground: #18181b;
@@ -21,7 +23,7 @@
   --secondary: rgba(0, 0, 0, 0.04); /* --control-bg */
   --secondary-foreground: #18181b;
   --muted: rgba(0, 0, 0, 0.04);
-  --muted-foreground: color-mix(in srgb, var(--color-zinc-500) 80%, var(--color-zinc-600)); /* --muted: about 4.7:1 on the muted surface */
+  --muted-foreground: color-mix(in srgb, var(--color-zinc-500) 50%, var(--color-zinc-600)); /* --muted: about 4.9:1 on the muted surface over warm paper */
   --accent: rgba(0, 0, 0, 0.08); /* --control-bg-hover: shadcn "accent" = hover surface */
   --accent-foreground: #18181b;
   --accent-soft: color-mix(in srgb, var(--primary) 9%, transparent); /* 9%: --primary text on it stays at least 4.5:1 */
@@ -39,18 +41,14 @@
 
 .dark {
   color-scheme: dark;
-  --background: #0c0d10;
   --foreground: #eceff4;
-  --card: #18181b; /* --surface-solid (opaque: no glass blur in the shell) */
   --card-foreground: #eceff4;
-  --popover: #18181b;
   --popover-foreground: #eceff4;
   --primary: #7aa2ff;
   --primary-foreground: #0c0d10;
   --secondary: rgba(255, 255, 255, 0.06);
   --secondary-foreground: #eceff4;
   --muted: rgba(255, 255, 255, 0.06);
-  --muted-foreground: #8b93a7;
   --accent: rgba(255, 255, 255, 0.1);
   --accent-foreground: #eceff4;
   --accent-soft: rgba(122, 162, 255, 0.18);
@@ -121,11 +119,12 @@
 .kb-prose > * + * { margin-top: 0.75rem; }
 .kb-prose h1, .kb-prose h2, .kb-prose h3, .kb-prose h4 { font-weight: 600; line-height: 1.3; margin-top: 1.25rem; }
 .kb-prose h1 { font-size: 1.5rem; } .kb-prose h2 { font-size: 1.25rem; } .kb-prose h3 { font-size: 1.1rem; }
-.kb-prose ul { list-style: disc; padding-left: 1.5rem; } .kb-prose ol { list-style: decimal; padding-left: 1.5rem; }
+.kb-prose ul { list-style: disc; padding-inline-start: 1.5rem; } .kb-prose ol { list-style: decimal; padding-inline-start: 1.5rem; }
+.kb-prose pre, .kb-prose code, .kb-prose .katex-display { direction: ltr; text-align: left; unicode-bidi: isolate; }
 .kb-prose a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
 .kb-prose a.wikilink { text-decoration-style: dotted; }
 .kb-prose a.wikilink[data-missing="true"] { color: var(--muted-foreground); text-decoration-style: dashed; }
-.kb-prose blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
+.kb-prose blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: 0.75rem; color: var(--muted-foreground); }
 .kb-prose code { background: var(--muted); border-radius: 0.25rem; padding: 0.1rem 0.3rem; font-size: 0.85em; }
 .kb-prose pre { background: var(--muted); border-radius: 0.5rem; padding: 0.75rem; overflow-x: auto; }
 .kb-prose pre code { background: none; padding: 0; }
@@ -137,7 +136,16 @@
 .kb-prose .kb-src::before { content: "[" attr(data-n) "]"; }
 .kb-prose .kb-src:hover, .kb-prose .kb-src:focus-visible { color: var(--primary); }
 .kb-prose img { max-width: 100%; height: auto; }
+/* a figure cut from a PDF page (an opaque render of the page, so its own paper shows in the dark theme too), centred */
+.kb-prose img.kb-figure { display: block; margin: 1rem auto 0.5rem; max-height: 28rem; border: 1px solid var(--border); border-radius: 0.375rem; }
 .kb-prose .katex-display { overflow-x: auto; overflow-y: hidden; }
+/* a doubt mark after a display formula sits at the right of the equation, like an equation tag */
+.kb-prose .kb-doubt-display { position: relative; padding-right: 2rem; }
+.kb-prose .kb-doubt-display > .kb-doubt-tag { position: absolute; right: 0; top: 50%; transform: translateY(-50%); margin: 0; }
+@media (max-width: 640px) {
+  .kb-prose .kb-doubt-display { padding-right: 0; }
+  .kb-prose .kb-doubt-display > .kb-doubt-tag { position: static; transform: none; text-align: right; }
+}
 .hljs-comment, .hljs-quote { color: var(--muted-foreground); font-style: italic; }
 .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in { color: var(--primary); }
 .hljs-string, .hljs-number, .hljs-title, .hljs-attr { color: var(--ok); }

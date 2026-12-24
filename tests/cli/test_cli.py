@@ -87,9 +87,9 @@ class CommandTableTests(unittest.TestCase):
     def test_the_commands_of_the_plan_are_there(self):
         self.assertEqual(
             set(tree.COMMANDS),
-            {"init", "doctor", "kb", "launch", "hooks", "hook", "ops", "ship", "ingest", "digest", "send", "lint", "llm", "search", "share", "propose"})
+            {"init", "doctor", "kb", "launch", "hooks", "hook", "ops", "ship", "ingest", "digest", "send", "lint", "llm", "parse", "search", "share", "propose", "code", "mcp"})
         self.assertEqual(set(tree.COMMANDS["kb"].sub), {"list", "show", "takeaways", "import", "inbox", "open-example"})
-        self.assertEqual(set(tree.COMMANDS["search"].sub), {"text"})
+        self.assertEqual(set(tree.COMMANDS["search"].sub), {"text", "vectors-build"})
         self.assertEqual(set(tree.COMMANDS["hooks"].sub), {"install"})
         self.assertEqual(set(tree.COMMANDS["hook"].sub), {"guard", "git-guard", "pre-commit", "commit-msg", "pre-push"})
 
@@ -201,6 +201,7 @@ class DispatchTests(TempHome):
             ("send", "note.md", "--to", "a,b"): ("kb_distillery.distill.send", ["note.md", "--to", "a,b"]),
             ("lint",): ("kb_distillery.lint.lint", []),
             ("llm", "status"): ("kb_distillery.llm", ["status"]),
+            ("parse", "status", "--out", "o"): ("kb_distillery.parse.cli", ["status", "--out", "o"]),
             ("share", "status"): ("kb_distillery.publish.cloudflare", ["status"]),
             ("propose", "review"): ("kb_distillery.graph.propose", ["review"]),
             ("hooks", "install", "--kb", "demo"): ("kb_distillery.git.install_hooks", ["--kb", "demo"]),
@@ -280,7 +281,8 @@ class DispatchTests(TempHome):
     def test_launch_outside_a_checkout_serves_the_app_in_the_foreground(self):
         with patch.object(tree, "repo_root", return_value=None):
             _, seen = self.run_with_fake(["launch"])
-            self.assertEqual((seen["module"], seen["argv"][1:]), ("kb_distillery.server", ["--port", "8765"]))
+            # no --port: the server takes 8765, or the next free one
+            self.assertEqual((seen["module"], seen["argv"][1:]), ("kb_distillery.server", []))
             _, seen = self.run_with_fake(["launch", "--port", "9000"])
             self.assertEqual(seen["argv"][1:], ["--port", "9000"])
 

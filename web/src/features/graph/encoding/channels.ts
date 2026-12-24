@@ -32,10 +32,17 @@ export const COLOR_TITLE: Readonly<Record<ColorBy, string>> = {
   depth: "depth",
   status: "status",
   area: "theme",
+  topic: "topic",
   degree: "links",
   evidence: "evidence",
   score: "importance",
   none: "one colour",
+  format: "type",
+  recency: "recency",
+  added: "date added",
+  support: "source support",
+  community: "community",
+  component: "component",
 };
 
 /** Each size mode's title; uniform size is silent (no Size row). */

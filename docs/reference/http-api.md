@@ -28,7 +28,9 @@ This table is generated from the schema on `main`.
 | Method and path | Does |
 |---|---|
 | `GET /api/kb` | The active knowledge base: `kb.toml`, folder, git, types. |
-| `GET /api/kb/list` | Knowledge bases the app can load. |
+| `GET /api/kb/list` | Knowledge bases the app can load; each row says whether it is starred. |
+| `GET /api/kb/stats` | Graph size of each one: concepts, sources, concept-to-concept edges (the header menu sorts by it). |
+| `PUT /api/kb/{id}/star` | Star or unstar one (`{"starred": true}`); kept in `<bases dir>/.stars.json`, never inside a kb. |
 | `GET /api/pages` | Every page as a card, plus links and wanted pages. |
 | `GET /api/pages/{slug}` | One page: markdown, backlinks, suggestions. |
 | `GET /api/path` | Shortest undirected link paths between two pages. |
@@ -36,6 +38,7 @@ This table is generated from the schema on `main`.
 | `GET /api/assets/vault` | An image a page embeds, resolved under `raw/`. |
 | `GET /api/assets/chat` | An extracted chat visualization. |
 | `GET /api/graph` | The wiki link graph. |
+| `GET /api/artifacts` | The artifact layer of a KB (`?kb=<id>`, default the active one): `artifacts/graph.json` (nodes, links, views, fact cards) as a builder wrote it, plus `cites`, the fact ids each page cites. 404 when the KB has none. |
 | `POST /api/graph/cypher` | Run a read-only Cypher query (supported subset). |
 | `POST /api/graph/shape` | Turn free text into a graph view: Cypher selection plus a style clause. |
 | `POST /api/graph/layers` | Turn a `>` sentence the rules parser could not read into layer objects (show, hide, style) through the shared LLM tool. |
@@ -43,6 +46,11 @@ This table is generated from the schema on `main`.
 | `POST /api/graph/queries/{name}` | Run a named graph query. |
 | `GET /api/citations` | Citation graph among cataloged papers. |
 | `GET /api/relations/proposals` | Relation proposals in a confidence range, best first. |
+| `GET /api/review/deck` | The Review deck (flag `ui.review-deck`): one card per hunk of every open proposal, with its context and blast radius. |
+| `POST /api/review/apply` | Apply the deck's decisions per proposal in one batch: applied, rejected, or left waiting. |
+| `POST /api/review/{pid}/hunks/{hid}/rewrite` | Rewrite one card's text from the owner's sentence (one model call through the shared LLM tool, `backend` per call). |
+| `POST /api/review/{pid}/revert` | Back to a proposal's previous revision, as a new revision. |
+| `POST /api/review/split` | Split a page where the model suggests; the parts arrive as a restructure proposal. |
 | `GET /api/corpus` | Raw files of one format with digest columns. |
 | `GET /api/raw/{path}` | Manifest facts and a text excerpt. |
 | `GET /api/raw/{path}/card` | One raw file as a Home pipeline card. |
@@ -68,7 +76,7 @@ This table is generated from the schema on `main`.
 | `GET /api/flags` | The flag registry and each flag's value. |
 | `PUT /api/flags/{name}` | Set or clear a runtime flag override. Needs the owner token. |
 | `GET /api/backlog` | Backlog items with plan status. |
-| `POST /api/chat` | Ask the chat. The reply is a server-sent event stream. |
+| `POST /api/chat` | Ask the chat. The reply is a server-sent event stream. With the agent backend and no scope, `kbs` (ids from `/api/kb/list`) lets the agent also read those knowledge bases: their `wiki/` and text `raw/` files, read-only, for that turn. |
 | `GET /api/chat/status` | Backend, auth, keys (hints only) and spend. |
 | `GET /api/chat/settings`, `POST /api/chat/settings` | Read and update chat settings. |
 | `GET /api/chat/prompts` | Prompt presets. |
@@ -144,6 +152,10 @@ Response: `layers`, `lines` (one per layer), `explanation`, `backend` (the one t
 ## Favorites
 
 A favorite is a binary mark on a wiki page, kept in the knowledge base in `meta/favorites.json` (`{"v": 1, "slugs": [...]}`, sorted). `GET /api/favorites` returns `{slugs}`; `POST` takes `{slug}`, `DELETE /api/favorites/{slug}` unmarks. Each change is one knowledge step (`kb(refine): favorite add <slug> (kb-x.y.z)`), made by the same code as `distill ops favorite add|remove|list`. Marking twice or unmarking a page that is not marked is a no-op (`ok: false`, `reason: already|absent`); a slug that is not a wiki page is 404. `?kb=<id>` reads another knowledge base; every write there, and on a server started with `KB_READ_ONLY=1`, is **405**.
+
+## Protected pages
+
+A protected page needs the owner's approval for some changes, kept in the knowledge base in `meta/protect.json` (`{"v": 1, "pages": {"<slug>": "structure" | "content"}}`). `GET /api/protect` returns `{pages}`; `POST` takes `{slug, level}` with `level` one of `none`, `structure`, `content`. Each change is one knowledge step, made by the same code as `distill ops protect set|list`; setting the level a page already has is a no-op (`ok: false`, `reason: already`), a slug that is not a wiki page is 404, and `?kb=<id>` or `KB_READ_ONLY=1` make every write **405**. Proposals carry `protected` (`{slug: level}`) and each hunk `needs_owner`; the Review deck's cards carry `protected` and the tier `explicit`. Applying a protected hunk that only has a suggested accept is **403**.
 
 ## Pinned views and recent steps
 

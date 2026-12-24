@@ -40,6 +40,12 @@ class RawPreview(ApiModel):
     error: str | None = None
 
 
+class RawTranscript(ApiModel):
+    path: str
+    available: bool                      # false: flag parsed-pdf off, not a PDF, or pages missing from the parsed store
+    markdown: str = ""
+
+
 class RawFacts(ApiModel):
     bytes: int | None = None
     pages: int | None = None

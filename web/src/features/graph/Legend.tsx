@@ -6,13 +6,13 @@ import { StackKey } from "./layers/StackKey";
 import { LAYER_LABEL, layerGroups, type LayerGroup } from "./legendModel";
 import { QUICK_OFF, QUICK_STEPS, type QuickFilters } from "./quickFilters";
 import { predicateFn } from "./publicPredicate";
-import type { GraphSchema } from "./schema";
+import { defaultTypes, type GraphSchema } from "./schema";
 import { useGraphUi } from "./store";
 import { COLOR_TITLE, colorChannel, sizeChannel } from "./encoding/channels";
 import { LegendSwatch, LegendTitle } from "./encoding/GraphLegend";
 import { ShapeIcon, SourceIcon } from "./encoding/NodeMarkSvg";
 import { markOf, TYPE_LABEL_OVERRIDE } from "./encoding/spec";
-import { effectiveColorBy, METRIC_COLORS, neutralRamp, NO_AREA, OTHER_AREAS, RAMP_BY, RAMP_MEANING, RAMP_STEPS, type ColorBy } from "./style";
+import { effectiveColorBy, METRIC_COLORS, neutralRamp, NO_AREA, OTHER_AREAS, RAMP_BY, RAMP_MEANING, RAMP_STEPS, useAreaPalette, type ColorBy } from "./style";
 import type { GNode } from "./types";
 
 interface Props {
@@ -150,9 +150,11 @@ export function Legend({ nodes, visible, schema, shownTypes, stats, quickHidden 
     for (const n of nodes) if ((!shownTypes || shownTypes.has(n.type)) && (!keep || keep(n))) pool.add(n.id);
     return pool;
   }, [nodes, visible, shownTypes, ui.hiddenKeys, ui.predicate]);
-  const key = useMemo(() => (by === "type" ? [] : colorChannel(by, { ramp }).rows(nodes.filter((n) => keyPool.has(n.id)))), [nodes, keyPool, by, ramp]);
+  const areaHues = useAreaPalette(); // the area key follows the chosen area colours
+  // theme: the support and people colours have a value per ground, also when the colouring is not a ramp
+  const key = useMemo(() => (by === "type" ? [] : colorChannel(by, { ramp }).rows(nodes.filter((n) => keyPool.has(n.id)))), [nodes, keyPool, by, ramp, areaHues, theme]);
   const allTypes = useMemo(() => groups.flatMap((g) => g.rows.map((r) => r.id)), [groups]);
-  const defaults = schema.defaultVisible;
+  const defaults = useMemo(() => [...defaultTypes(schema, nodes)], [schema, nodes]);
   const hullsOn = by !== "area";
   const sourcesShown = useMemo(() => nodes.some((n) => n.layer === "source" && visible.has(n.id)), [nodes, visible]);
   // two groups in the key: concepts, and sources with the collections folded in (courses, books, series are read too)
@@ -163,7 +165,9 @@ export function Legend({ nodes, visible, schema, shownTypes, stats, quickHidden 
     const source: LayerGroup | null = read.length
       ? { layer: "source", rows: read, total: read.reduce((s, r) => s + r.total, 0), state: on === 0 ? "none" : on === read.length ? "all" : "some" }
       : null;
-    return [concept, source].filter((g): g is LayerGroup => !!g);
+    // flag graph.artifacts: a template's intermediate layer is its own group, between the concepts and the sources
+    const artifact = groups.find((g) => g.layer === "artifact");
+    return [concept, artifact, source].filter((g): g is LayerGroup => !!g);
   }, [groups]);
   const filtered = ui.rules.length > 0;
   const q = ui.quick;

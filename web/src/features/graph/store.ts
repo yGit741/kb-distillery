@@ -1,7 +1,9 @@
 import { create } from "zustand";
+import { flag } from "@/flags";
 import type { GraphView } from "./pageSearch";
 import { DEFAULT_LAB, sanitizeLab, type LabConfig } from "./lab/config";
 import { DEFAULT_STORY, storyById, storyLab, type LayoutMode } from "./lab/views";
+import { liveEdgeStory } from "./storyEdges";
 import type { Predicate } from "./publicPredicate";
 import { QUICK_OFF, type QuickFilters } from "./quickFilters";
 import { newRule, type Rule } from "./rules";
@@ -73,8 +75,13 @@ export interface GraphUiState extends GraphPrefs {
   typeLabels: ReadonlySet<string>;
   /** Types spotlit from the legend (a chip under the pointer): the rest fades, through the hover fade. null = none. */
   spotlight: ReadonlySet<string> | null;
+  /** Pages spotlit by id (the Health dial: the concepts a source kind feeds): the rest fades the same way. null = none. */
+  spotIds: ReadonlySet<string> | null;
   /** The legend's one-click filters (./quickFilters): Recent, Connected, Backbone, Neighbours, Path. */
   quick: QuickFilters;
+  /** The view whose relation kinds are the drawn links (Citations): set by `applyStory`, kept while the legend's
+   * filters change (they clear `story`), dropped by another view or Reset. */
+  edgeStory: string;
   view: GraphView | null;
   /** Link kinds drawn off (free-text shaping: `hide MENTIONS`). Empty = every kind drawn; the layout is unchanged. */
   hiddenLinkKinds: ReadonlySet<string>;
@@ -148,6 +155,12 @@ const pickPrefs = (s: GraphPrefs): GraphPrefs => Object.fromEntries(PREF_KEYS.ma
 const normalize = (next: Set<string>, all: readonly string[]) => (all.every((t) => next.has(t)) ? null : next);
 
 /** A saved view brings its drawn types and "Aa" types back on the next visit (they are not stored themselves). */
+/** New page types drawn: the view chip goes, and so do a view's own links once its types are no longer all drawn
+ *  (hiding every paper type in Citations goes back to page links with nothing still saying Citations). */
+function typesPatch(shownTypes: ReadonlySet<string> | null | undefined, edgeStory: string) {
+  return { shownTypes, story: "", edgeStory: liveEdgeStory(edgeStory, shownTypes, storyById) ? edgeStory : "" };
+}
+
 function initialView(p: GraphPrefs): Pick<GraphUiState, "shownTypes" | "typeLabels" | "predicate"> {
   const st = storyById(p.story);
   return st
@@ -160,10 +173,12 @@ const INITIAL = loadPrefs();
 export const useGraphUi = create<GraphUiState>((set, get) => ({
   ...INITIAL,
   ...initialView(INITIAL),
+  edgeStory: storyById(INITIAL.story)?.edges?.length ? INITIAL.story : "",
   shownDepths: null,
   hiddenKeys: new Set(),
   hiddenLinkKinds: new Set(),
   spotlight: null,
+  spotIds: null,
   quick: QUICK_OFF,
   search: "",
   rules: [],
@@ -181,7 +196,7 @@ export const useGraphUi = create<GraphUiState>((set, get) => ({
     const cur = get().shownTypes;
     const base = cur === undefined ? new Set(defaults) : new Set(cur ?? all);
     if (!base.delete(type)) base.add(type);
-    set({ shownTypes: normalize(base, all), story: "" });
+    set(typesPatch(normalize(base, all), get().edgeStory));
   },
   setLayerTypes: (types, on, all, defaults) => {
     const cur = get().shownTypes;
@@ -190,7 +205,7 @@ export const useGraphUi = create<GraphUiState>((set, get) => ({
       if (on) base.add(t);
       else base.delete(t);
     }
-    set({ shownTypes: normalize(base, all), story: "" });
+    set(typesPatch(normalize(base, all), get().edgeStory));
   },
   toggleDepth: (depth, all) => {
     const base = new Set(get().shownDepths ?? all);
@@ -223,13 +238,14 @@ export const useGraphUi = create<GraphUiState>((set, get) => ({
   requestFocus: (id, zoom = true) => set({ focusRequest: { id, zoom } }),
   fit: () => set((s) => ({ fitTick: s.fitTick + 1 })),
   openFlyout: (f) => set((s) => ({ flyout: s.flyout === f ? null : f })),
-  resetFilters: () => set({ shownTypes: undefined, shownDepths: null, search: "", rules: [], view: null, revealed: new Set(), predicate: null, story: "", hiddenLinkKinds: new Set() }),
+  resetFilters: () => set({ shownTypes: undefined, shownDepths: null, search: "", rules: [], view: null, revealed: new Set(), predicate: null, story: "", edgeStory: "", hiddenLinkKinds: new Set() }),
   setLab: (patch) => set((s) => ({ lab: { ...s.lab, ...patch }, story: "" })),
   applyStory: (id) => {
     const st = storyById(id);
-    if (!st) return set({ story: "" });
+    if (!st) return set({ story: "", edgeStory: "" });
     set({
       story: st.id,
+      edgeStory: st.edges?.length ? st.id : "",
       lab: storyLab(st),
       colorBy: st.colorBy,
       sizeBy: st.sizeBy,
@@ -241,7 +257,9 @@ export const useGraphUi = create<GraphUiState>((set, get) => ({
       view: null,
       hiddenKeys: new Set(),
       hiddenLinkKinds: new Set(),
-      quick: QUICK_OFF,
+      // Citations by meaning draws the uncited papers too (quiet clumps on the rim), so it drops the Connected filter;
+      // it needs the embedding views (the topics), so without them the view keeps its cited web only
+      quick: st.id === "citations" && flag("citations-meaning") && flag("ui.embedding-views") ? { ...QUICK_OFF } : { ...QUICK_OFF, ...st.quick },
       revealed: new Set(),
     });
   },
