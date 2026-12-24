@@ -521,7 +521,7 @@ def render_paper(rconf, claims, plan, known):
     fig = claims.get("figure") or {}
     if fig.get("ref"):
         label = re.sub(r"[\[\]]", " ", fig.get("label") or "Figure").strip()
-        found.append(f"![{label}]({fig['ref']})" + (f"\n\n{_str(fig['caption'])}" if fig.get("caption") else ""))
+        found.append(f"![{label}]({fig['ref']})" + (f"\n\n{short_caption(fig['caption'])}" if fig.get("caption") else ""))
     out = [f"> Row {plan.get('hub_row')} of {links.page_link(hub, known)}"] if hub else []
     out.append(claims.get("summary") or "")
     paper = [f"- [Paper]({claims['url']})"] if str(claims.get("url") or "").startswith("http") else []
@@ -551,6 +551,15 @@ def stage_lines(staging, wiki_dir, slug, heading, lines, only_type=None):
         with open(staged, "w", encoding="utf-8") as f:
             f.write(new)
     return True
+
+
+def short_caption(caption, words=25):
+    """The caption's first sentence, or its first two when both fit in `words`; papers write whole paragraphs there."""
+    text = _str(caption)
+    m = re.match(r"\**(?:Figure|Fig\.?)\s*\d+\**\s*[:.|]\s*", text)
+    label = m.group() if m else ""
+    parts = re.split(r"(?<=[^\s.][^\s.][.!?])\s+(?=[A-Z*])", text[len(label):])
+    return label + (" ".join(parts[:2]) if len(" ".join(parts[:2]).split()) <= words else parts[0])
 
 
 def _add_lines(text, heading, new_lines):

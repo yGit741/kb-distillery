@@ -42,8 +42,8 @@ What it is: {definition}
 Answer with one JSON object: {{"same": [{{"review": "<id>", "says": "<one plain English sentence on what this paper does
 with the concept or says about it, from the passages only>", "main": true or false, "kind": "introduces" or "uses",
 "quote": "<for main only: 6 to 30 words copied exactly from a passage>"}}]}}. `main` means that the paper explains,
-changes, tests or depends on the concept; else false. Leave out every paper that means something else or where you
-cannot tell.
+changes, tests or depends on the concept; else false. Leave out every paper that means something else, that only cites
+a work with the name in its title, or where you cannot tell.
 
 {passages}"""
 
@@ -111,10 +111,30 @@ def name_pattern(names):
     return re.compile(rf"(?<!\w)(?:{'|'.join(parts)})(?:e?s)?(?!\w)") if parts else None
 
 
+REFERENCES = re.compile(r"^[ \t#*]*(?:\d+[. ]+)?(?:references|bibliography)[ \t*:]*$", re.I | re.M)
+APPENDIX = re.compile(r"^[ \t#*]*(?:(?:appendix|supplementary|supplemental)\b.*|[A-H](?:\.|[ \t])[ \t]*[A-Z][^.\n]{2,70})$", re.M | re.I)
+
+
+def without_references(pages):
+    """The pages with the reference list blanked: a work that is only cited there is not dealt with."""
+    out, inside = [], False
+    for p in pages:
+        kept, at = [], 0
+        while at < len(p):
+            m = (APPENDIX if inside else REFERENCES).search(p, at)
+            if not inside:
+                kept.append(p[at:m.start() if m else len(p)])
+            if m is None:
+                break
+            inside, at = not inside, m.start() if inside else m.end()
+        out.append("".join(kept))
+    return out
+
+
 def passages(pattern, pages, post):
-    """Up to MAX_HITS stretches of text around the name, `[page N]` or `[post]` before each."""
+    """Up to MAX_HITS stretches of text around the name, `[page N]` or `[post]` before each, none from the references."""
     out = []
-    for where, text in [*((f"page {i}", p) for i, p in enumerate(pages, 1)), ("post", post)]:
+    for where, text in [*((f"page {i}", p) for i, p in enumerate(without_references(pages), 1)), ("post", post)]:
         last = -1
         for m in pattern.finditer(text):
             if m.start() < last:
@@ -237,6 +257,8 @@ def recheck(backend=None, model="standard", limit=None, dry_run=False):
     _write_json(PROPOSAL, {"ledger": ledger_mod.digest(ROOT), "items": items})
     _write_json(CHECKED, checked)
     show(items, led, titles)
+    for why in sorted({r.error or f"no JSON object in the answer: {r.text[:200]!r}" for r in answers.values() if r.error or llm.json_object(r.text) is None}):
+        print(f"concepts: a call failed: {why}", file=sys.stderr)
     print(f"concepts: ${usd:.4f}" + (f"; {failed} call(s) failed, run recheck again for those" if failed else ""))
     return 1 if failed and failed == len(reqs) else 0
 

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from kb_distillery import llm
-from kb_distillery.ingest import concept_links, concept_pages, concept_round, concept_write, paths
+from kb_distillery.ingest import concept_links, concept_pages, concept_round, concept_write, paths, review
 from kb_distillery.vault import concepts
 from tests.ingest.test_review_digest import BENCH, Q, _m, kb  # noqa: F401  (kb is a fixture)
 
@@ -137,6 +137,20 @@ def test_short_capital_names_are_matched_as_written():
     assert concept_round.name_pattern(["GSM8K"]).search("on GSM8K, we") and concept_round.name_pattern(["x"]) is None
 
 
+def test_a_work_only_cited_in_the_references_is_no_mention():
+    pages = ["We use LoRA here.\n\n## References\n\nHu et al. Bench: a test.", "More cites, Bench again.\n\nA Proofs\n\nBench in the appendix."]
+    look = concept_round.name_pattern
+    assert len(concept_round.passages(look(["LoRA"]), pages, "")) == 1
+    found = concept_round.passages(look(["Bench"]), pages, "")
+    assert len(found) == 1 and found[0].startswith("[page 2]") and "again" not in found[0]
+
+
+def test_a_long_caption_is_cut_to_its_first_sentence():
+    long = "Figure 6: Trends of the model on tests, e.g. AMC. The darker lines are smoothed using a sliding window whose size is five percent of all of the steps taken in training."
+    assert review.short_caption(long) == "Figure 6: Trends of the model on tests, e.g. AMC."
+    assert review.short_caption("Fig. 2. One. Two is short.") == "Fig. 2. One. Two is short."
+
+
 def _answer(*texts, **kw):
     return {"sentences": [t if isinstance(t, dict) else {"text": t, "from": [], "general": True} for t in texts], **kw}
 
@@ -235,6 +249,32 @@ def test_links_are_opened_matched_and_labelled():
     pages["https://github.com/octocat/grade-school"] = ("GitHub - octocat/grade-school", "")
     got = _find(pages, {"code": ["https://github.com/octocat/grade-school"]})
     assert got[1]["url"].endswith("grade-school") and "unofficial" not in got[1]["note"]
+
+
+@pytest.mark.parametrize("title, about, ok", [
+    ("Knowledge Distillation of Transformer-based Language Models Revisited", "We revisit it.", False),
+    ("Knowledge Distillation: A Survey", "We introduce knowledge distillation.", False),
+    ("Better students", "We propose a knowledge distillation framework for small models.", False),
+    ("Knowledge distillation: teaching small networks", "", True),
+    ("Teaching small networks", "In this paper we introduce knowledge distillation (KD), a way to train.", True)])
+def test_only_the_paper_that_brings_a_concept_is_its_original_paper(title, about, ok):
+    pattern = concept_round.name_pattern(["Knowledge distillation"])
+    assert concept_links.introduces(pattern, {"title": title, "about": about}) is ok
+
+
+def test_addresses_are_cleaned():
+    t = concept_links._tidy
+    assert t("https://doi.org/10.48550/arXiv.2303.08774.[46") == "https://arxiv.org/abs/2303.08774"
+    assert t("github.com/octocat/x/blob/main/a.py") == "https://github.com/octocat/x"
+    assert concept_links.kind_of("https://api.semanticscholar.org/CorpusID:1") == ""
+
+
+def test_a_paragraph_of_very_long_sentences_is_refused(lab):
+    for n in (1, 2):
+        lab.digest(n, [_m("bench")], [BENCH])
+    long = _answer(*[{"text": "Bench " + "very " * 50 + "long.", "from": [lab.review(1)]}] * 4)
+    lab.answers += [long, _written(lab)]
+    assert concept_write.write(links=False) == 0 and "too long" in lab.asked[1]
 
 
 def test_a_page_that_does_not_open_or_only_uses_the_concept_is_no_link():

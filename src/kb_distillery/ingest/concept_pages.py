@@ -135,11 +135,12 @@ def _own_block(concept, titles=()):
 
 
 def _figure(concept, titles):
+    from kb_distillery.ingest.review import short_caption
     f = concept.get("figure") or {}
     if not f.get("ref") or f.get("review") not in titles:
         return ""
     label = re.sub(r"[\[\]]", " ", f.get("label") or "Figure").strip()
-    caption = " ".join((f.get("caption") or "").split())
+    caption = short_caption(f.get("caption") or "")
     return f"![{label}]({f['ref']})\n\n{caption + ' ' if caption else ''}From {links.page_link(f['review'], titles)}, p. {f['page']}."
 
 

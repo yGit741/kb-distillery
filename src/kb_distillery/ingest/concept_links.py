@@ -21,7 +21,10 @@ NEAR = 260                          # characters between the name and an address
 TIMEOUT_S = 20
 URL = re.compile(r"(?:https?://|(?<![\w./@])(?=(?:www\.)?(?:github\.com|huggingface\.co)/))[^\s<>\"'{}|\\^`\])]+", re.I)
 ARXIV = re.compile(r"(?:arxiv[:.\s]*(?:org/(?:abs|pdf)/)?|abs/)\s*(\d{4}\.\d{4,5})", re.I)
-INTRODUCES = re.compile(r"\b(?:introduc|present|propos|releas|creat|curat|collect|call(?:ed)?\b)", re.I)
+# "we introduce GSM8K, a dataset": the verb, at most five words, the name, and then no further noun
+INTRODUCES = re.compile(r"\b(?:we|paper|work|article|report)\b[^.]{0,60}?\b(?:introduc|present|propos|releas|creat|develop)\w*\s+(?:[\w-]+,?\s+){0,5}[\"'(“‘]?$", re.I)
+NAMED_AFTER = re.compile(r"[\"')”’]*\s*(?:\([^)]{1,60}\)\s*)?(?:[,:;.(–—]|$|(?:a|an|the|which|that|as|to|is|for)\b)", re.I)
+LATER_WORK = re.compile(r"\b(?:survey|review|overview|revisit\w*|rethinking|tutorial|understanding|towards?)\b", re.I)
 ORDER = {"paper": 0, "code": 1, "dataset": 2, "model": 2, "project": 3}
 
 
@@ -42,11 +45,13 @@ def candidates(pattern, papers):
 
 
 def _tidy(url):
-    url = url.rstrip(".,;:!?'\"*_")
+    url = re.split(r"\.?\[", url)[0].rstrip(".,;:!?'\"*_")         # the next reference's number runs on: `….08774.[46`
     url = url if "://" in url else "https://" + url
     m = source_records.ARXIV_URL.search(url)
     if m:
         return f"https://arxiv.org/abs/{m.group(1)}"
+    if "doi.org/" in url and (cid := source_records.canonical_id(url)) and cid.startswith("arxiv:"):
+        return f"https://arxiv.org/abs/{cid[6:]}"
     try:
         p = urlparse(url)
     except ValueError:
@@ -68,6 +73,8 @@ def kind_of(url):
         if p.path.startswith(("/papers/", "/spaces/", "/blog", "/docs", "/collections/")) or p.path.count("/") != 2:
             return ""
         return "model"
+    if host.endswith(("semanticscholar.org", "wikipedia.org", "google.com", "twitter.com", "x.com")):
+        return ""
     if host in ("arxiv.org", "doi.org", "aclanthology.org", "openreview.net"):
         return "paper"
     return "project"
@@ -112,11 +119,16 @@ def _named_in(pattern, names, url, page, kind):
 
 
 def introduces(pattern, page):
-    """Does the paper itself bring the concept: its title starts with the name, or its abstract introduces it?"""
-    if re.match(r"\W*", page["title"]) and (m := pattern.search(page["title"])) and m.start() < 3:
+    """Does the paper itself bring the concept: its title is `Name: ...`, or its abstract says "we introduce Name, a ..."?
+    A paper on a concept that was there before is not its source, and no link is better than a wrong one."""
+    title = re.sub(r"^\[[\w./-]+\]\s*", "", page["title"])
+    if LATER_WORK.search(title):
+        return False
+    m = pattern.match(title)
+    if m and re.match(r"\s*(?:\([^)]*\)\s*)?:", title[m.end():]):
         return True
-    return any(INTRODUCES.search(s[max(0, m.start() - 120):m.start()])
-               for s in re.split(r"(?<=[.!?])\s+", page["about"]) for m in [pattern.search(s)] if m)
+    return any(INTRODUCES.search(s[:m.start()]) and NAMED_AFTER.match(s[m.end():])
+               for s in re.split(r"(?<=[.!?])\s+", page["about"]) for m in pattern.finditer(s))
 
 
 def find(concept, names, pattern, papers, own=(), get=None, records=None):

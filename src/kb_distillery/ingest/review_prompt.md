@@ -50,7 +50,8 @@ For each mention:
   names it. Record passing mentions too, when another paper could plausibly share the concept.
 - `kind`: `introduces` (the paper proposes it; at most {max_introduces}), `uses` (it builds on
   it, applies it or tests with it) or `addresses` (a question the paper helps answer; the only kind for a question).
-- `about`: true when the review is mainly about this concept (at most {max_about}), else false.
+- `about`: true when the review is mainly about this concept (at most {max_about}), else false. For a question: true
+  when answering it is the main point of the paper.
 - `says`: one plain sentence on what this paper says about the concept or does with it, or, for a question, how it
   answers it. A reader sees it on the concept's page next to other papers, so it must make sense there.
 - `quote`: for "main" only: a sentence or clause copied EXACTLY from the paper's text (not from the post, not
@@ -62,7 +63,8 @@ For each mention:
   characters, ending in "?". `type`: one of {type_ids}. `also_called`: its other names and spellings (0 to 4).
 - `definition`: one or two plain sentences on what it is in general, not what this paper did with it.
 - `area`: the one area from the list below it belongs to.
-- `variant_of`: the slug of the concept it is a variant of (listed below or in this answer); "" when none.
+- `variant_of`: the slug of the broader concept it is a version of (listed below or in this answer); "" when none. A fix
+  for a problem or a part of a method is not a version of it.
 - `formula`: for an idea or math tool that rests on one: {latex, symbols: {symbol: meaning}}, from the paper; else null.
 - `example`, `scoring`: for a resource: one example item, and how it is scored; "" when the paper does not say.
 

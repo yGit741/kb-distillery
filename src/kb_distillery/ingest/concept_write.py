@@ -22,6 +22,7 @@ EFFORT, MAX_TOKENS = "low", 8192
 MAX_PAPERS = 8                                          # papers whose passages and figures are shown
 MAX_FIGURES = 16
 MIN_SENTENCES, MAX_SENTENCES = 4, 5
+LONG_SENTENCE, LONG_OPENING = 45, 170              # words; the prompt asks for 30 and 130
 GENERAL = "(general knowledge)"
 
 ASK = {
@@ -54,7 +55,8 @@ Short definition: {definition}
 Answer with one JSON object:
 
 - `sentences`: the opening paragraph as 4 or 5 items {{"text": "<one sentence>", "from": ["<review id>", ...], "general": false}}.
-  Together they say {ask}. Every claim comes from the sources below, and `from` lists the reviews it comes from; a
+  Together they say {ask}. At most 30 words a sentence and 130 in all: one point per sentence. Describe the concept, not
+  one paper's experiment: the references below the text give each paper's results, so leave out scores. Every claim comes from the sources below, and `from` lists the reviews it comes from; a
   sentence that rests on general knowledge instead has "general": true and an empty `from`. The first sentence says what
   the concept is and, when its name is or holds an acronym, gives the full name ("CLIP (Contrastive Language-Image
   Pre-training) is a model that ..."). When a name has no official long form, say what it refers to ("SimCLR is the name
@@ -145,6 +147,8 @@ def check(got, led, slug, titles, mat):
         sentences.append(text)
     if not MIN_SENTENCES <= len(sentences) <= MAX_SENTENCES:
         wrong.append(f"the paragraph has {len(sentences)} sentences, not {MIN_SENTENCES} or {MAX_SENTENCES}")
+    elif max(len(s.split()) for s in sentences) > LONG_SENTENCE or sum(len(s.split()) for s in sentences) > LONG_OPENING:
+        wrong.append("the paragraph is too long: at most 30 words a sentence and 130 in all")
     elif missing := acronyms.unexplained(c.get("name") or "", sentences[0]):
         wrong.append(f"the first sentence does not give the full name of {', '.join(missing)}")
     out, t = {"opening": " ".join(sentences)}, c.get("type")
