@@ -159,7 +159,7 @@ def run_draft(sha):
     validate_plan(plan)
     from kb_distillery.ingest import review
     rconf = review.conf()
-    if rconf is not None and isinstance(claims.get("take"), dict):     # a paper digested with its reviewer's post
+    if rconf is not None and (isinstance(claims.get("take"), dict) or "mentions" in claims):     # a paper digested with its reviewer's post
         return _draft_review(sha, session, sdir, claims, plan, rconf)
     validate_claims(claims, page_type=plan["type"])
 
@@ -329,34 +329,46 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
     validate_claims(claims)
     if "mentions" not in claims:
         raise ValueError("claims.json was filled for an older page layout: run extract --fill again")
+    if not claims.get("checked"):
+        raise ValueError("claims.json is not checked against the paper yet: run extract on this session first")
     slug = plan["wiki_slug"]
     wiki_dir, staging = os.path.join(ROOT, "wiki"), os.path.join(sdir, "staging")
     os.makedirs(staging, exist_ok=True)
+    for fn in os.listdir(staging):                              # an earlier draft's pages may be older than the wiki's now
+        if fn.endswith(".md"):
+            os.remove(os.path.join(staging, fn))
     areas = _theme_areas([*(claims.get("areas") or []), *(plan.get("areas") or [])])
     plan["areas_resolved"] = areas
     title = review.page_title(rconf, claims)
     titles = {**wiki_titles(), slug: title}
     edge_kinds = review.edge_kinds()
 
-    led = ledger_mod.load(ROOT)
+    led, before = ledger_mod.load(ROOT), ledger_mod.load(ROOT)
     plan["ledger_from"] = ledger_mod.digest(ROOT)               # finalize refuses when another digest changed it since
     have = review.concept_pages(wiki_dir)
-    for old, new in ledger_mod.aliases(ROOT).items():           # a concept renamed or merged by hand since
+    renamed, moved = ledger_mod.aliases(ROOT), []
+    for old, new in renamed.items():                            # a page renamed or merged by hand since
         if old in led.concepts and old != new and new in have:
             led.merge(old, new)
-    touched = led.drop_review(slug)
+        elif old not in titles and new in titles and led.by_review(old):
+            led.rename_review(old, new)
+            before.rename_review(old, new)
+            moved.append(new)
+    touched = led.drop_review(slug) + [c for r in moved for c in led.by_review(r)]
     for cslug, row in claims["new_concepts"].items():
         led.add_concept(cslug, row)
     for m in claims["mentions"]:
         cslug = m["concept"]
-        if cslug not in led.concepts:
-            led.add_concept(cslug, have[cslug])
+        if cslug not in led.concepts and cslug not in have:
+            cslug = renamed.get(cslug, cslug)
+        if cslug not in led.concepts:                           # a page the ledger did not know, or a name gone since extract
+            led.add_concept(cslug, have.get(cslug) or claims["known_concepts"][m["concept"]])
         led.add_mention(cslug, slug, {**{k: v for k, v in m.items() if k != "concept"},
                                       "source": review.source_id(claims), "number": claims.get("review")})
         touched.append(cslug)
     touched = list(dict.fromkeys(touched))
     needed = ledger_mod.min_reviews()
-    created = [c for c in touched if c not in titles and c in led.concepts and led.qualifies(c, needed)]
+    created = [c for c in touched if c not in titles and c in led.concepts and led.qualifies(c, needed, titles)]
     titles.update({c: concept_pages.concept_name(c, led.concepts[c]) for c in created})
     led.prune(keep=have)
 
@@ -384,28 +396,35 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
             body = re.sub(r"^area:.*$", f"area: [{', '.join(areas)}]", body, count=1, flags=re.M)
         if re.search(r"^## \d\d ", existing, re.M):             # the older layout wrote kinds this one does not
             body = concept_pages.set_relations(body, review.OLD_KINDS, [])
-    body = concept_pages.refresh_review(body, led, slug, titles, edge_kinds)
+    body = concept_pages.refresh_review(body, led, slug, titles, edge_kinds, before)
     stage(slug, body)
     with open(os.path.join(sdir, "draft.md"), "w", encoding="utf-8") as f:
         f.write(body)
 
     themed = [a for a in areas if f"{TOPIC_PREFIX}{a}" in titles]
-    bases = {led.concepts[c].get("variant_of") for c in created}
-    for c in dict.fromkeys([*touched, *(b for b in bases if b in have)]):
+    related = {led.concepts[c].get("variant_of") for c in created}
+    related |= {c for c, row in led.concepts.items() if row.get("variant_of") in created}
+    for c in sorted(b for b in related if b in have):
+        led.add_concept(c, have[c])
+        touched.append(c)
+    for c in dict.fromkeys(touched):
         if c not in created and c not in have:
             continue
+        if c not in led.concepts:                               # its last mention is gone, its page stays
+            led.add_concept(c, have[c])
         own = [a for a in _theme_areas([led.concepts[c].get("area") or ""]) if f"{TOPIC_PREFIX}{a}" in titles]
         area = (own or themed or [None])[0]
         old = read(c)
-        text = concept_pages.concept_page(c, led, titles, edge_kinds, area=area, existing=old)
+        text = concept_pages.concept_page(c, led, titles, edge_kinds, area=area, existing=old, before=before)
         if text != old:
             stage(c, text)
         if c in created and area:
             review.stage_lines(staging, wiki_dir, f"{TOPIC_PREFIX}{area}", "Key concepts", [f"- {links.link(c, titles[c])}"])
-    earlier = dict.fromkeys(m["review"] for c in created for m in led.of(c) if m["review"] != slug)
+    earlier = dict.fromkeys([*moved, *(m["review"] for c in created for m in led.of(c))])
+    earlier.pop(slug, None)
     for r in earlier:
         old = read(r)
-        text = old and concept_pages.refresh_review(old, led, r, titles, edge_kinds)
+        text = old and concept_pages.refresh_review(old, led, r, titles, edge_kinds, before)
         if text and text != old:
             stage(r, text)
     with open(os.path.join(sdir, ledger_mod.STAGED), "w", encoding="utf-8") as f:

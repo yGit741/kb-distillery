@@ -192,6 +192,10 @@ def finalize(sha):
     if not staged:
         print("staging/ empty — run draft first")
         return 1
+    stale = _stale_ledger(sha, plan)
+    if stale:                                    # nothing is written yet, so the session stays open
+        print(f"{stale}; run draft again, then finalize", file=sys.stderr)
+        return 1
 
     session["status"] = "finalizing"
     save_session(sha, session)
@@ -268,14 +272,25 @@ def finalize(sha):
         return 1
 
 
+def _stale_ledger(sha, plan):
+    """Why a review digest's ledger cannot be saved as it was drafted, "" when it can (or the kb keeps none)."""
+    from kb_distillery.vault import concepts
+    staged = os.path.isfile(os.path.join(session_dir(sha), concepts.STAGED))
+    if staged and "ledger_from" not in plan:
+        return "plan.json was made again after the draft"
+    if "ledger_from" in plan and not staged:
+        return f"the draft's {concepts.STAGED} is missing"
+    if staged and concepts.digest(ROOT) != plan["ledger_from"]:
+        return f"{concepts.LEDGER_REL} changed since this draft was made"
+    return ""
+
+
 def _save_ledger(sha, session, plan):
     """The review profile's concept ledger as draft left it in the session → meta/concepts.jsonl, backed up like a page."""
     from kb_distillery.vault import concepts
     src = os.path.join(session_dir(sha), concepts.STAGED)
-    if "ledger_from" not in plan or not os.path.isfile(src):
+    if "ledger_from" not in plan:
         return
-    if concepts.digest(ROOT) != plan["ledger_from"]:
-        raise RuntimeError(f"{concepts.LEDGER_REL} changed since this draft was made; run draft again")
     rel, dst = concepts.LEDGER_REL, os.path.join(ROOT, concepts.LEDGER_REL)
     if os.path.isfile(dst):
         if rel not in session["backup_files"]:

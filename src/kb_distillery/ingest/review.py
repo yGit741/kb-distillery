@@ -253,7 +253,7 @@ def printed_url(url, pages):
     bare = re.sub(r"^https?://(?:www\.)?", "", str(url or "").strip(), flags=re.I).rstrip("/.,;)")
     if "." not in bare or "/" not in bare or re.search(r"\s", bare):
         return False
-    pat = re.compile(r"\s*".join(map(re.escape, bare)) + r"(?![\w-])", re.I)
+    pat = re.compile(r"\s*".join(map(re.escape, bare)) + r"(?![\w-]|/[\w-])", re.I)
     return any(pat.search(p.replace("\\", "")) for p in pages)
 
 
@@ -297,8 +297,13 @@ def _new_concepts(claims, types, have, taken, aliases, find, dropped):
             continue
         if slug in taken or _type(have, slug) not in ("", t):       # the same name for another thing
             slug = f"{slug}-{t}"
-        slugs[given] = slugs[slugify(name)] = slug
-        if _type(have, slug) == t:
+        if slug in rows and rows[slug]["type"] != t:                # and so in this very answer: mentions can only say which by type
+            dropped.append(f"{name}: two new concepts share this name; the {t.replace('-', ' ')} is {slug}-{t}")
+            slug = f"{slug}-{t}"
+            given = slug
+        slugs[given] = slug
+        slugs.setdefault(slugify(name), slug)
+        if _type(have, slug) == t or slug in rows:
             continue
         f = item.get("formula") if isinstance(item.get("formula"), dict) else {}
         symbols = f.get("symbols") if isinstance(f.get("symbols"), dict) else {}
@@ -319,6 +324,31 @@ def _new_concepts(claims, types, have, taken, aliases, find, dropped):
     return slugs, rows
 
 
+def _list(v):
+    return v if isinstance(v, list) else []
+
+
+def _tidy(claims):
+    """Every field in the shape the pages are written from, whatever the model (or a hand) put there."""
+    for key in ("title", "summary", "url", "source_url", "citekey", "review_date"):
+        claims[key] = _str(claims.get(key))
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", claims["review_date"]):
+        claims["review_date"] = ""
+    for key in ("review", "year"):
+        m = re.search(r"\d+", str(claims.get(key) or ""))
+        claims[key] = int(m.group()) if m else None
+    take = claims.get("take")
+    take = take if isinstance(take, dict) else {"verdict": take}
+    claims["take"] = {"verdict": _str(take.get("verdict")),
+                      **{k: _strs([take[k]] if isinstance(take.get(k), str) else take.get(k)) for k in ("liked", "doubts", "own_work")}}
+    method = claims.get("method") if isinstance(claims.get("method"), str) else ""
+    claims["method"] = re.sub(r"^\s{0,3}#{1,6}\s+", "", method, flags=re.M).strip()
+    claims["results_table"] = [{k: _str(str(row.get(k) if row.get(k) is not None else "")) for k in ("benchmark", "setup", "base", "result")}
+                               for row in _list(claims.get("results_table")) if isinstance(row, dict) and _str(row.get("benchmark"))]
+    for key in ("mentions", "new_concepts", "links"):
+        claims[key] = _list(claims.get(key))
+
+
 def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, post="", figures=()):
     """Keep what the paper's text supports. `have`: {slug: {type, name, also}} of the concepts the kb knows;
     `taken`: slugs of its other pages; `find(name, type)`: the slug of a known concept of that name; `post`: the reviewer's text.
@@ -327,6 +357,7 @@ def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, po
     concept to be named in the paper or the post. Sets `mentions` ([{concept, role, kind, about, says, quote, page}]),
     `new_concepts` ({slug: ledger row}, only those mentioned) -> (claims, dropped: [reason])."""
     have, aliases, dropped = dict(have or {}), aliases or {}, []
+    _tidy(claims)
     find = find or (lambda _name, _type: None)
     normed = [norm(p) for p in pages]
     everything = " ".join([*normed, norm(post)])
@@ -381,6 +412,7 @@ def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, po
     for row in claims["new_concepts"].values():
         if row["variant_of"] not in have and row["variant_of"] not in claims["new_concepts"]:
             row["variant_of"] = ""
+    claims["known_concepts"] = {s: have[s] for s in sorted(named) if s in have}     # as they were, should one be gone by draft
     printed = []
     for x in claims.get("links") if isinstance(claims.get("links"), list) else []:
         url = _str(x.get("url")) if isinstance(x, dict) else ""
@@ -395,15 +427,10 @@ def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, po
     known_figs = {f["ref"]: f for f in figures}
     fig = known_figs.get(claims.get("figure") if isinstance(claims.get("figure"), str) else "")
     claims["figure"] = {k: fig.get(k) or "" for k in ("ref", "label", "caption", "page")} if fig else None
-    claims["results_table"] = [row for row in claims.get("results_table") or []
-                               if isinstance(row, dict) and _str(row.get("benchmark"))]
     for key in ("authors", "organizations", "co_reviewers", "results", "limitations", "areas"):
         claims[key] = _strs(claims.get(key))
-    for key in ("title", "summary"):
-        claims[key] = _str(claims.get(key))
     claims["problem"] = claims["summary"]
     claims["results"] = claims["results"] or [claims["summary"] or claims["title"] or "-"]
-    claims["method"] = claims.get("method") if isinstance(claims.get("method"), str) else ""
     claims["concepts"] = list(claims["areas"])                # map adds the review to its topics; concepts go by the ledger
     claims["checked"] = True
     return claims, dropped
@@ -614,10 +641,10 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
         print(f"fill failed ({where}): {r.error or 'the reply holds no JSON object'} — draft at {draft}", file=sys.stderr)
         return 1
     claims = {**got, "raw": session["raw"], "raws": raws}
-    claims, dropped = _checked(claims, pages, post, raw_path, root)
     try:
+        claims, dropped = _checked(claims, pages, post, raw_path, root)
         validate_claims(claims)
-    except ValueError as e:
+    except (ValueError, TypeError, KeyError, AttributeError) as e:         # a reply was paid for: keep it to mend by hand
         draft = os.path.join(sdir, "claims.draft.json")
         with open(draft, "w", encoding="utf-8") as f:
             json.dump(claims, f, indent=2, ensure_ascii=False)

@@ -56,6 +56,13 @@ def declared_types(cfg=None):
     return [t for t in TYPES if t in have]
 
 
+def review_kb():
+    """Does the active kb digest with the review profile?"""
+    from kb_distillery.config import kb as kbconfig
+    cfg = kbconfig.current()
+    return bool(cfg) and cfg.section("digest").get("profile") == "review"
+
+
 class Ledger:
     def __init__(self, concepts=None, mentions=None):
         self.concepts = dict(concepts or {})                   # slug -> {type, name, ...}
@@ -66,7 +73,10 @@ class Ledger:
     def of(self, slug):
         """The mentions of a concept, main ones first, then by review number and page slug."""
         rows = [dict(m, review=r) for (c, r), m in self.mentions.items() if c == slug]
-        return sorted(rows, key=lambda m: (m.get("role") != "main", m.get("number") or 10**9, m["review"]))
+
+        def number(m):
+            return m["number"] if isinstance(m.get("number"), int) else 10**9
+        return sorted(rows, key=lambda m: (m.get("role") != "main", number(m), m["review"]))
 
     def by_review(self, review):
         return {c: m for (c, r), m in self.mentions.items() if r == review}
@@ -80,9 +90,10 @@ class Ledger:
                 and (ctype is None or c.get("type") == ctype)]
         return hits[0] if len(hits) == 1 else None
 
-    def qualifies(self, slug, needed=DEFAULT_MIN_REVIEWS):
-        """Does this concept have enough reviews for a page? Two reviews of one paper count once."""
-        rows = self.of(slug)
+    def qualifies(self, slug, needed=DEFAULT_MIN_REVIEWS, reviews=None):
+        """Does this concept have enough reviews for a page? Two reviews of one paper count once. `reviews`: the
+        pages that exist; a mention by a review that is gone does not count."""
+        rows = [m for m in self.of(slug) if reviews is None or m["review"] in reviews]
 
         def paper(m):
             return m.get("source") or m["review"]
@@ -133,8 +144,11 @@ class Ledger:
     def merge(self, old, new):
         """Concept `old` is the same as `new`: its mentions and names move there. A review that named both keeps its
         main mention."""
-        gone = self.concepts.pop(old, {})
-        self.add_concept(new, {k: v for k, v in gone.items() if k != "variant_of"})
+        if old == new or old not in self.concepts:
+            return
+        rename = new not in self.concepts                      # nothing to merge with: it keeps its base
+        gone = self.concepts.pop(old)
+        self.add_concept(new, {k: v for k, v in gone.items() if rename or k != "variant_of"})
         for (c, r) in [k for k in self.mentions if k[0] == old]:
             m = self.mentions.pop((c, r))
             have = self.mentions.get((new, r))
@@ -145,6 +159,11 @@ class Ledger:
                 c["variant_of"] = new
         if (self.concepts.get(new) or {}).get("variant_of") == new:
             del self.concepts[new]["variant_of"]
+
+    def rename_review(self, old, new):
+        """A review page was renamed: its mentions follow it, unless the new page already has its own."""
+        for (c, r) in [k for k in self.mentions if k[1] == old]:
+            self.mentions.setdefault((c, new), self.mentions.pop((c, r)))
 
     def dump(self):
         rows = [{"concept": s, **c} for s, c in sorted(self.concepts.items())]

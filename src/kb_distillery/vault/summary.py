@@ -42,9 +42,10 @@ _REFERENCE_LAYOUT = re.compile(r"^## (?:Main references\b.*|Also mentioned in|Co
 def opening(text):
     """The opening paragraph of a page the review profile wrote (kb_distillery.ingest.concept_pages): the text between
     the title and the first section, without `> ` and "Also called" lines. "" for every other page, whose point is in
-    its own sections."""
+    its own sections, and in every kb without that profile."""
+    from kb_distillery.vault import concepts
     body = body_of(text)
-    if not _REFERENCE_LAYOUT.search(body):
+    if not _REFERENCE_LAYOUT.search(body) or not concepts.review_kb():
         return ""
     m = _H1.search(body)
     lead = body[m.end():] if m else body

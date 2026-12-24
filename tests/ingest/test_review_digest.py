@@ -85,7 +85,7 @@ def kb(tmp_path, monkeypatch):
         map_mod.run_map(sha)
         draft.run_draft(sha)
         return session.finalize(sha) if finalize else sha
-    return SimpleNamespace(root=tmp_path, digest=digest, lint=lint,
+    return SimpleNamespace(root=tmp_path, digest=digest, lint=lint, sessions=sessions,
                            page=lambda s: (tmp_path / "wiki" / f"{s}.md").read_text(),
                            pages=lambda: {p.stem for p in (tmp_path / "wiki").glob("*.md")})
 
@@ -158,6 +158,124 @@ def test_a_draft_made_before_another_digest_must_be_made_again(kb):
     kb.digest(3, [_m("bench")])
     before = (kb.root / concepts.LEDGER_REL).read_text()
     assert session.finalize(old) == 1 and (kb.root / concepts.LEDGER_REL).read_text() == before
+    assert kb.sessions[old]["status"] == "open"                                         # so drafting again is enough
+    draft.run_draft(old)
+    assert session.finalize(old) == 0 and len(concepts.load(str(kb.root)).of("bench")) == 3
+
+
+def test_a_map_after_the_draft_cannot_lose_the_ledger(kb):
+    kb.digest(1, [_m("bench")], [BENCH])
+    sha = kb.digest(2, [_m("bench")], finalize=False)
+    map_mod.run_map(sha)
+    assert session.finalize(sha) == 1 and "bench" not in kb.pages()
+    draft.run_draft(sha)
+    assert session.finalize(sha) == 0 and "Ada #2" in kb.page("bench")
+
+
+def test_drafting_again_does_not_undo_another_digest(kb):
+    old = kb.digest(1, [_m("bench")], [BENCH], finalize=False)
+    draft.run_draft(old)
+    topic = kb.root / "wiki" / "theme-agents.md"
+    (kb.root / "s" / old / "staging" / "theme-agents.md").write_text(topic.read_text())
+    topic.write_text(topic.read_text() + "\nadded since\n")
+    draft.run_draft(old)
+    assert session.finalize(old) == 0 and "added since" in kb.page("theme-agents")
+
+
+GQA = {"slug": "gqa", "name": "GQA", "type": "resource", "definition": "D.", "variant_of": "bench"}
+
+
+def _write(kb, slug, body, rels=""):
+    (kb.root / "wiki" / f"{slug}.md").write_text(f"---\ntype: resource\nlayer: concept\n{rels}---\n\n# {slug.title()}\n\n{body}\n")
+
+
+def test_a_page_the_ledger_does_not_know_keeps_what_was_written_by_hand(kb):
+    _write(kb, "other", "O.")
+    _write(kb, "bench", "Mine.\n\n## Variants\n\n- [Other](other.md)\n- a small one, no page",
+           "relations:\n  - to: other\n    kind: variant-of\n    note: \"by hand\"\n")
+    kb.digest(1, [_m("bench")])
+    page = kb.page("bench")
+    assert "- [Other](other.md)" in page and "a small one, no page" in page and "by hand" in page and "Ada #1" in page
+
+
+def test_a_relation_added_by_hand_to_a_review_survives_another_digest(kb):
+    _write(kb, "other", "O.")
+    kb.digest(1, [_m("bench")], [BENCH])
+    first = next(s for s in kb.pages() if s.startswith("paper-"))
+    path = kb.root / "wiki" / f"{first}.md"
+    path.write_text(path.read_text().replace("\n---\n", "\nrelations:\n  - to: other\n    kind: uses\n---\n", 1))
+    kb.digest(2, [_m("bench")])
+    assert "to: other" in kb.page(first) and "to: bench" in kb.page(first)
+
+
+def test_a_variant_of_a_page_the_ledger_does_not_know(kb):
+    _write(kb, "bench", "Mine.")
+    kb.digest(1, [_m("gqa")], [GQA])
+    kb.digest(2, [_m("gqa")])
+    assert "- [GQA](gqa.md)" in kb.page("bench") and "A variant of [Bench](bench.md)" in kb.page("gqa")
+
+
+def test_a_variant_gets_its_link_when_the_base_earns_its_page_later(kb):
+    kb.digest(1, [_m("bench"), _m("gqa")], [BENCH, GQA])
+    kb.digest(2, [_m("gqa")])
+    assert "bench" not in kb.pages() and "variant" not in kb.page("gqa")
+    kb.digest(3, [_m("bench")])
+    assert "A variant of [Bench](bench.md)" in kb.page("gqa") and "kind: variant-of" in kb.page("gqa")
+
+
+def test_a_renamed_review_keeps_its_mentions(kb):
+    kb.digest(1, [_m("bench")], [BENCH])
+    first = next(s for s in kb.pages() if s.startswith("paper-"))
+    (kb.root / "wiki" / f"{first}.md").rename(kb.root / "wiki" / "paper-renamed.md")
+    (kb.root / "meta" / "aliases.tsv").write_text(f"{first}\tpaper-renamed\n")
+    kb.digest(2, [_m("bench")])
+    assert "(paper-renamed.md)" in kb.page("bench") and "[Bench](bench.md)" in kb.page("paper-renamed")
+
+
+def test_a_review_that_is_gone_does_not_count(kb):
+    kb.digest(1, [_m("bench")], [BENCH])
+    next((kb.root / "wiki").glob("paper-*.md")).unlink()
+    kb.digest(2, [_m("bench")])
+    assert "bench" not in kb.pages()
+
+
+def test_a_name_gone_from_the_ledger_after_extract_is_put_back(kb):
+    kb.digest(1, [_m("bench")], [BENCH])
+    sha = kb.digest(2, [_m("bench")], finalize=False)
+    (kb.root / concepts.LEDGER_REL).write_text("")
+    draft.run_draft(sha)
+    assert session.finalize(sha) == 0 and concepts.load(str(kb.root)).concepts["bench"]["name"] == "Bench"
+
+
+def test_one_name_for_two_new_concepts_keeps_both(kb):
+    text = [Q + " and CLIP"]
+    new = [{"slug": "clip", "name": "CLIP", "type": t, "definition": f"The {t}."} for t in ("idea", "resource")]
+    claims, dropped = review.check({"mentions": [_m("clip"), _m("clip-resource")], "new_concepts": new}, text, ["idea", "resource"])
+    assert {s: c["type"] for s, c in claims["new_concepts"].items()} == {"clip": "idea", "clip-resource": "resource"}
+    assert any("share this name" in d for d in dropped)
+
+
+def test_malformed_fields_are_put_in_shape():
+    claims, _ = review.check({"title": "T", "url": ["x"], "citekey": "a\nmaturity: x", "review": "#395", "year": "2025",
+                              "take": {"verdict": ["no"], "liked": "good"}, "results_table": 5, "method": "One.\n## Two\nThree.",
+                              "mentions": 3, "new_concepts": "x", "links": {}, "summary": "S."}, ["text"], ["idea"])
+    assert (claims["review"], claims["year"], claims["url"], claims["results_table"]) == (395, 2025, "", [])
+    assert claims["take"] == {"verdict": "", "liked": ["good"], "doubts": [], "own_work": []}
+    assert "\n" not in claims["citekey"] and "#" not in claims["method"]
+    claims, _ = review.check({"take": "Nice."}, ["text"], ["idea"])
+    assert claims["take"]["verdict"] == "Nice."
+
+
+def test_a_shorter_address_than_the_printed_one_is_not_printed():
+    pages = ["Code: https://github.com/org/repo. More at https://a.org/x/ too."]
+    assert review.printed_url("https://github.com/org/repo", pages) and review.printed_url("https://a.org/x", pages)
+    assert not review.printed_url("https://github.com/org", pages)
+
+
+def test_a_rename_keeps_the_base():
+    led = concepts.Ledger({"a": {"type": "idea", "name": "A", "variant_of": "b"}, "b": {"type": "idea", "name": "B"}})
+    led.merge("a", "a2")
+    assert led.concepts["a2"]["variant_of"] == "b"
 
 
 def test_a_variant_is_linked_both_ways(kb):

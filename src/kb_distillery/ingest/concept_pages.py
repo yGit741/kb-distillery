@@ -57,6 +57,35 @@ def set_relations(text, kinds, rels):
     return text.replace(relations.relations_block(text).rstrip("\n") + "\n", "", 1)
 
 
+def swap_relations(text, mine, rels):
+    """The page with the relations the ledger gave it before (`mine`: {(to, kind)}) replaced by `rels`. One written by
+    hand, or given a note, stays."""
+    have = relations.parse_relations(text)
+    kept = [r for r in have if r.get("note") or (r["to"], r["kind"]) not in mine]
+    pairs = {(r["to"], r["kind"]) for r in kept}
+    want = kept + [r for r in rels if (r["to"], r["kind"]) not in pairs]
+    if want == have:
+        return text
+    return relations.set_relations(text, want) if want else set_relations(text, {r["kind"] for r in have}, [])
+
+
+def _variants_of(led, slug):
+    """(base, [variants]) of a concept in this ledger."""
+    base = (led.concepts.get(slug) or {}).get("variant_of") or None
+    return base, sorted(s for s, c in led.concepts.items() if c.get("variant_of") == slug)
+
+
+_VARIANT_LINE = re.compile(r"^- (?:A variant of )?\[(?:[^\[\]\\]|\\.)*\]\(([^()\s/]+)\.md\)$")
+
+
+def _hand_lines(text, heading, mine):
+    """The lines of a section that the ledger did not write: all but a bare link to one of the slugs in `mine`."""
+    span = section_span(text, heading)
+    body = text[span[0]:span[1]].split("\n")[1:] if span else []
+    hits = [(line, _VARIANT_LINE.match(line.strip())) for line in body if line.strip()]
+    return [line for line, m in hits if not (m and m.group(1) in mine)]
+
+
 def _line(m, titles, main):
     where = links.page_link(m["review"], titles)
     if not main:
@@ -99,8 +128,10 @@ def _own_block(concept):
     return [("Formula" if t == "math-tool" else "Key formula", _formula(concept))]
 
 
-def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None):
-    """A concept's page: a new one from the ledger, or the existing page with its managed sections written again."""
+def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, before=None):
+    """A concept's page: a new one from the ledger, or the existing page with its managed sections written again.
+    `before`: the ledger the existing page was written from; variants and relations it does not hold were added by
+    hand and stay."""
     concept = led.concepts.get(slug) or {}
     ctype = concept.get("type") or "idea"
     if existing is None:
@@ -122,13 +153,14 @@ def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None):
     text = put_section(text, MAIN_QUESTION if ctype == "question" else MAIN, "\n".join(main),
                        before=(ALSO, VARIANTS, *AFTER))
     text = put_section(text, ALSO, "\n".join(also), before=(VARIANTS, *AFTER))
-    base = concept.get("variant_of")
+    base, variants = _variants_of(led, slug)
+    was_base, were = _variants_of(before or ledger_mod.Ledger(), slug)
     lines = [f"- A variant of {links.page_link(base, titles)}"] if base in titles else []
-    lines += [f"- {links.page_link(s, titles)}" for s, c in sorted(led.concepts.items())
-              if c.get("variant_of") == slug and s in titles]
+    lines += [f"- {links.page_link(s, titles)}" for s in variants if s in titles]
+    lines += _hand_lines(text, VARIANTS, {base, *variants, was_base, *were})
     text = put_section(text, VARIANTS, "\n".join(lines))
     if "variant-of" in edge_kinds:
-        text = set_relations(text, {"variant-of"}, [{"to": base, "kind": "variant-of", "note": ""}] if base in titles else [])
+        text = swap_relations(text, {(was_base, "variant-of")}, [{"to": base, "kind": "variant-of", "note": ""}] if base in titles else [])
     return text
 
 
@@ -157,7 +189,8 @@ def review_relations(led, review, titles, edge_kinds):
             if m.get("role") == "main" and slug in titles and m.get("kind") in edge_kinds]
 
 
-def refresh_review(text, led, review, titles, edge_kinds):
-    """A review page with its connected pages and relations written again from the ledger."""
+def refresh_review(text, led, review, titles, edge_kinds, before=None):
+    """A review page with its connected pages and relations written again from the ledger; `before` as in concept_page."""
     text = put_section(text, CONNECTED, connected(led, review, titles))
-    return set_relations(text, set(ledger_mod.KINDS), review_relations(led, review, titles, edge_kinds))
+    old = (before or ledger_mod.Ledger()).by_review(review)
+    return swap_relations(text, {(c, m.get("kind")) for c, m in old.items()}, review_relations(led, review, titles, edge_kinds))

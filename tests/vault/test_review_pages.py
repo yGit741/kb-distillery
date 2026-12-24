@@ -2,7 +2,7 @@
 import pytest
 
 from kb_distillery.lint import lint
-from kb_distillery.vault import graph, kbtypes, summary
+from kb_distillery.vault import concepts, graph, kbtypes, summary
 
 NEW = """---
 type: resource
@@ -37,6 +37,11 @@ Some text before the first section.
 """
 
 
+@pytest.fixture(autouse=True)
+def _review_kb(monkeypatch):
+    monkeypatch.setattr(concepts, "review_kb", lambda: True)
+
+
 def test_the_opening_of_a_review_page_is_its_point():
     page = NEW.format(lead=LEAD)
     assert summary.opening(page) == LEAD
@@ -47,6 +52,11 @@ def test_a_page_of_another_kb_reads_as_before():
     assert summary.opening(OLD) == ""
     assert graph.claim_text("paper-a", {"type": "paper"}, OLD) == "**Problem:** It is slow. **Main result:** It is fast now."
     assert summary.summary_hash(OLD) == summary.summary_hash(OLD.replace("Some text before", "Other text before"))
+
+
+def test_the_same_headings_mean_nothing_in_a_kb_without_the_profile(monkeypatch):
+    monkeypatch.setattr(concepts, "review_kb", lambda: False)
+    assert summary.opening(NEW.format(lead=LEAD)) == ""
 
 
 def test_a_new_reference_does_not_make_a_summary_stale_but_a_new_opening_does():
