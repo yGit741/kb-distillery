@@ -84,7 +84,7 @@ export function ProposalPlan({ id, onLeave }: { id: string; onLeave: () => void 
   const blocker = applyBlocker(p, [...p.checks.tier1, ...p.checks.tier2], p.hunks);
   const failed = acceptSafe.error ?? apply.error;
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-3" data-testid="proposal-plan">
+    <div className="flex h-full min-h-0 w-full flex-col gap-3" data-testid="proposal-plan">
       <p className="text-sm text-muted-foreground" data-testid="plan-line">
         {[plural(plan.newPages, "new page"), `${plural(plan.updated, "page")} updated`, plural(plan.links, "new link")].join(" · ")}
       </p>

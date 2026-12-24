@@ -3,15 +3,10 @@ import { create } from "zustand";
 export type Theme = "light" | "dark";
 export const THEME_KEY = "kb-theme";
 
-function systemTheme(): Theme {
-  try {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  } catch {
-    return "light";
-  }
-}
-
-/** Saved choice if any, else the OS preference. Storage can throw (private window): never fatal. */
+/**
+ * Saved choice if any, else light: the app always opens on paper the first time, whatever the OS is set to
+ * (design contract C1). Storage can throw (private window): never fatal.
+ */
 export function readTheme(): Theme {
   try {
     const saved = localStorage.getItem(THEME_KEY);
@@ -19,7 +14,7 @@ export function readTheme(): Theme {
   } catch {
     /* ignore */
   }
-  return systemTheme();
+  return "light";
 }
 
 export function applyTheme(theme: Theme): void {

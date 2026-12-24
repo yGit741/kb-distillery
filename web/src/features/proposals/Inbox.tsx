@@ -144,7 +144,7 @@ export function Inbox() {
   const q = useApiQuery(["proposals", "inbox", status, group ?? ""], (ds) => ds.getProposalInbox({ status, ...(group ? { group } : {}) }), { enabled: tab === "inbox" });
   const proposals = q.data?.proposals ?? [];
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pb-10 pt-6">
+    <div className="flex w-full flex-col gap-4 px-4 pb-10 pt-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">Proposals</h1>

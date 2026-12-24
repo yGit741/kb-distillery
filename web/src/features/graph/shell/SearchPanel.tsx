@@ -120,8 +120,9 @@ export function SearchPanel({ rows, idx, onHover, empty, status, hint, onMenu }:
                   aria-label={LINE_COPY.rowActions}
                   aria-haspopup="menu"
                   className={cn(
+                    // always visible: an action never waits for hover (design contract A1)
                     "grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground",
-                    i === idx ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                    i === idx && "text-foreground",
                   )}
                   onClick={(e) => {
                     e.stopPropagation();

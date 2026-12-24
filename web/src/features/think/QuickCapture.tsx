@@ -67,7 +67,7 @@ export default function QuickCapture() {
         <DialogDescription className="sr-only">Append a thought to think/inbox.md</DialogDescription>
         {saved ? (
           <p className="py-6 text-center text-sm text-muted-foreground" role="status">
-            Saved to think/inbox.md ✓
+            Saved to think/inbox.md
           </p>
         ) : (
           <>

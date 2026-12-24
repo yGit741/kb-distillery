@@ -1,5 +1,5 @@
 import { keepPreviousData } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Check, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SearchHit } from "@/api";
 import { useApiQuery } from "@/lib/useApiQuery";
@@ -238,13 +238,13 @@ export function Finder({ nodes, byId, colorBy, visible, onFocus, onRead, onShowP
                     type="button"
                     tabIndex={-1}
                     aria-label={picked.has(it.node.id) ? "Unpick" : "Pick (Tab)"}
-                    className={cn("mt-0.5 size-4 shrink-0 rounded border text-[10px] leading-none", picked.has(it.node.id) && "bg-primary text-primary-foreground")}
+                    className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded border", picked.has(it.node.id) && "bg-primary text-primary-foreground")}
                     onClick={(e) => {
                       e.stopPropagation();
                       togglePick(it.node);
                     }}
                   >
-                    {picked.has(it.node.id) ? "✓" : ""}
+                    {picked.has(it.node.id) ? <Check className="size-3" strokeWidth={2.5} aria-hidden /> : null}
                   </button>
                   <NodeSwatch type={it.node.type} color={swatchColor(it.node, colorBy)} className="mt-1 size-3" />
                   <span className="min-w-0 flex-1">

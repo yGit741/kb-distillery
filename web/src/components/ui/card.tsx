@@ -2,7 +2,8 @@ import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 export const Card = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("rounded-xl border bg-card text-card-foreground shadow-[var(--shadow)]", className)} {...p} />
+  // A card at rest is a line, never a shadow (design contract S5); shadows are for menus and dialogs.
+  <div className={cn("rounded-lg border bg-card text-card-foreground", className)} {...p} />
 );
 export const CardHeader = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => (
   <div className={cn("flex flex-col gap-1 p-4 pb-2", className)} {...p} />

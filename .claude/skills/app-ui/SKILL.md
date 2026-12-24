@@ -33,12 +33,44 @@ pixi run web-build
 pixi run lint-skills
 ```
 
+## Design contract
+
+The owner's design rules are a contract: `~/.claude/skills/design-system/reference/design-contract.md` (rule IDs such as C3, A1, N9, each with an example and the interview question it came from). Read it before designing a screen; the global `design-system` skill carries the tokens and a live reference page. The clear-cut rules fail as tests in `web/src/theme/designContract.test.ts` (part of `web-check`):
+
+| Rule | What fails |
+|---|---|
+| C1 C2 C3 C5 C6 | A token that is not the contract's value; a status colour within 25 degrees of the accent's hue |
+| contrast | Text, muted text, accent text or a status word below 4.5:1 on any ground, or on its own tint, in either theme |
+| T1 T2 T3 | A type role without its face and a real fallback; `font-serif` used as a utility (the serif comes from `h1`, `.kb-title` and page prose) |
+| T4 | An emoji or pictograph anywhere under `web/src` (words or lucide line icons instead) |
+| A1 | A control hidden until hover (`opacity-0` with `hover:opacity-100`, `hidden` with `group-hover:`) |
+| A5 | A menu opened from a mouse-enter handler |
+| S3 S4 S5 | Zebra rows; corner tokens other than 7, 10 and 12px; a shadow on `Card` |
+| A7 | A solid fill on the main `Button` |
+
+A hover-only label that is not an action (a tooltip, a name that folds away) carries `design-rule-allow A1: <reason>` in a comment on the line above; the test reads it. Never use that comment on an action.
+
+What the tests cannot see and a screen must still follow:
+
+- Row actions always visible, at most three icons, then a "..." at the end of the row; in a toolbar "..." sits far right, apart (A1 to A4). Menus open on click (A5). Right-click only on things with no "..." of their own, such as graph nodes and edges (A6).
+- Icon-only controls carry no words: wrap them in `Tip` (`components/ui/tooltip.tsx`), which names them after 0.6 seconds (N9).
+- Where an item opens follows the contract's when-to-use table: side panel while browsing a list, dialog for a short guided process, unfold for a quick look, full page for focus (E1).
+- Deleting asks first; creating happens in place as a new row; filters are chips; a row is selected by clicking it (E2 to E5).
+- A button that confirms keeps its width and cross-fades for about one second (F2 F3). A bar when the time can be estimated, a spinner when it cannot (F1).
+- An empty screen is a drawing, one sentence and a whole-area dashed drop target: "Drop a paper or double-click to browse" (F4).
+- Content uses the width: never a centred narrow column (S8). Every screen offers a focus mode; tabs never stay in it (N7 N8).
+- The graph keeps its own layout, pins and motion (N3 M3): it takes the tokens and nothing else.
+
 ## Tokens
 
-- `web/src/index.css` holds the shadcn CSS variables converted from the retired `shell.css` of the old dashboard (light in `:root`, dark in `.dark`). ONE accent (`--primary`, blue). Chrome status colours are `--ok --warn --bad` only.
+- `web/src/theme/tokens.css` holds the shadcn CSS variables (light in `:root`, dark in `.dark`); `web/src/theme/surfaces.css` the grounds. Warm paper by day, warm brown-black by night. ONE accent (`--primary`, cobalt). Chrome status colours are `--ok --warn --bad --running` only; running is neutral because a status never shares the accent's hue. `index.css` keeps the Tailwind mapping, the type roles and the prose styles, and no colour value.
+- Type roles: `--font-serif` (Zodiak) for page titles and a page's own section headings, `--font-sans` (Synonym) for everything else, `--font-mono` (JetBrains Mono) for small uppercase labels (`th`, `.kb-label`). The faces are hosted (`web/index.html`); each stack ends in a real fallback.
+- Corners: `rounded-md` 7px for controls, `rounded-lg` 10px for cards and pills, `rounded-xl` 12px for frames and dialogs. Shadows (`--shadow`) only on what floats: menus, dialogs, what sits over the graph.
+- Buttons are quiet: `default` is a tint of the accent with its border (one main action per view), `secondary` and `outline` are thin outlines, `ghost` for icons.
 - Use Tailwind token classes (`bg-card`, `text-muted-foreground`, `border`, `text-primary`). Never a hex value in a component.
 - Data colours (type, layer, depth, status, area, raw pile) come from `src/theme/palette.ts` and nowhere else.
-- Theme: `src/theme/theme.ts` (zustand, saved in `localStorage` inside try/catch, `prefers-color-scheme` default). The toggle lives in AppShell only.
+- Theme: `src/theme/theme.ts` (zustand, saved in `localStorage` inside try/catch). The app opens light the first time, whatever the OS prefers; a saved choice is kept. The toggle lives in AppShell only.
+- Shell: with `ui.data-system-split` on, the places are an icon rail on the left (`Rail` in `AppShell.tsx`) and each place's parts are the tab row on top of its screens. The graph, fixed to the viewport, reads `--rail` to leave the rail its strip, and the rail folds away with the bar.
 - Layout: 16px side gutters (`px-4`), no horizontal page scroll at phone width. Wide tables go in an `overflow-x-auto` wrapper.
 
 ## Components

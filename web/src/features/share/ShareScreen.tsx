@@ -337,7 +337,7 @@ export function ShareScreen({ client }: { client?: AdminClient }) {
   }
 
   return (
-    <div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-4 px-4 py-4">
+    <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-semibold">Snapshots</h1>
         <span className="flex-1" />

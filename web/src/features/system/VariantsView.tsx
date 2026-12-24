@@ -78,7 +78,7 @@ export function VariantsView() {
   const targets = useMemo(() => tryTargets(q.data ?? []), [q.data]);
   const text = useVariantChoicesText();
   return (
-    <div className="mx-auto max-w-3xl py-4">
+    <div className="w-full py-4">
       <div className="flex items-start gap-4" data-tour="variant-chooser">
         <p className="flex-1 text-sm text-muted-foreground">
           Screens with more than one design. Pick one for each; it applies at once, in this browser only. Copy the choices to tell an agent which ones won.

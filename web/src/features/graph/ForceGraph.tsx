@@ -2,6 +2,7 @@ import createForceGraph, { type ForceGraphInstance, type LinkObject, type NodeOb
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { fitFrame } from "./fitFrame";
 import type { GraphData } from "./graphData";
+import { dragHolds, release, type Hold } from "./holds";
 import type { SimLink, SimNode } from "./types";
 
 export interface View {
@@ -133,12 +134,8 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
   const fg = useRef<Instance | null>(null);
   const spread = useRef<Spread | null>(null);
   /** pages that stayed through a data change, pinned until the engine stops (see the data effect) */
-  const held = useRef<{ n: SimNode; x: number; y: number }[]>([]);
-  /** Drop our holds, but never a pin someone else set since (the anchored layout pins topics on its ring). */
-  const releaseHeld = () => {
-    for (const h of held.current) if (h.n.fx === h.x && h.n.fy === h.y) h.n.fx = h.n.fy = undefined;
-    held.current = [];
-  };
+  const held = useRef<Hold<SimNode>[]>([]);
+  const releaseHeld = () => release(held);
   const latest = useRef(props);
   latest.current = props;
   const ops = useRef<{ zoomAt: (f: number, x: number, y: number) => void; panBy: (dx: number, dy: number) => void }>({
@@ -151,6 +148,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
     if (!el) return;
     const g: Instance = createForceGraph()(el);
     fg.current = g;
+    const drag = dragHolds(held);
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel(() => "")
@@ -189,10 +187,13 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       .onRenderFramePre((ctx, s) => latest.current.drawFramePre?.(ctx, s))
       .onZoom((t) => latest.current.onZoom(t.k))
       // dragging moves the dragged page only: force-graph warms the whole layout up while a node is dragged
-      // (alphaTarget 0.3), which set every other page drifting
-      .onNodeDrag(() => void (g as unknown as { d3AlphaTarget(t: number): unknown }).d3AlphaTarget(0))
+      // (alphaTarget 0.3 on its inner instance, which the outer one does not expose: calling d3AlphaTarget here threw
+      // on every drag step), which set every other page drifting. So the first step of a drag holds every other
+      // page where it is, with the same holds a data change uses; the engine's stop releases them.
+      .onNodeDrag((n) => drag.step(g.graphData().nodes as SimNode[], n as SimNode))
+      .onNodeDragEnd((n) => drag.end(n as SimNode))
       .onEngineStop(() => {
-        releaseHeld();
+        drag.engineStop();
         latest.current.onEngineStop();
       });
 
@@ -317,10 +318,13 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("dblclick", noDbl, true);
     el.addEventListener("pointerdown", panDown, true);
+    el.addEventListener("pointerdown", drag.press, true);
     el.addEventListener("mousedown", noAux, true);
     window.addEventListener("pointermove", panMove, true);
     window.addEventListener("pointerup", panUp, true);
     window.addEventListener("pointercancel", panUp, true);
+    window.addEventListener("pointerup", drag.lift, true);
+    window.addEventListener("pointercancel", drag.lift, true);
 
     function zoomAt(factor: number, cx: number, cy: number) {
       const k0 = g.zoom();
@@ -344,10 +348,13 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("dblclick", noDbl, true);
       el.removeEventListener("pointerdown", panDown, true);
+      el.removeEventListener("pointerdown", drag.press, true);
       el.removeEventListener("mousedown", noAux, true);
       window.removeEventListener("pointermove", panMove, true);
       window.removeEventListener("pointerup", panUp, true);
       window.removeEventListener("pointercancel", panUp, true);
+      window.removeEventListener("pointerup", drag.lift, true);
+      window.removeEventListener("pointercancel", drag.lift, true);
       g._destructor();
       fg.current = null;
     };
@@ -430,7 +437,19 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
         fit: (include, ms = 400) => {
           // generous padding on a desktop, tight on a phone (a quarter of the width would be nothing but margin)
           const pad = Math.round(Math.min(90, Math.max(24, (host.current?.clientWidth ?? 800) * 0.08)));
-          g()?.zoomToFit(ms, pad, include ? (n) => include(n as SimNode) : undefined);
+          const inst = g();
+          const el = host.current;
+          const ns = ((inst?.graphData().nodes ?? []) as SimNode[]).filter((n) => (include ? include(n) : true));
+          if (inst && el?.clientWidth && el.clientHeight && ns.length && ns.every((n) => Number.isFinite(n.x) && Number.isFinite(n.y))) {
+            // fitFrame caps the zoom: a small kb (a dozen pages) is framed at the usual size, never blown up to fill
+            const xs = ns.map((n) => n.x as number);
+            const ys = ns.map((n) => n.y as number);
+            const v = fitFrame({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }, el.clientWidth, el.clientHeight, { left: 0, top: pad, pad });
+            inst.centerAt(v.x, v.y, ms);
+            inst.zoom(v.k, ms);
+            return;
+          }
+          inst?.zoomToFit(ms, pad, include ? (n) => include(n as SimNode) : undefined);
         },
         fitIn: (include, left, ms = 600, pad = 72, top = pad, bottom = pad, right = 0) => {
           const inst = g();

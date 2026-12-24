@@ -304,7 +304,7 @@ function FullBleed({ children }: { children: React.ReactNode }) {
   const folded = useHeaderFolded();
   return (
     <div
-      className={cn("fixed inset-x-0 bottom-0 z-30 overflow-hidden bg-background transition-[top] duration-200 motion-reduce:transition-none", folded ? "top-0" : "top-12")}
+      className={cn("fixed bottom-0 left-[var(--rail,0px)] right-0 z-30 overflow-hidden bg-background transition-[top,left] duration-200 motion-reduce:transition-none", folded ? "top-0" : "top-12")}
       data-testid="graph-screen"
       data-header-folded={folded || undefined}
     >
