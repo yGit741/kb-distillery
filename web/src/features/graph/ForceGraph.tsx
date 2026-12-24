@@ -318,10 +318,13 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("dblclick", noDbl, true);
     el.addEventListener("pointerdown", panDown, true);
+    el.addEventListener("pointerdown", drag.press, true);
     el.addEventListener("mousedown", noAux, true);
     window.addEventListener("pointermove", panMove, true);
     window.addEventListener("pointerup", panUp, true);
     window.addEventListener("pointercancel", panUp, true);
+    window.addEventListener("pointerup", drag.lift, true);
+    window.addEventListener("pointercancel", drag.lift, true);
 
     function zoomAt(factor: number, cx: number, cy: number) {
       const k0 = g.zoom();
@@ -345,10 +348,13 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("dblclick", noDbl, true);
       el.removeEventListener("pointerdown", panDown, true);
+      el.removeEventListener("pointerdown", drag.press, true);
       el.removeEventListener("mousedown", noAux, true);
       window.removeEventListener("pointermove", panMove, true);
       window.removeEventListener("pointerup", panUp, true);
       window.removeEventListener("pointercancel", panUp, true);
+      window.removeEventListener("pointerup", drag.lift, true);
+      window.removeEventListener("pointercancel", drag.lift, true);
       g._destructor();
       fg.current = null;
     };

@@ -19,13 +19,26 @@ export function release<N extends Holdable>(held: { current: Hold<N>[] }): void 
 
 /**
  * A page drag moves that page only. `step` (every drag event) holds the other pages on its first call; the engine's
- * stop releases them, but not while the pointer is still down: the next move would set them drifting.
+ * stop releases them, but not while the pointer is down: the next move would set them drifting, and a page released
+ * between its press and its first move would stay pinned (force-graph takes the pin it had at the press for its own).
  */
 export function dragHolds<N extends Holdable>(held: { current: Hold<N>[] }) {
   let dragging = false;
   /** the dragged page was itself held by us */
   let wasHeld = false;
+  let pressed = false;
+  /** the engine stopped while the pointer was down */
+  let due = false;
   return {
+    press(): void {
+      pressed = true;
+    },
+    /** The pointer is up. After a drag the engine runs on, and its next stop releases; after a mere press we do. */
+    lift(): void {
+      pressed = false;
+      if (due && !dragging) release(held);
+      due = false;
+    },
     step(nodes: N[], dragged: N): void {
       if (dragging) return;
       dragging = true;
@@ -40,12 +53,19 @@ export function dragHolds<N extends Holdable>(held: { current: Hold<N>[] }) {
       }
     },
     end(dragged: N): void {
-      // force-graph restores the pin the page had when the drag began; when that pin was our hold, it must go
-      if (wasHeld) dragged.fx = dragged.fy = undefined;
+      // force-graph has cleared its own pin by now, and left a pin that was there when the drag began. Unless that one
+      // is someone else's, the page is held where it was dropped until the engine stops: a layout still warm from a
+      // click or a data change would pull it straight back
+      const ours = wasHeld || dragged.fx == null;
       dragging = wasHeld = false;
+      if (!ours || dragged.x == null || dragged.y == null) return;
+      dragged.fx = dragged.x;
+      dragged.fy = dragged.y;
+      held.current.push({ n: dragged, x: dragged.x, y: dragged.y });
     },
     engineStop(): void {
-      if (!dragging) release(held);
+      if (pressed || dragging) due = true;
+      else release(held);
     },
   };
 }
