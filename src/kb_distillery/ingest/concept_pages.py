@@ -78,12 +78,12 @@ def _variants_of(led, slug):
 _VARIANT_LINE = re.compile(r"^- (?:A variant of )?\[(?:[^\[\]\\]|\\.)*\]\(([^()\s/]+)\.md\)$")
 
 
-def _hand_lines(text, heading, mine):
-    """The lines of a section that the ledger did not write: all but a bare link to one of the slugs in `mine`."""
+def _by_hand(text, heading, mine):
+    """What a section holds that the ledger did not write: all but the bare links to one of the slugs in `mine`."""
     span = section_span(text, heading)
     body = text[span[0]:span[1]].split("\n")[1:] if span else []
-    hits = [(line, _VARIANT_LINE.match(line.strip())) for line in body if line.strip()]
-    return [line for line, m in hits if not (m and m.group(1) in mine)]
+    hits = [(line, _VARIANT_LINE.match(line)) for line in body]
+    return "\n".join(line for line, m in hits if not (m and m.group(1) in mine)).strip("\n")
 
 
 def _line(m, titles, main):
@@ -157,8 +157,9 @@ def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, bef
     was_base, were = _variants_of(before or ledger_mod.Ledger(), slug)
     lines = [f"- A variant of {links.page_link(base, titles)}"] if base in titles else []
     lines += [f"- {links.page_link(s, titles)}" for s in variants if s in titles]
-    lines += _hand_lines(text, VARIANTS, {base, *variants, was_base, *were})
-    text = put_section(text, VARIANTS, "\n".join(lines))
+    hand = _by_hand(text, VARIANTS, {base, *variants, was_base, *were})
+    gap = "\n" if hand.startswith("- ") else "\n\n"
+    text = put_section(text, VARIANTS, gap.join(x for x in ("\n".join(lines), hand) if x))
     if "variant-of" in edge_kinds:
         text = swap_relations(text, {(was_base, "variant-of")}, [{"to": base, "kind": "variant-of", "note": ""}] if base in titles else [])
     return text

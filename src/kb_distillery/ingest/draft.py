@@ -337,6 +337,8 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
     for fn in os.listdir(staging):                              # an earlier draft's pages may be older than the wiki's now
         if fn.endswith(".md"):
             os.remove(os.path.join(staging, fn))
+    if os.path.isfile(os.path.join(sdir, ledger_mod.STAGED)):   # finalize refuses until this draft has written its own
+        os.remove(os.path.join(sdir, ledger_mod.STAGED))
     areas = _theme_areas([*(claims.get("areas") or []), *(plan.get("areas") or [])])
     plan["areas_resolved"] = areas
     title = review.page_title(rconf, claims)
@@ -350,6 +352,7 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
     for old, new in renamed.items():                            # a page renamed or merged by hand since
         if old in led.concepts and old != new and new in have:
             led.merge(old, new)
+            before.also_as(old, new)
         elif old not in titles and new in titles and led.by_review(old):
             led.rename_review(old, new)
             before.rename_review(old, new)

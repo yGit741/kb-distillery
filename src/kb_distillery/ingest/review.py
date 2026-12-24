@@ -298,7 +298,8 @@ def _new_concepts(claims, types, have, taken, aliases, find, dropped):
         if slug in taken or _type(have, slug) not in ("", t):       # the same name for another thing
             slug = f"{slug}-{t}"
         if slug in rows and rows[slug]["type"] != t:                # and so in this very answer: mentions can only say which by type
-            dropped.append(f"{name}: two new concepts share this name; the {t.replace('-', ' ')} is {slug}-{t}")
+            dropped.append(f"{name}: two new concepts share this name; the {t.replace('-', ' ')} is {slug}-{t}, "
+                           f"and mentions of {slug} go to the other one")
             slug = f"{slug}-{t}"
             given = slug
         slugs[given] = slug
@@ -342,7 +343,8 @@ def _tidy(claims):
     claims["take"] = {"verdict": _str(take.get("verdict")),
                       **{k: _strs([take[k]] if isinstance(take.get(k), str) else take.get(k)) for k in ("liked", "doubts", "own_work")}}
     method = claims.get("method") if isinstance(claims.get("method"), str) else ""
-    claims["method"] = re.sub(r"^\s{0,3}#{1,6}\s+", "", method, flags=re.M).strip()
+    parts = re.split(r"(^```.*?^```[ \t]*$)", method, flags=re.M | re.S)              # a # in a code block is no heading
+    claims["method"] = "".join(p if i % 2 else re.sub(r"^[ \t]{0,3}#{1,6}[ \t]+", "", p, flags=re.M) for i, p in enumerate(parts)).strip()
     claims["results_table"] = [{k: _str(str(row.get(k) if row.get(k) is not None else "")) for k in ("benchmark", "setup", "base", "result")}
                                for row in _list(claims.get("results_table")) if isinstance(row, dict) and _str(row.get("benchmark"))]
     for key in ("mentions", "new_concepts", "links"):

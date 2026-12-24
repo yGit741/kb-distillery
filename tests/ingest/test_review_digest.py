@@ -284,3 +284,45 @@ def test_a_variant_is_linked_both_ways(kb):
     kb.digest(3, [_m("gqa")])
     assert "A variant of [Bench](bench.md)" in kb.page("gqa") and "kind: variant-of" in kb.page("gqa")
     assert "## Variants\n\n- [GQA](gqa.md)" in kb.page("bench")
+
+
+def test_a_concept_merged_by_hand_leaves_no_false_variant_or_relation(kb):
+    kb.digest(1, [_m("bench"), _m("gqa")], [BENCH, GQA])
+    kb.digest(2, [_m("bench"), _m("gqa")])
+    first = next(p for p in (kb.root / "wiki").glob("paper-*.md") if "Paper 1" in p.read_text())
+    _write(kb, "zed", "Z.")
+    (kb.root / "wiki" / "gqa.md").unlink()
+    (kb.root / "meta" / "aliases.tsv").write_text("gqa\tzed\n")
+    for p in (kb.root / "wiki").glob("*.md"):
+        p.write_text(p.read_text().replace("(gqa.md)", "(zed.md)").replace("to: gqa", "to: zed"))
+    assert "(zed.md)" in kb.page("bench")
+    kb.digest(1, [_m("bench")])
+    assert "to: zed" not in first.read_text() and "to: bench" in first.read_text()
+
+
+def test_variants_written_by_hand_keep_their_layout():
+    led = concepts.Ledger({"a": {"type": "idea", "name": "A"}, "b": {"type": "idea", "name": "B", "variant_of": "a"}})
+    page = "---\ntype: idea\n---\n\n# A\n\nD.\n\n## Variants\n\nOne.\n\n```\nx\n\ny\n```\n"
+    once = concept_pages.concept_page("a", led, {"a": "A", "b": "B"}, existing=page)
+    assert "## Variants\n\n- [B](b.md)\n\nOne.\n\n```\nx\n\ny\n```" in once
+    assert concept_pages.concept_page("a", led, {"a": "A", "b": "B"}, existing=once, before=led) == once
+
+
+def test_a_page_renamed_twice_is_found(tmp_path):
+    (tmp_path / "meta").mkdir()
+    (tmp_path / "meta" / "aliases.tsv").write_text("a\tb\nb\tc\nx\ty\ny\tx\n")
+    names = concepts.aliases(str(tmp_path))
+    assert names["a"] == names["b"] == "c" and set(names) == {"a", "b", "x", "y"}
+
+
+def test_a_draft_that_crashes_leaves_nothing_to_finalize(kb, monkeypatch):
+    sha = kb.digest(1, [_m("bench")], [BENCH], finalize=False)
+    monkeypatch.setattr(concept_pages, "refresh_review", lambda *_a, **_k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        draft.run_draft(sha)
+    assert session.finalize(sha) == 1 and not (kb.root / concepts.LEDGER_REL).exists()
+
+
+def test_the_method_keeps_its_paragraphs_and_code():
+    claims, _ = review.check({"method": "First.\n\n## Head\n\n```\n# a comment\n```\nLast."}, ["text"], ["idea"])
+    assert claims["method"] == "First.\n\nHead\n\n```\n# a comment\n```\nLast."

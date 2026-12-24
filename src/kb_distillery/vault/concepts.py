@@ -165,6 +165,14 @@ class Ledger:
         for (c, r) in [k for k in self.mentions if k[1] == old]:
             self.mentions.setdefault((c, new), self.mentions.pop((c, r)))
 
+    def also_as(self, old, new):
+        """Know concept `old` under `new` as well: for telling the lines written from this ledger, whose links a merge
+        or a rename may have rewritten since, from those added by hand."""
+        if old in self.concepts:
+            self.concepts.setdefault(new, dict(self.concepts[old]))
+            for (c, r), m in [kv for kv in self.mentions.items() if kv[0][0] == old]:
+                self.mentions.setdefault((new, r), m)
+
     def dump(self):
         rows = [{"concept": s, **c} for s, c in sorted(self.concepts.items())]
         rows += [{"mention": c, "review": r, **m} for (c, r), m in sorted(self.mentions.items())]
@@ -207,7 +215,8 @@ def digest(root):
 
 
 def aliases(root):
-    """{old slug or name, lower case: slug} of meta/aliases.tsv: a merged or renamed concept keeps its old name there."""
+    """{old slug or name, lower case: slug} of meta/aliases.tsv: a merged or renamed page keeps its old name there. One
+    renamed twice leads to its last name."""
     path, out = os.path.join(root, "meta", "aliases.tsv"), {}
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as f:
@@ -215,4 +224,9 @@ def aliases(root):
                 parts = line.strip().split("\t")
                 if len(parts) >= 2 and not line.startswith("#"):
                     out[parts[0].strip().lower()] = parts[1].strip()
+    for old in out:
+        seen = {old}
+        while out[old].lower() in out and out[old].lower() not in seen:
+            seen.add(out[old].lower())
+            out[old] = out[out[old].lower()]
     return out
