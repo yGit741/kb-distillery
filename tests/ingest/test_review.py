@@ -1,7 +1,9 @@
 """Review profile of full-digest (kb_distillery.ingest.review): quotes checked against the paper, page shape."""
 from types import SimpleNamespace
 
-from kb_distillery.ingest import review
+import pytest
+
+from kb_distillery.ingest import extract, review
 from kb_distillery.vault import concepts as ledger_mod
 
 PAGES = [
@@ -173,3 +175,76 @@ def test_review_page_sections_in_order_without_numbers():
     assert "![Figure 1](figure:abc/p0002/1)\n\nThe loop." in page and page.count("Agents edit") == 1
     assert "[Paper](https://arxiv.org/abs/2610.14224)" in page and "[Code](https://github.com/octocat/x)" in page
     assert "Doubts" not in page
+
+
+def test_a_method_is_an_idea_and_its_rivals_are_not_its_names():
+    def item(name, definition, also=()):
+        return {"name": name, "what": "model", "definition": definition, "also_called": list(also), "kind": "uses", "says": "Compared.", "quote": Q3}
+    claims = {"title": "T", "resources": [item("SimCLR", "Self-supervised contrastive learning methods that use augmented views."),
+                                          item("Qwen2.5-7B", "A family of language models trained with a new method.", ["Qwen3-1.7B", "MoCo v2"])]}
+    out, _ = review.check(claims, PAGES, TYPES)
+    assert out["new_concepts"]["simclr"]["type"] == "idea"
+    assert out["new_concepts"]["qwen"]["type"] == "resource" and out["new_concepts"]["qwen"]["also"] == ["Qwen2.5-7B", "Qwen3-1.7B"]
+
+
+def test_an_example_item_must_be_printed_in_the_paper():
+    claims = {"title": "T", "mentions": [_m("a"), _m("b")], "new_concepts": [
+        _new("a", "Bench A", "resource", example="How many legs has a chair?"), _new("b", "Bench B", "resource", example=Q3)]}
+    out, _ = review.check(claims, PAGES, TYPES)
+    assert not out["new_concepts"]["a"]["example"] and out["new_concepts"]["b"]["example"] == Q3
+
+
+def test_a_paper_reviewed_twice_has_both_numbers_and_both_posts(tmp_path):
+    for n in (1, 2):
+        (tmp_path / f"p{n}.md").write_text(f"Post number {n}.")
+    assert [p.strip() for p in review.posts_of(["a.pdf", "p1.md", "p2.md"], str(tmp_path))] == ["Post number 1.", "Post number 2."]
+    claims = {"title": "T", "review": 142, "other_reviews": ["247", 142]}
+    review._tidy(claims)
+    assert review.page_title({"reviewer": "Ada", "title": review.DEFAULT_TITLE}, claims) == "Ada #142, 247 \u2013 T"
+
+
+def test_the_table_is_short_and_its_long_cells_are_found():
+    claims = {"title": "T", "results_table": [{"benchmark": f"b{n}", "setup": "word " * 12, "result": "1"} for n in range(6)]}
+    review._tidy(claims)
+    assert len(claims["results_table"]) == review.MAX_ROWS
+    assert len(review._fields(claims)[("results_table.setup", 3)].split()) == 12
+
+
+def test_a_figure_always_says_where_it_is_from():
+    claims = {"title": "T", "raw": "a.pdf", "figure": {"ref": "figure:ab/p0002/1", "label": "", "caption": "", "page": 2}}
+    assert "(figure:ab/p0002/1)\n\nA figure from the paper, page 2." in review.render_paper({"reviewer": "Ada", "title": "{title}"}, claims, {}, {})
+
+
+@pytest.mark.parametrize("text, want", [
+    ("![F](figure:x/1)\n\n(a) left\n\n![F](figure:x/2)\n\n(b) right\n\nFigure 6: All of it.\n\nText.", "Figure 6: All of it."),
+    ("![F](figure:x/1)\n**Fig. 2.** Curves [!](mark:x/1) of $D^*$.", "Fig. 2. Curves of $D^*$."),
+    ("![F](figure:x/1)\n\n" + "A paragraph of the paper that goes on for a while and is no caption. " * 2 + "\n\nFigure 3: Another one.", ""),
+    ("Figure 1: Above.\n\n![F](figure:x/1)", "Figure 1: Above.")])
+def test_a_missing_caption_is_read_from_the_page(text, want):
+    from kb_distillery.ingest.extract import printed_caption
+    assert printed_caption(text, "figure:x/1") == want
+
+
+def test_a_known_type_wins_over_how_a_definition_sounds():
+    item = {"name": "SimCLR", "what": "model", "definition": "A framework for contrastive learning.", "kind": "uses", "says": "Tested."}
+    for have, t in (({}, "idea"), ({"simclr": {"type": "resource", "name": "SimCLR"}}, "resource")):
+        claims, _ = review.check({"title": "T", "mentions": [], "resources": [dict(item)]}, ["We use SimCLR."], ["idea", "resource"], have=have)
+        assert [m["concept"] for m in claims["mentions"]] == ["simclr"]
+        assert not have or not claims["new_concepts"]
+        assert have or claims["new_concepts"]["simclr"]["type"] == t
+    assert not review.is_method("An LLM from a lab that uses chain-of-thought techniques")
+
+
+def test_introduces_a_known_idea_only_when_the_paper_says_so():
+    have = {"dropout": {"type": "idea", "name": "Dropout"}}
+    for text, kind in (("We apply Dropout to every layer of the network.", "uses"), ("We introduce Dropout, a way to regularize networks.", "introduces")):
+        claims, _ = review.check({"title": "T", "other_reviews": [512], "mentions": [
+            {"concept": "dropout", "role": "main", "kind": "introduces", "says": "S.", "quote": text}]}, [text], ["idea"], have=have, post="see 512")
+        assert claims["mentions"][0]["kind"] == kind and claims["other_reviews"] == []
+
+
+def test_a_sentence_about_a_figure_is_not_its_caption():
+    a, b = "](figure:a/p0001/1)", "](figure:a/p0001/2)"
+    assert extract.printed_caption(f"![Figure{a}\n\nFigure 5 shows that the loss falls quickly at first.", "figure:a/p0001/1") == ""
+    above = f"Figure 1: First.\n\n![Figure{a}\n\nFigure 2: Second.\n\n![Figure{b}"
+    assert extract.printed_caption(above, "figure:a/p0001/1") == "Figure 1: First."

@@ -18,8 +18,9 @@ import os
 import re
 import unicodedata
 
+from kb_distillery.ingest import concept_links
 from kb_distillery.ingest.concept_names import MODEL, family, name_pattern, pattern_of, without_references
-from kb_distillery.vault import acronyms, links
+from kb_distillery.vault import acronyms, label_ideas, links
 from kb_distillery.vault import concepts as ledger_mod
 
 DEFAULT_TITLE = "{reviewer} #{review} – {title}"
@@ -42,6 +43,10 @@ MAX_QUESTIONS = 1            # questions one paper may help answer
 MAX_ABOUT = 3
 MAX_MENTIONS = 25
 MAX_LINKS = 5
+MAX_ROWS = 4                 # of the results table
+# a "model" whose definition says that it is a way of doing something: a method, so an idea
+A_METHOD = re.compile(r"\b(?:method|framework|algorithm|technique|approach|loss|objective|procedure)s?\b", re.I)
+A_THING = re.compile(r"\b(?:model|dataset|data set|benchmark|network|encoder|checkpoint|corpus|collection|library|LLM|transformer|system|simulator|environment)s?\b", re.I)
 MAX_CONTEXT_CONCEPTS = 200
 MIN_QUOTE_WORDS = 4
 PROMPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_prompt.md")
@@ -84,7 +89,9 @@ def page_title(rconf, claims):
     if not review:
         return title
     try:
-        return rconf["title"].format(reviewer=rconf.get("reviewer") or "Review", review=review, title=title).strip()
+        others = claims.get("other_reviews") or []                              # one paper, reviewed twice
+        numbers = ", ".join(map(str, [review, *others])) if others else review
+        return rconf["title"].format(reviewer=rconf.get("reviewer") or "Review", review=numbers, title=title).strip()
     except (KeyError, IndexError, ValueError) as e:
         raise ValueError(f"kb.toml [digest.review] title {rconf['title']!r}: only {{reviewer}}, {{review}} and "
                          f"{{title}} are known ({e})") from None
@@ -132,6 +139,17 @@ def paper_pages(raw_path):
         doc.close()
 
 
+def posts_of(raws, root):
+    """The reviewer's posts among a row's files, the paper first: one, or more when the paper was reviewed again."""
+    from kb_distillery.ingest import extract
+    out = []
+    for rel in raws[1:]:
+        p = os.path.join(root, rel)
+        if os.path.isfile(p) and os.path.splitext(p)[1].lower() in extract.TEXT_EXTS and (text := extract.text_clip(p)):
+            out.append(text)
+    return out
+
+
 def source_text(pages, post_text, reviewer):
     paper = "\n\n".join(f"[page {i}]\n{p}" for i, p in enumerate(pages, 1))
     who = f"{reviewer}'s review" if reviewer else "The review"
@@ -155,7 +173,7 @@ def concept_pages(wiki_dir, types=ledger_mod.TYPES):
     return out
 
 
-def context_block(cfg=None, paper_text="", pages=None, led=None, figures=()):
+def context_block(cfg=None, paper_text="", pages=None, led=None, figures=(), ideas=()):
     """What the fill prompt shows of the kb: its areas, the concepts that have a page or wait for one (those the paper
     names first), and the paper's figures."""
     pages, led = pages or {}, led or ledger_mod.Ledger()
@@ -177,6 +195,7 @@ def context_block(cfg=None, paper_text="", pages=None, led=None, figures=()):
     return ("Areas of this knowledge base (pick one to three for `areas`): " + (", ".join(areas(cfg)) or "none declared")
             + "\n\nConcepts this knowledge base knows (use the slug when the paper means that concept):\n"
             + ("\n".join(rows) if rows else "(none yet)")
+            + "\n\nLabels set aside so far, by group (for `label_ideas`):\n" + label_ideas.shown(ideas)
             + "\n\nFigures of the paper:\n" + ("\n".join(figs) if figs else "(none)"))
 
 
@@ -196,7 +215,7 @@ def template(raw_rel, raws):
         "raw": raw_rel,
         "raws": list(raws),
         "title": "", "authors": [], "organizations": [], "year": None, "url": "", "citekey": "",
-        "review": None, "review_date": "", "co_reviewers": [],
+        "review": None, "other_reviews": [], "review_date": "", "co_reviewers": [],
         "take": {"verdict": "", "liked": [], "doubts": [], "own_work": []},
         "summary": "", "method": "",
         "results_table": [{"benchmark": "", "setup": "", "base": "", "result": ""}], "results": [],
@@ -208,6 +227,7 @@ def template(raw_rel, raws):
                           "variant_of": "", "formula": None, "example": "", "scoring": ""}],
         "resources": [{"name": "", "what": "", "also_called": [], "definition": "", "area": "", "kind": "", "says": "",
                        "quote": "", "example": "", "scoring": ""}],
+        "label_ideas": [{"label": "", "group": "", "why": ""}],
         "concepts": [],
     }
 
@@ -218,7 +238,7 @@ def prompt_instructions(rconf, types, context):
     for key, value in (("reviewer", rconf.get("reviewer") or "the reviewer"),
                        ("types", "\n".join(f"- `{t}`: {TYPE_HELP[t]}" for t in types)), ("type_ids", ", ".join(types)),
                        ("max_introduces", MAX_INTRODUCES), ("max_about", MAX_ABOUT), ("max_mentions", MAX_MENTIONS),
-                       ("max_resources", MAX_RESOURCES)):
+                       ("max_resources", MAX_RESOURCES), ("max_ideas", label_ideas.MAX_IDEAS)):
         text = text.replace("{" + key + "}", str(value))
     return text + "\n\n" + context
 
@@ -278,13 +298,31 @@ def _type(have, slug):
     return (have.get(slug) or {}).get("type") or ""
 
 
-def _resources(claims, dropped):
+def is_method(definition):
+    """Does the definition say it is a way of doing something, not a thing one can download?"""
+    says = re.split(r"\b(?:that|which|for|trained|used|to)\b|[,;.](?:\s|$)", re.sub(r"\([^)]*\)", " ", _str(definition)), maxsplit=1)[0]
+    return bool(A_METHOD.search(says)) and not A_THING.search(says)
+
+
+def _resources(claims, dropped, types=ledger_mod.TYPES, known=lambda _name: ""):
     """Turn the claims' `resources` into mentions and new concepts. A model is kept as its family (Qwen, not
-    Qwen2.5-7B), so that papers that use different versions share one concept."""
+    Qwen2.5-7B), so that papers that use different versions share one concept. `known(name)`: the type the kb files that
+    name under; it wins over what this answer's definition sounds like, so that one thing never gets two pages."""
     rows, named = {}, {ledger_mod.name_key(c.get("name")) for c in claims["new_concepts"] if isinstance(c, dict)}
     for item in claims.pop("resources"):
         name = _str(item.get("name")) if isinstance(item, dict) else ""
         what = _str(item.get("what")).lower() if name else ""
+        filed = known(name) or known(family(name)) if what == MODEL else ""
+        if what == MODEL and "idea" in types and (filed == "idea" or not filed and is_method(item.get("definition"))):
+            slug = concept_slug(name)
+            quote = item.get("quote") if isinstance(item.get("quote"), str) else ""
+            claims["new_concepts"].append({"slug": slug, "name": name, "type": "idea", "also_called": item.get("also_called"),
+                                           "definition": item.get("definition"), "area": item.get("area")})
+            claims["mentions"].append({"concept": slug, "role": "main" if quote.strip() else "passing", "kind": item.get("kind"),
+                                       "about": False, "says": item.get("says"), "quote": quote})
+            named.add(ledger_mod.name_key(name))
+            dropped.append(f"note: {name} is a method, so an idea and not a resource")
+            continue
         short = family(name) if what == MODEL and _str(item.get("kind")) != "introduces" else name
         if not name:
             continue
@@ -293,6 +331,8 @@ def _resources(claims, dropped):
             continue
         slug = concept_slug(short)
         also = [n for n in dict.fromkeys([name, *_strs(item.get("also_called"), 4)]) if n != short]
+        if what == MODEL:                                           # "MoCo v2" is no other name of SimCLR
+            also = [n for n in also if family(n) == n or ledger_mod.name_key(family(n)) == ledger_mod.name_key(short)]
         if slug in rows:                                            # a second version of one family
             old = rows[slug]
             old["also_called"] = list(dict.fromkeys([*old["also_called"], *also]))
@@ -385,7 +425,9 @@ def _tidy(claims):
     parts = re.split(r"(^```.*?^```[ \t]*$)", method, flags=re.M | re.S)              # a # in a code block is no heading
     claims["method"] = "".join(p if i % 2 else re.sub(r"^[ \t]{0,3}#{1,6}[ \t]+", "", p, flags=re.M) for i, p in enumerate(parts)).strip()
     claims["results_table"] = [{k: _str(str(row.get(k) if row.get(k) is not None else "")) for k in ("benchmark", "setup", "base", "result")}
-                               for row in _list(claims.get("results_table")) if isinstance(row, dict) and _str(row.get("benchmark"))]
+                               for row in _list(claims.get("results_table")) if isinstance(row, dict) and _str(row.get("benchmark"))][:MAX_ROWS]
+    others = [int(m.group()) for x in _list(claims.get("other_reviews")) if (m := re.search(r"\d+", str(x)))]
+    claims["other_reviews"] = [n for n in dict.fromkeys(others) if n != claims["review"]]
     for key in ("mentions", "new_concepts", "links", "resources"):
         claims[key] = _list(claims.get(key))
 
@@ -404,7 +446,9 @@ def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, po
     body = "\n".join([*without_references(pages), post])
     everything = norm(body)
     if "resource" in types:
-        _resources(claims, dropped)
+        _resources(claims, dropped, types, lambda name: _type(have, concept_slug(name)) or next((t for t in ("resource", "idea") if find(name, t)), ""))
+    if "[post 2]" not in post:                                      # "see also my review 512" is no second review of this paper
+        claims["other_reviews"] = []
     slugs, new = _new_concepts(claims, types, have, set(taken), aliases, find, dropped)
     kept, counts = {}, {"introduces": 0, "about": 0, "addresses": 0}
     given = [m for m in claims.get("mentions") or [] if isinstance(m, dict)]
@@ -427,6 +471,10 @@ def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, po
         kind = "addresses" if t == "question" else _str(m.get("kind"))
         if kind not in KINDS or (kind == "addresses") != (t == "question"):
             kind = "uses"
+        if kind == "introduces" and slug in have and t != "resource":           # known before: the paper itself has to say so
+            look = pattern_of(slug, concept)
+            if not (look and concept_links.brings(look, claims["title"], pages)):
+                kind = "uses"
         page = find_page(m.get("quote") if isinstance(m.get("quote"), str) else "", pages, normed)
         main = m.get("role") == "main" and page is not None
         if m.get("role") == "main" and not main:
@@ -459,6 +507,10 @@ def check(claims, pages, types, have=None, taken=(), aliases=None, find=None, po
     claims["mentions"] = list(kept.values())[:MAX_MENTIONS + MAX_RESOURCES]
     named = {m["concept"] for m in claims["mentions"]}
     claims["new_concepts"] = {s: row for s, row in new.items() if s in named}
+    for s, row in claims["new_concepts"].items():                   # an example item is a real one or none
+        if row.get("example") and find_page(row["example"], pages, normed) is None:
+            dropped.append(f"note: the example of {s} is not in the paper")
+            row["example"] = ""
     for row in claims["new_concepts"].values():
         if row["variant_of"] not in have and row["variant_of"] not in claims["new_concepts"]:
             row["variant_of"] = ""
@@ -568,11 +620,12 @@ def render_paper(rconf, claims, plan, known):
         found.append("| Benchmark | Setup | Base | Result |\n|---|---|---|---|\n" + "\n".join(
             "| " + " | ".join(str(row.get(k) or "–").replace("|", "/") for k in ("benchmark", "setup", "base", "result")) + " |"
             for row in table))
-    found.append(_ul(r for r in claims.get("results") or [] if r != claims.get("summary")))
+    found.append(_ul([r for r in claims.get("results") or [] if r != claims.get("summary")][:1 if table else 2]))
     fig = claims.get("figure") or {}
     if fig.get("ref"):
         label = re.sub(r"[\[\]]", " ", fig.get("label") or "Figure").strip()
-        found.append(f"![{label}]({fig['ref']})" + (f"\n\n{short_caption(fig['caption'])}" if fig.get("caption") else ""))
+        found.append(f"![{label}]({fig['ref']})\n\n" + (short_caption(fig["caption"]) if fig.get("caption")
+                                                        else f"A figure from the paper, page {fig.get('page')}."))
     out = [f"> Row {plan.get('hub_row')} of {links.page_link(hub, known)}"] if hub else []
     out.append(claims.get("summary") or "")
     paper = [f"- [Paper]({claims['url']})"] if str(claims.get("url") or "").startswith("http") else []
@@ -652,16 +705,12 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
     scope = session.get("scope") or {}
     raws = scope.get("raws") or [session["raw"]]
     pages = paper_pages(raw_path)
-    post = ""
-    for rel in raws[1:]:
-        p = os.path.join(root, rel)
-        if os.path.isfile(p) and os.path.splitext(p)[1].lower() in extract.TEXT_EXTS:
-            post = extract.text_clip(p) or ""
-            break
+    posts = posts_of(raws, root)
+    post = "\n\n".join(posts) if len(posts) < 2 else "\n\n".join(f"[post {i}]\n{p}" for i, p in enumerate(posts, 1))
     text = source_text(pages, post, rconf.get("reviewer"))
     with open(os.path.join(sdir, "extracted.text"), "w", encoding="utf-8") as f:
         f.write(text)
-    print(f"wrote extracted.text ({len(pages)} paper page(s), post {'found' if post else 'missing'})")
+    print(f"wrote extracted.text ({len(pages)} paper page(s), {f'{len(posts)} posts' if len(posts) > 1 else 'post ' + ('found' if post else 'missing')})")
     claims_path = os.path.join(sdir, "claims.json")
     tpl = template(session["raw"], raws)
     if os.path.isfile(claims_path):
@@ -689,7 +738,7 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
     from kb_distillery import llm
     types = ledger_mod.declared_types()
     context = context_block(paper_text=text, pages=concept_pages(os.path.join(root, "wiki")), led=ledger_mod.load(root),
-                            figures=extract.transcript_figures(raw_path))
+                            figures=extract.transcript_figures(raw_path), ideas=label_ideas.load(root))
     instructions = prompt_instructions(rconf, types, context)
     prompt = extract.FILL_PROMPT.format(instructions=instructions, template=json.dumps(tpl, indent=2, ensure_ascii=False),
                                         text=text.replace("</source", "‹/source"))
@@ -722,8 +771,9 @@ def run_extract(session, sdir, raw_path, root, fill, backend, model, effort, max
     return 0
 
 
-WORDS = {"summary": 80, "method": 120, "take.verdict": 35, "take.liked": 20, "take.doubts": 20, "take.own_work": 20,
-         "results": 25, "limitations": 20}                              # the word limits review_prompt.md gives
+WORDS = {"summary": 65, "method": 95, "take.verdict": 25, "take.liked": 15, "take.doubts": 15, "take.own_work": 15,
+         "results": 20, "limitations": 15, "results_table.benchmark": 7, "results_table.setup": 9, "results_table.base": 6,
+         "results_table.result": 6}                                     # the word limits review_prompt.md gives
 SLACK = 1.1                                                             # a field a little over its limit is left alone
 
 SHORTEN = """Shorten each text below to at most the number of words given. Keep its meaning, its main steps and every
@@ -739,6 +789,11 @@ def _fields(claims):
     """{(path, index or None): text} of the claims' fields that have a word limit."""
     out = {}
     for path in WORDS:
+        if path.startswith("results_table."):
+            key = path.split(".")[1]
+            out.update({(path, i): row[key] for i, row in enumerate(_list(claims.get("results_table")))
+                        if isinstance(row, dict) and isinstance(row.get(key), str)})
+            continue
         v = claims
         for k in path.split("."):
             v = v.get(k) if isinstance(v, dict) else None
@@ -762,6 +817,9 @@ def shorten(claims, dropped, backend, model, effort, max_tokens):
         if not new or len(new.split()) >= len(text.split()) or set(numbers.findall(new)) - set(numbers.findall(text)):
             dropped.append(f"note: {path} has {len(text.split())} words, over its limit of {WORDS[path]}")
             continue
+        if path.startswith("results_table."):
+            claims["results_table"][n][path.split(".")[1]] = new
+            continue
         *above, last = path.split(".")
         box = claims[above[0]] if above else claims
         if n is None:
@@ -780,6 +838,7 @@ def _checked(claims, pages, post, raw_path, root):
     every = ledger_mod.Ledger(have)
     taken = {fn[:-3] for fn in os.listdir(wiki) if fn.endswith(".md")} - set(have) if os.path.isdir(wiki) else set()
     claims["areas"] = [a for a in _strs(claims.get("areas")) if not areas() or a in areas()]
+    claims["label_ideas"] = label_ideas.tidy(claims.get("label_ideas"), label_ideas.load(root), areas())
     return check(claims, pages, ledger_mod.declared_types(), have=have, taken=taken, aliases=ledger_mod.aliases(root),
                  find=every.find, post=post, figures=extract.transcript_figures(raw_path))
 

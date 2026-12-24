@@ -8,12 +8,12 @@ import { fmList } from "./lib";
 
 type Tab = "summary" | "raw" | "ingested" | "post";
 
-/** The raw files of a reviewed paper: the first PDF, and the first text file (the reviewer's clipped post). */
-export function reviewRaws(fm: Record<string, unknown>): { pdf: string | null; post: string | null } {
+/** The raw files of a reviewed paper: the first PDF, and the text files (the reviewer's clipped posts, two when they reviewed it twice). */
+export function reviewRaws(fm: Record<string, unknown>): { pdf: string | null; posts: string[] } {
   const raws = fmList(fm, "raw");
   return {
     pdf: raws.find((r) => r.toLowerCase().endsWith(".pdf")) ?? null,
-    post: raws.find((r) => /\.(md|txt)$/i.test(r)) ?? null,
+    posts: raws.filter((r) => /\.(md|txt)$/i.test(r)),
   };
 }
 
@@ -46,9 +46,8 @@ function IngestedSource({ pdf }: { pdf: string | null }) {
   return <Markdown>{q.data.markdown}</Markdown>;
 }
 
-function Post({ post }: { post: string | null }) {
-  const q = useApiQuery(["raw-text", post], (ds) => ds.getRawText(post!), { enabled: !!post });
-  if (!post) return <Note>This paper has no review post.</Note>;
+function Post({ post }: { post: string }) {
+  const q = useApiQuery(["raw-text", post], (ds) => ds.getRawText(post));
   if (q.isPending) return <Loading label="Loading post" rows={4} />;
   if (q.isError) return <ErrorState title="Could not load the post" error={q.error} onRetry={() => void q.refetch()} />;
   return <Markdown breaks>{postText(q.data)}</Markdown>;
@@ -57,7 +56,7 @@ function Post({ post }: { post: string | null }) {
 /** Tabs above the body of a reviewed paper: Summary (the page body), the PDF, its transcript and the reviewer's post.
  * A tab's content is fetched the first time it opens and then kept. */
 export function ReviewTabs({ detail, summary }: { detail: PageDetail; summary: ReactNode }) {
-  const { pdf, post } = reviewRaws(detail.frontmatter);
+  const { pdf, posts } = reviewRaws(detail.frontmatter);
   const [tab, setTab] = useState<Tab>("summary");
   const [seen, setSeen] = useState<ReadonlySet<Tab>>(new Set<Tab>(["summary"]));
   const open = (t: Tab) => {
@@ -74,7 +73,19 @@ export function ReviewTabs({ detail, summary }: { detail: PageDetail; summary: R
     summary,
     raw: seen.has("raw") && <RawSource pdf={pdf} />,
     ingested: seen.has("ingested") && <IngestedSource pdf={pdf} />,
-    post: seen.has("post") && <Post post={post} />,
+    post:
+      seen.has("post") &&
+      (posts.length ? (
+        <div className="flex flex-col gap-6 divide-y [&>*+*]:pt-6">
+          {posts.map((p) => (
+            <div key={p}>
+              <Post post={p} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Note>This paper has no review post.</Note>
+      )),
   };
   return (
     <div className="flex min-w-0 flex-col gap-4">

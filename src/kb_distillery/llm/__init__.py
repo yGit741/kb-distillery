@@ -255,11 +255,18 @@ def json_object(text):
     m = re.search(r"\{.*\}", text or "", re.S)
     if not m:
         return None
-    try:
-        v = json.loads(m.group(0))
-    except ValueError:
-        return None
-    return v if isinstance(v, dict) else None
+    for span in (m.group(0), _without_trailing_commas(m.group(0))):
+        try:
+            v = json.loads(span)
+        except ValueError:
+            continue
+        return v if isinstance(v, dict) else None
+    return None
+
+
+def _without_trailing_commas(span):
+    """JSON without the commas before a closing bracket; one inside a string (LaTeX holds `,}`) stays."""
+    return re.sub(r'("(?:[^"\\]|\\.)*")|,(\s*[}\]])', lambda m: m.group(1) or m.group(2), span, flags=re.S)
 
 
 def normalize(requests):

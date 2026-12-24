@@ -8,7 +8,7 @@ import pytest
 from kb_distillery.config import kb as kbconfig
 from kb_distillery.ingest import concept_pages, draft, review, session
 from kb_distillery.ingest import map as map_mod
-from kb_distillery.vault import concepts
+from kb_distillery.vault import concepts, label_ideas
 
 KB = """[kb]
 id = "t"
@@ -70,7 +70,7 @@ def kb(tmp_path, monkeypatch):
     lint = SimpleNamespace(returncode=0, stdout="", stderr="")
     monkeypatch.setattr(session, "subprocess", SimpleNamespace(run=lambda *_a, **_k: lint))
 
-    def digest(n, mentions, new=(), finalize=True):
+    def digest(n, mentions, new=(), finalize=True, ideas=()):
         sha = f"s{n}-{len(sessions)}"
         d = tmp_path / "s" / sha
         (d / "staging").mkdir(parents=True)
@@ -79,7 +79,7 @@ def kb(tmp_path, monkeypatch):
         sessions[sha] = {"raw": raw, "status": "open", "scope": {}, "backup_files": [], "new_files": [], "modified_files": []}
         claims = {"raw": raw, "title": f"Paper {n}", "review": n, "url": f"https://arxiv.org/abs/2601.0000{n}",
                   "take": {"verdict": "Good."}, "summary": f"Summary {n}.", "method": "M.", "areas": ["agents"],
-                  "mentions": mentions, "new_concepts": list(new)}
+                  "mentions": mentions, "new_concepts": list(new), "label_ideas": list(ideas)}
         claims, _ = review._checked(claims, [Q + " and Bench and GQA"], "", "none.pdf", str(tmp_path))
         (d / "claims.json").write_text(json.dumps(claims))
         map_mod.run_map(sha)
@@ -375,3 +375,23 @@ def test_a_rename_keeps_the_written_text_and_a_merge_keeps_the_targets():
     assert led.concepts["c"]["opening"] == "Old." and led.concepts["c"]["written"] == {"text": "1"}
     led.merge("c", "b")
     assert led.concepts["b"]["opening"] == "Mine." and "written" not in led.concepts["b"]
+
+
+def test_label_ideas_are_set_aside_and_replaced_with_their_review(kb):
+    def idea(label, group="modality", why="It fits."):
+        return {"label": label, "group": group, "why": why}
+    path = kb.root / label_ideas.REL
+    assert kb.digest(1, [_m("bench")], [BENCH]) == 0 and not path.exists()
+    kb.digest(1, [_m("bench")], [BENCH], ideas=[idea("speech"), idea("2024", "year"), idea("agents", "field"), idea("text", why="")])
+    assert [(r["review"], r["group"], r["label"]) for r in label_ideas.load(str(kb.root))] == [("paper-2026-n1", "modality", "speech")]
+    kb.digest(2, [_m("bench")], ideas=[idea("Speech", "Modality"), idea("survey", "kind of contribution")])
+    assert label_ideas.counts(label_ideas.load(str(kb.root)))["modality"] == {"speech": ["paper-2026-n1", "paper-2026-n2"]}
+    assert "   2  speech" in label_ideas.table(label_ideas.load(str(kb.root)))
+    assert "- modality: speech" in review.context_block(ideas=label_ideas.load(str(kb.root)))
+    assert "speech" not in kb.page("paper-2026-n1")
+    before = path.read_text()
+    kb.lint.returncode = 1
+    assert kb.digest(2, [_m("bench")]) == 1 and path.read_text() == before           # put back when the digest fails
+    kb.lint.returncode = 0
+    kb.digest(2, [_m("bench")])
+    assert [r["review"] for r in label_ideas.load(str(kb.root))] == ["paper-2026-n1"]

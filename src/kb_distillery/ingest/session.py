@@ -214,6 +214,7 @@ def finalize(sha):
     promoted = []
     try:
         _save_ledger(sha, session, plan)
+        _save_label_ideas(sha, session, plan)
         for fn in staged:
             src = os.path.join(staging, fn)
             dst_rel = f"wiki/{fn}"
@@ -291,7 +292,28 @@ def _save_ledger(sha, session, plan):
     src = os.path.join(session_dir(sha), concepts.STAGED)
     if "ledger_from" not in plan:
         return
-    rel, dst = concepts.LEDGER_REL, os.path.join(ROOT, concepts.LEDGER_REL)
+    with open(src, encoding="utf-8") as f:
+        _save_meta(sha, session, concepts.LEDGER_REL, f.read())
+
+
+def _save_label_ideas(sha, session, plan):
+    """The labels this review's digest set aside replace those of an earlier digest of it."""
+    from kb_distillery.vault import label_ideas
+    path = os.path.join(session_dir(sha), "claims.json")
+    if "ledger_from" not in plan or not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        ideas = json.load(f).get("label_ideas") or []
+    old = label_ideas.load(ROOT)
+    pages = {fn[:-3] for fn in os.listdir(os.path.join(ROOT, "wiki"))}                         # a renamed page leaves its old name
+    new = label_ideas.replaced([r for r in old if r["review"] in pages], plan["wiki_slug"], ideas)
+    if label_ideas.dump(new) != label_ideas.dump(old):
+        _save_meta(sha, session, label_ideas.REL, label_ideas.dump(new))
+
+
+def _save_meta(sha, session, rel, text):
+    """Write a file of meta/ the way a page is promoted: backed up first, so a failed finalize puts it back."""
+    dst = os.path.join(ROOT, rel)
     if os.path.isfile(dst):
         if rel not in session["backup_files"]:
             shutil.copy2(dst, _backup_path(sha, rel))
@@ -300,7 +322,8 @@ def _save_ledger(sha, session, plan):
     elif rel not in session.setdefault("new_files", []):
         session["new_files"].append(rel)
     save_session(sha, session)
-    shutil.copyfile(src, dst + ".tmp")
+    with open(dst + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text)
     os.replace(dst + ".tmp", dst)
 
 

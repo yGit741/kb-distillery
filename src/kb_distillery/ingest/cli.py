@@ -289,6 +289,7 @@ def main(argv=None):
     cw.add_argument("slugs", nargs="*", help="only these pages")
     cw.add_argument("--force", action="store_true", help="also pages that are up to date or were changed by hand")
     cw.add_argument("--no-links", action="store_true", help="do not look for outside links (opens public web pages)")
+    ccs.add_parser("labels", help="list the labels digests set aside for coloring and filters, with how many reviews have each")
     for x in (cr, cw):
         _add_llm_flags(x, default_model="standard")
         x.add_argument("--limit", type=int, default=None, metavar="N", help="at most N model calls (write: N pages)")
@@ -454,6 +455,10 @@ def main(argv=None):
     if args.cmd == "extract":
         return extract.run_extract(args.session, fill=args.fill, backend=args.backend, model=args.model)
     if args.cmd == "concepts":
+        if args.cc_cmd == "labels":
+            from kb_distillery.vault import label_ideas
+            print(label_ideas.table(label_ideas.load(ROOT)))
+            return 0
         from . import concept_round, concept_write
         if args.cc_cmd == "recheck":
             return concept_round.recheck(args.backend, args.model, args.limit, args.dry_run)

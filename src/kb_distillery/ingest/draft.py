@@ -380,6 +380,7 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
                                       "source": review.source_id(claims), "number": claims.get("review")})
         touched.append(cslug)
     touched = list(dict.fromkeys(touched))
+    moved += [r for r in led.settle_introduced([c for c in touched if c in led.concepts]) if r != slug]
     needed = ledger_mod.min_reviews()
     created = [c for c in touched if c not in titles and c in led.concepts and led.qualifies(c, needed, titles)]
     titles.update({c: concept_pages.concept_name(c, led.concepts[c]) for c in created})

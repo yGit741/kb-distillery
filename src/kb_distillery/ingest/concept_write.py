@@ -15,12 +15,15 @@ import sys
 
 from kb_distillery.ingest import concept_links, concept_pages, concept_round, extract, review
 from kb_distillery.ingest import paths
+from kb_distillery.ingest.concept_names import MODEL, without_references
 from kb_distillery.vault import acronyms, frontmatter
 from kb_distillery.vault import concepts as ledger_mod
 
 EFFORT, MAX_TOKENS = "low", 8192
 MAX_PAPERS = 8                                          # papers whose passages and figures are shown
 MAX_FIGURES = 16
+MAX_EXAMPLES, EXAMPLE_CHARS = 3, 1200                # stretches of a paper that may print an item of a dataset
+EXAMPLE = re.compile(r"\b(?:example|sample|question|problem|prompt|input|instance)s?\b\s*(?:\d+|item|from|of)?\s*[:.\]]", re.I)
 MIN_SENTENCES, MAX_SENTENCES = 4, 5
 LONG_SENTENCE, LONG_OPENING = 45, 170              # words; the prompt asks for 30 and 130
 GENERAL = "(general knowledge)"
@@ -56,7 +59,9 @@ Answer with one JSON object:
 
 - `sentences`: the opening paragraph as 4 or 5 items {{"text": "<one sentence>", "from": ["<review id>", ...], "general": false}}.
   Together they say {ask}. At most 30 words a sentence and 130 in all: one point per sentence. Describe the concept, not
-  one paper's experiment: the references below the text give each paper's results, so leave out scores. Every claim comes from the sources below, and `from` lists the reviews it comes from; a
+  one paper's experiment: the references below the text give each paper's results, so leave out scores. What the
+  reviewed papers used is not all there is: never give the smallest, largest, first or only version, or a range of
+  sizes or years, unless a source says it of the concept itself. Every claim comes from the sources below, and `from` lists the reviews it comes from; a
   sentence that rests on general knowledge instead has "general": true and an empty `from`. The first sentence says what
   the concept is and, when its name is or holds an acronym, gives the full name ("CLIP (Contrastive Language-Image
   Pre-training) is a model that ..."). When a name has no official long form, say what it refers to ("SimCLR is the name
@@ -105,8 +110,23 @@ def material(led, slug, titles, reviews, cache):
         found = concept_round.passages(pattern, pages, post) if pattern else []
         if m.get("page") and m["page"] <= len(pages) and m.get("quote"):
             found.insert(0, f"[page {m['page']}] …{_around(pages[m['page'] - 1], m['quote'])}…")
+        if (c := led.concepts[slug]).get("type") == "resource" and c.get("resource") != MODEL and pattern:
+            found += [x for x in example_passages(pattern, pages, figs) if x not in found]
         out[r] = {"pages": pages, "passages": found, "figures": figs if m.get("role") == "main" else []}
     return out
+
+
+def example_passages(pattern, pages, figures=()):
+    """Where a paper may print an item of this dataset: "Example:", "Question:" … on a page that names it, and what its
+    figures of it show."""
+    out = [f"[page {f['page']}, a figure] {' '.join((f.get('caption') or '').split())[:300]}"
+           for f in figures if pattern.search(f.get("caption") or "") and EXAMPLE.search((f.get("caption") or "") + ":")]
+    for n, page in enumerate(without_references(pages), 1):
+        if len(out) >= MAX_EXAMPLES:
+            break
+        if pattern.search(page) and (m := EXAMPLE.search(page)):
+            out.append(f"[page {n}, may show an example] …{' '.join(page[max(0, m.start() - 200):m.start() + EXAMPLE_CHARS].split())}…")
+    return out[:MAX_EXAMPLES]
 
 
 def _around(page, quote):
@@ -156,7 +176,8 @@ def check(got, led, slug, titles, mat):
     elif max(len(s.split()) for s in sentences) > LONG_SENTENCE or sum(len(s.split()) for s in sentences) > LONG_OPENING:
         wrong.append("the paragraph is too long: at most 30 words a sentence and 130 in all")
     elif missing := acronyms.unexplained(c.get("name") or "", sentences[0]):
-        wrong.append(f"the first sentence does not give the full name of {', '.join(missing)}")
+        wrong.append(f"the first sentence does not give the full name of {', '.join(missing)}: write \"{c.get('name')} (<the full name>) "
+                     f"is …\", or, when it has no official long form, \"{c.get('name')} is the name of a …\". It was: {sentences[0]}")
     out, t = {"opening": " ".join(sentences)}, c.get("type")
     figs = {f["ref"]: (r, f) for r, x in mat.items() for f in x["figures"]}
     ref = got.get("figure") if isinstance(got.get("figure"), str) else ""
@@ -255,5 +276,8 @@ def _find_links(led, slug, mat):
     """The outside links found for a concept now, None when it has no name to look for."""
     c = led.concepts[slug]
     names, pattern = concept_round.names_of(slug, c), concept_round.pattern_of(slug, c)
-    own = [m["source"] for m in led.of(slug) if m.get("kind") == "introduces" and m.get("source")]
-    return concept_links.find(c, names, pattern, [x["pages"] for x in mat.values()], own, was=c.get("links") or []) if pattern else None
+    titles = paths.wiki_titles()
+    first = [m for m in led.of(slug) if m.get("kind") == "introduces" and m.get("source") and m["review"] in mat and pattern
+             and concept_links.brings(pattern, titles.get(m["review"]) or "", mat[m["review"]]["pages"])]
+    return concept_links.find(c, names, pattern, [x["pages"] for x in mat.values()], [m["source"] for m in first], was=c.get("links") or [],
+                              own_papers=[mat[m["review"]]["pages"] for m in first]) if pattern else None
