@@ -88,7 +88,7 @@ def by_hand(concept, text):
 def material(led, slug, titles, reviews, cache):
     """{review: {pages, post, passages, figures}} of the concept's references, main ones first."""
     import os
-    pattern = concept_round.name_pattern(concept_round.names_of(slug, led.concepts[slug]))
+    pattern = concept_round.pattern_of(slug, led.concepts[slug])
     out = {}
     for m in [m for m in led.of(slug) if m["review"] in titles and m["review"] in reviews][:MAX_PAPERS]:
         r = m["review"]

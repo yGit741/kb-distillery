@@ -25,6 +25,9 @@ ARXIV = re.compile(r"(?:arxiv[:.\s]*(?:org/(?:abs|pdf)/)?|abs/)\s*(\d{4}\.\d{4,5
 INTRODUCES = re.compile(r"\b(?:we|paper|work|article|report)\b[^.]{0,60}?\b(?:introduc|present|propos|releas|creat|develop)\w*\s+(?:[\w-]+,?\s+){0,5}[\"'(“‘]?$", re.I)
 NAMED_AFTER = re.compile(r"[\"')”’]*\s*(?:\([^)]{1,60}\)\s*)?(?:[,:;.(–—]|$|(?:a|an|the|which|that|as|to|is|for)\b)", re.I)
 LATER_WORK = re.compile(r"\b(?:survey|review|overview|revisit\w*|rethinking|tutorial|understanding|towards?)\b", re.I)
+# words a dataset's or model's address may hold besides the name; any other makes it something built from it
+SAME_THING = {"instruct", "base", "chat", "hf", "it", "dataset", "data", "bench", "benchmark", "test", "train", "main", "full", "mini",
+              "small", "medium", "large", "preview", "math", "coder", "vl"}
 ORDER = {"paper": 0, "code": 1, "dataset": 2, "model": 2, "project": 3}
 
 
@@ -104,12 +107,29 @@ def open_page(url, get=None):
     return {"title": title, "about": meta("citation_abstract", "og:description", "description"), "url": final}
 
 
+def is_itself(names, url):
+    """Is this dataset or model the named one, not something built from it (`Llama-3-Nemotron` is no Llama)?"""
+    tokens = [t for t in re.split(r"[^a-z0-9]+", urlparse(url).path.rsplit("/", 1)[-1].lower()) if t]
+    for name in names:
+        key = re.sub(r"[^a-z0-9]+", "", name.lower())
+        for i in range(len(tokens)):
+            for j in range(i + 1, len(tokens) + 1):
+                run = "".join(tokens[i:j])
+                if key and run.startswith(key) and re.fullmatch(r"(?:\d+[a-z]?)?", run[len(key):]):
+                    rest = [t for t in tokens[:i] + tokens[j:] if not any(c.isdigit() for c in t)]
+                    if set(rest) <= SAME_THING:
+                        return True
+    return False
+
+
 def _named_in(pattern, names, url, page, kind):
-    """Is this page about the concept? A repository, dataset or model says so in its address or title, a project page in
-    its title, a paper in its title or, as the thing it introduces, in its abstract."""
+    """Is this page about the concept? A repository says so in its address or title, a dataset or
+    model in its address, a project page in its title, a paper in its title or, as the thing it introduces, in its abstract."""
     path = re.sub(r"[^a-z0-9]+", "", urlparse(url).path.rsplit("/", 1)[-1].lower())
     keys = [k for k in (re.sub(r"[^a-z0-9]+", "", n.lower()) for n in names) if len(k) > 3]
-    if kind in ("code", "dataset", "model") and any(path.startswith(k) or path.endswith(k) for k in keys):
+    if kind in ("dataset", "model"):
+        return is_itself(names, url)
+    if kind == "code" and any(path.startswith(k) or path.endswith(k) for k in keys):
         return True
     if pattern.search(page["title"]):
         return True
@@ -171,6 +191,11 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None):
                 add(u, official=False)
     for u in [u for u in printed if kind_of(u) != "paper"]:
         add(u)
+    owners = {urlparse(x["url"]).path.split("/")[1].lower() for x in found if x["kind"] == "code" and x["official"]}
+    for x in found:                         # the authors' own upload: theirs in name, or printed in the paper that brings it
+        if x["kind"] in ("dataset", "model"):
+            parts = [p for p in urlparse(x["url"]).path.lower().split("/") if p and p != "datasets"]
+            x["official"] = parts[0] in owners or bool(own) and x["url"] in printed
     return _pick(found)
 
 
@@ -179,7 +204,8 @@ def _pick(found):
     out, have = [], {}
     limits = {"paper": 1, "code": 1, "dataset": 2, "model": 2, "project": 1}
     for x in sorted(found, key=lambda x: (ORDER[x["kind"]], not x["origin"], not x["official"])):
-        if x["kind"] == "paper" and not x["origin"] or have.get(x["kind"], 0) >= limits[x["kind"]]:
+        most = limits[x["kind"]] if x["official"] or x["kind"] == "project" else 1           # one unconfirmed upload is enough
+        if x["kind"] == "paper" and not x["origin"] or have.get(x["kind"], 0) >= most:
             continue
         have[x["kind"]] = have.get(x["kind"], 0) + 1
         label = {"paper": "Original paper", "code": "Code", "dataset": "Dataset", "model": "Model", "project": "Project page"}[x["kind"]]
@@ -189,7 +215,8 @@ def _pick(found):
         elif x["kind"] == "code":
             note = host if x["official"] else f"{host}, unofficial or not confirmed as the authors' own"
         else:
-            note = host.removeprefix("datasets/") if x["kind"] != "project" else x["title"]
+            note = x["title"] if x["kind"] == "project" else host.removeprefix("datasets/") + (
+                "" if x["official"] else ", not confirmed as the authors' own")
         out.append({"label": label, "url": x["url"], "note": " ".join(note.replace("[", "(").replace("]", ")").split())[:120]})
     return out[:MAX_LINKS]
 

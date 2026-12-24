@@ -24,7 +24,7 @@ KINDS = ("introduces", "uses", "addresses")                    # what a review's
 KIND_LABELS = {"introduces": "Introduces", "uses": "Uses", "addresses": "Helps answer"}
 DEFAULT_MIN_REVIEWS = 2
 MATH_TOOL_USES = 2                                             # a math tool needs this many papers that really use it
-CONCEPT_KEYS = ("type", "name", "also", "definition", "area", "variant_of", "formula", "scoring", "example")
+CONCEPT_KEYS = ("type", "name", "also", "definition", "area", "variant_of", "formula", "scoring", "example", "resource")
 # what `ingest concepts write` adds to a concept (kb_distillery.ingest.concept_write): the text of its page, and in
 # `written` what it was written from and a hash of what the page then said, so text changed by hand is never replaced
 WRITTEN_KEYS = ("opening", "used_for", "figure", "links", "written")

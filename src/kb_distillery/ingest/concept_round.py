@@ -1,9 +1,9 @@
-"""The recheck round of a review kb: do the names without a page belong to more reviews than the digests saw?
+"""The recheck round of a review kb: do the known names belong to more reviews than the digests saw?
 
     distill ingest concepts recheck [--backend ...] [--model ...] [--limit N] [--dry-run]
     distill ingest concepts apply [--accept g1,s2] [--reject g3]
 
-`recheck` reads every review's paper and post for the names that wait for a page, asks a model whether each hit means
+`recheck` reads every review's paper and post for every name the ledger knows, with a page or waiting for one, asks a model whether each hit means
 the same thing, and asks which concepts are one thing under two names (merge) or two things under one name (split). It
 writes only `.local/concepts/proposal.json`. `apply` records the mentions it found, and the merges and splits the owner
 accepts, creates the pages that now have enough reviews, and never deletes a page. A merge or split that was rejected
@@ -18,6 +18,7 @@ import sys
 import tempfile
 
 from kb_distillery.ingest import concept_pages, extract, review
+from kb_distillery.ingest.concept_names import name_pattern, names_of, pattern_of, without_references  # noqa: F401
 from kb_distillery.ingest.paths import ROOT, wiki_titles
 from kb_distillery.vault import concepts as ledger_mod
 from kb_distillery.vault import frontmatter, links, wikiio
@@ -91,46 +92,6 @@ def texts_of(raws, root=None):
     return pages, ""
 
 
-def names_of(slug, concept):
-    return [n for n in (concept.get("name") or slug.replace("-", " "), *(concept.get("also") or [])) if n]
-
-
-def name_pattern(names):
-    """Matches one of these names as whole words. A short name in capitals (ES, GQA) is matched as written, since in
-    small letters it is another word; None when no name is long enough to look for."""
-    parts = []
-    for n in dict.fromkeys(names):
-        bare = re.sub(r"\s*\([^)]*\)\s*$", "", n).strip()            # "Blockwise local distillation (BLD)"
-        inner = re.search(r"\(([^)]+)\)\s*$", n)
-        for x in dict.fromkeys([bare, *([inner.group(1).strip()] if inner else [])]):
-            if len(x) < 2:
-                continue
-            body = r"[\s-]+".join(map(re.escape, re.split(r"[\s-]+", x)))
-            exact = len(x) <= 5 and x.upper() == x
-            parts.append(body if exact else f"(?i:{body})")
-    return re.compile(rf"(?<!\w)(?:{'|'.join(parts)})(?:e?s)?(?!\w)") if parts else None
-
-
-REFERENCES = re.compile(r"^[ \t#*]*(?:\d+[. ]+)?(?:references|bibliography)[ \t*:]*$", re.I | re.M)
-APPENDIX = re.compile(r"^[ \t#*]*(?:(?:appendix|supplementary|supplemental)\b.*|[A-H](?:\.|[ \t])[ \t]*[A-Z][^.\n]{2,70})$", re.M | re.I)
-
-
-def without_references(pages):
-    """The pages with the reference list blanked: a work that is only cited there is not dealt with."""
-    out, inside = [], False
-    for p in pages:
-        kept, at = [], 0
-        while at < len(p):
-            m = (APPENDIX if inside else REFERENCES).search(p, at)
-            if not inside:
-                kept.append(p[at:m.start() if m else len(p)])
-            if m is None:
-                break
-            inside, at = not inside, m.start() if inside else m.end()
-        out.append("".join(kept))
-    return out
-
-
 def passages(pattern, pages, post):
     """Up to MAX_HITS stretches of text around the name, `[page N]` or `[post]` before each, none from the references."""
     out = []
@@ -172,13 +133,13 @@ def _mark(concept):
     return hashlib.sha1(json.dumps([concept.get("name"), concept.get("also"), concept.get("definition")]).encode()).hexdigest()[:12]
 
 
-def _same_requests(led, titles, reviews, checked):
-    """[(concept slug, [review slugs], prompt)]: one request per waiting concept that other reviews also name."""
-    waiting = {s: c for s, c in led.concepts.items() if s not in titles and c.get("type") != "question"}
-    patterns = {s: p for s, c in waiting.items() if (p := name_pattern(names_of(s, c)))}
+def _same_requests(led, reviews, checked):
+    """[(concept slug, [review slugs], prompt)]: one request per concept that other reviews also name."""
+    known = {s: c for s, c in led.concepts.items() if c.get("type") != "question"}
+    patterns = {s: p for s, c in known.items() if (p := pattern_of(s, c))}
     hits = {}
     for r, raws in reviews.items():
-        todo = [s for s in patterns if (s, r) not in led.mentions and checked.get(f"{s}|{r}") != _mark(waiting[s])]
+        todo = [s for s in patterns if (s, r) not in led.mentions and checked.get(f"{s}|{r}") != _mark(known[s])]
         if not todo:
             continue
         pages, post = texts_of(raws)
@@ -188,7 +149,7 @@ def _same_requests(led, titles, reviews, checked):
                 hits.setdefault(s, []).append((r, found))
     out = []
     for s, rows in sorted(hits.items()):
-        c = waiting[s]
+        c = known[s]
         for i in range(0, len(rows), MAX_REVIEWS):
             part = rows[i:i + MAX_REVIEWS]
             text = "\n\n".join(f"<source review=\"{r}\">\n" + "\n".join(f).replace("</source", "‹/source") + "\n</source>" for r, f in part)
@@ -225,7 +186,7 @@ def recheck(backend=None, model="standard", limit=None, dry_run=False):
         print("concepts: the ledger is empty, digest some reviews first")
         return 0
     checked = _read_json(CHECKED, {})
-    same, groups = _same_requests(led, titles, reviews_of(), checked), _group_requests(led)
+    same, groups = _same_requests(led, reviews_of(), checked), _group_requests(led)
     total = len(same) + len(groups)
     if limit is not None:
         groups = groups[:limit]

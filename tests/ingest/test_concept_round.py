@@ -262,6 +262,14 @@ def test_only_the_paper_that_brings_a_concept_is_its_original_paper(title, about
     assert concept_links.introduces(pattern, {"title": title, "about": about}) is ok
 
 
+@pytest.mark.parametrize("names, path, ok", [
+    (["Llama"], "meta-llama/Llama-3.1-8B-Instruct", True), (["Llama"], "octocat/Llama-3_3-Nemotron-Super-49B-v1", False),
+    (["OlympiadBench"], "datasets/octocat/OlympiadBench", True), (["Olympiad Bench"], "datasets/octocat/olympiad-bench-imo-boxed-825", False),
+    (["Qwen"], "Qwen/Qwen2.5-VL-3B-Instruct", True), (["GSM8K"], "datasets/openai/gsm8k", True), (["MATH"], "datasets/octocat/MATH-500", True)])
+def test_a_link_to_something_built_from_the_concept_is_refused(names, path, ok):
+    assert concept_links.is_itself(names, "https://huggingface.co/" + path) is ok
+
+
 def test_addresses_are_cleaned():
     t = concept_links._tidy
     assert t("https://doi.org/10.48550/arXiv.2303.08774.[46") == "https://arxiv.org/abs/2303.08774"

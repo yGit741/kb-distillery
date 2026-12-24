@@ -134,12 +134,12 @@ def test_one_paper_reviewed_twice_is_not_two_papers(kb):
     assert "bench" not in kb.pages()
 
 
-def test_a_question_page_keeps_the_section_lint_asks_for(kb):
+def test_a_question_page_says_its_question_once(kb):
     q = {"slug": "why", "name": "Why does it work?", "type": "question", "definition": "Nobody knows yet."}
     kb.digest(1, [_m("why", about=True)], [q])
     kb.digest(2, [_m("q-why-does-it-work")])
     page = kb.page("q-why-does-it-work")
-    assert "maturity: open" in page and "## Question\n\nWhy does it work?" in page
+    assert "maturity: open" in page and page.count("Why does it work?") == 1
     assert "## Main references: how each review answers it" in page and "**Helps answer**" in page
     assert page.count("From the reviews digested so far") == 1
 

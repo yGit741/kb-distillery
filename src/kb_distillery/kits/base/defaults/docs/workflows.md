@@ -121,7 +121,10 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
 ```
 
 - **Types.** A digest names concepts of four types: `idea`, `question`, `resource` (a model, dataset or benchmark) and
-  `math-tool`. It uses only the ones the kb declares.
+  `math-tool` (standard mathematics; a measure one paper made up is an idea). It uses only the ones the kb declares.
+- **Resources.** The digest lists every model, dataset and benchmark the paper trains on, tests with or builds on. A model
+  counts as its family: `Qwen2.5-7B` is recorded under Qwen, and the version stays as another name of it. A model that a
+  paper releases keeps its own name.
 - **Concept ledger.** `meta/concepts.jsonl` holds every concept the reviews name and what each review says about it
   (main or passing, relation, quote, page, one line). Digesting a review again replaces its lines. The file is
   knowledge: it is committed with the digest, and undo restores it with the pages.
@@ -141,19 +144,20 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
   dataset, model or project page. Candidates are addresses printed near the concept's name in the reviewed papers and
   what the public record of its original paper lists. Each is opened, and kept only when the page names the concept.
   Code counts as official only when that record lists it. `--no-links` opens nothing; a link you add stays.
-- **Recheck round.** After a batch, `ingest concepts recheck` looks for the waiting names in the text of every review,
-  asks whether each hit means the same thing, and proposes merges (one concept, two names) and splits (one name, two
+- **Recheck round.** After a batch, `ingest concepts recheck` looks for every name of the ledger, with a page or without,
+  in the text of the reviews that did not mention it (not in their reference lists), asks whether each hit means the same thing, and proposes merges (one concept, two names) and splits (one name, two
   meanings) in `.local/concepts/proposal.json`. `ingest concepts apply` records the mentions it found and creates the pages
   that now meet the bar; merges and splits need `--accept g3,s5`, and `--reject` remembers a no. When both concepts have a
   page, merge the pages by hand and add a line to `meta/aliases.tsv`.
 - **Review page.** A summary, the reviewer's take, how it works, what it found (one table, one figure), limits,
   connected pages (then the names without a page) and links printed in the paper.
 - **Checks.** A quote must be in the paper's text, else the mention counts as passing; a passing mention must be named
-  in the paper or the post; a link must be printed in the paper. Lint warns when a concept page's title holds an
+  in the post or in the paper outside its reference list; a link must be printed in the paper. Lint warns when a concept page's title holds an
   acronym that its first sentence does not spell out.
-- **LLM calls.** One per review (`ingest extract <session> --fill`), one per concept page to write (`concepts write`),
-  and in a recheck one per waiting name found elsewhere plus one per group of up to 90 concepts. All take `--backend
-  subscription|api|batch`; `recheck` and `write` also take `--limit N` and `--dry-run`, which prints the number of calls.
+- **LLM calls.** One per review (`ingest extract <session> --fill`), plus a short one when a field runs over its word
+  limit; one per concept page to write (`concepts write`); and in a recheck one per name found elsewhere plus one per group
+  of up to 90 concepts. All take `--backend subscription|api|batch`; `recheck` and `write` also take `--limit N` and
+  `--dry-run`, which prints the number of calls.
 
 ## Distill think
 

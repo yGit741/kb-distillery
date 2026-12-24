@@ -125,7 +125,8 @@ def _own_block(concept, titles=()):
     """[(heading, body)] of what a new page of this type says besides its opening and its references."""
     t = concept.get("type")
     if t == "question":
-        return [("Question", concept.get("name") or "")]    # lint requires it on every question page
+        full = concept.get("name") or ""                    # the title says it already, unless it had to be cut
+        return [("Question", full if question_name(full) != full else "")]
     if t == "resource":
         return [("An example", concept.get("example") or ""), ("How it is scored", concept.get("scoring") or ""),
                 ("What papers use it for", concept.get("used_for") or "")]

@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 
 from kb_distillery.lint import lint
 from kb_distillery.config.paths import MIGRATIONS_CODE_PATH
@@ -61,6 +62,11 @@ class QuestionPageLint(unittest.TestCase):
         errs, _ = self.run_lint("q-d", page(SHORT, body="\n**Question:** old inline form\n\n## My notes\n"))
         self.assertEqual(len(errs), 1)
         self.assertIn("## Question", errs[0])
+
+    def test_a_review_kb_needs_no_section_that_repeats_the_title(self):
+        with unittest.mock.patch.object(lint, "_review_profile", lambda: True):
+            errs, _ = self.run_lint("q-e", page(SHORT, body="\nAn opening.\n"))
+        self.assertEqual([e for e in errs if "## Question" in e], [])
 
     def test_rules_apply_to_questions_only(self):
         errs, warns = self.run_lint("x", f"---\ntype: idea\nlayer: concept\nmaturity: seed\n---\n# {LONG}\n")
