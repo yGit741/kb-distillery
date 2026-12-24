@@ -70,6 +70,9 @@ def test_merge_moves_names_and_mentions():
     ("Attention", "It weighs inputs.", []),
     ("MS-COCO", "Microsoft Common Objects in Context (MS-COCO) is an image dataset.", []),
     ("SimCLR", "SimCLR (a Simple Framework for Contrastive Learning of Visual Representations) is a method.", []),
+    ("XCiT", "XCiT (Cross-Covariance Image Transformer) is a vision transformer.", []),
+    ("XNN", "XNN (an expensive neural network) is a model.", ["XNN"]),
+    ("XCiT", "XCiT (an image model from a large lab) is a vision transformer.", ["XCiT"]),
     ("SimCLR", "SimCLR (a method from a large lab) learns from images.", ["SimCLR"]),
 ])
 def test_acronyms_a_first_sentence_leaves_unexplained(title, text, missing):

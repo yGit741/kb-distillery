@@ -3,6 +3,7 @@ import re
 
 _CAPS = re.compile(r"[A-Za-z0-9]+")
 _NAMES_IT = re.compile(r"\b(?:stands for|short for|is the name of|refers to|is named after|no (?:official|full) (?:name|expansion))\b", re.I)
+_X = re.compile(r"^cross")                                     # an X stands for it: Cross-Covariance Image Transformer (XCiT)
 _SKIP = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with", "via"}
 
 
@@ -46,6 +47,8 @@ def _in_brackets(acronym, sentence):
             longs = [inside[i:] for i in range(len(inside)) if all(w in _SKIP for w in inside[:i])]
         else:
             continue
+        if name[0] == "x":
+            longs = [[_X.sub("x", w) for w in words] for words in longs]
         for words in longs:
             if len([w for w in words if w not in _SKIP]) >= 2 and words[0][0] == name[0] and _spells_loosely(words, name):
                 return True

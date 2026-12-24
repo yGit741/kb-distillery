@@ -258,7 +258,8 @@ def _mentions(slug, asked, got, led, reviews):
             pages, _post = texts_of(reviews[r])
             page = review.find_page(x["quote"], pages)
             if page is not None:                                    # a main reference needs a quote the paper holds
-                first = x.get("kind") == "introduces" and pattern and concept_links.brings(pattern, wiki_titles().get(r) or "", pages)
+                first = x.get("kind") == "introduces" and pattern and concept_links.brings(
+                    pattern, wiki_titles().get(r) or "", pages, led.concepts[slug]["type"] == "resource")
                 row.update(role="main", kind="introduces" if first else "uses",
                            quote=" ".join(x["quote"].split()), page=page)
         rows.append(row)

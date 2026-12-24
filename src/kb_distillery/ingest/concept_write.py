@@ -279,6 +279,6 @@ def _find_links(led, slug, mat):
     names, pattern = concept_round.names_of(slug, c), concept_round.pattern_of(slug, c)
     titles = paths.wiki_titles()
     first = [m for m in led.of(slug) if m.get("kind") == "introduces" and m.get("source") and m["review"] in mat and pattern
-             and concept_links.brings(pattern, titles.get(m["review"]) or "", mat[m["review"]]["pages"])]
+             and concept_links.brings(pattern, titles.get(m["review"]) or "", mat[m["review"]]["pages"], c.get("type") == "resource")]
     return concept_links.find(c, names, pattern, [x["pages"] for x in mat.values()], [m["source"] for m in first], was=c.get("links") or [],
                               own_papers=[mat[m["review"]]["pages"] for m in first]) if pattern else None

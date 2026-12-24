@@ -260,7 +260,20 @@ def test_links_are_opened_matched_and_labelled():
     ("Teaching small networks", "In this paper we introduce knowledge distillation (KD), a way to train.", True)])
 def test_only_the_paper_that_brings_a_concept_is_its_original_paper(title, about, ok):
     pattern = concept_round.name_pattern(["Knowledge distillation"])
-    assert concept_links.introduces(pattern, {"title": title, "about": about}) is ok
+    assert concept_links.introduces(pattern, {"title": title, "about": about}, False) is ok
+
+
+@pytest.mark.parametrize("name, about, ok", [
+    ("Direct preference optimization", "We introduce Multi-Image Augmented Direct Preference Optimization (MIA-DPO), a method.", False),
+    ("Self-attention", "In this paper, we present focal self-attention, a new mechanism.", False),
+    ("Mixture of Experts", "We present OctoMoE, a strong Mixture of Experts (MoE) language model.", False),
+    ("Self-attention", "We propose an adapter for the mechanism called self-attention.", False),
+    ("Self-attention", "We introduce a faster variant of the mechanism called self-attention.", False),
+    ("Self-attention", "We propose a new method called self-attention, which relates positions.", True),
+    ("Direct preference optimization", "We introduce the novel approach Direct Preference Optimization (DPO).", True)])
+def test_the_paper_of_a_version_is_not_the_original_paper_of_the_idea(name, about, ok):
+    pattern = concept_round.name_pattern([name])
+    assert concept_links.introduces(pattern, {"title": "T", "about": about}, False) is ok
 
 
 @pytest.mark.parametrize("names, path, ok", [
@@ -410,8 +423,8 @@ def test_a_kept_merge_turns_round_when_the_other_name_got_the_page(lab):
 def test_a_model_built_from_a_concept_is_not_its_original_paper():
     about = "To this end, we present PubMedCLIP, a fine-tuned version of CLIP for the medical domain."
     p = concept_round.name_pattern(["CLIP"])
-    assert not concept_links.introduces(p, {"title": "Does CLIP help?", "about": about})
-    assert concept_links.introduces(p, {"title": "T", "about": "We propose a new method for images and text called CLIP."})
+    assert not concept_links.introduces(p, {"title": "Does CLIP help?", "about": about}, True)
+    assert concept_links.introduces(p, {"title": "T", "about": "We propose a new method for images and text called CLIP."}, True)
 
 
 def test_the_report_of_one_version_is_not_where_a_family_comes_from():
@@ -459,7 +472,7 @@ def test_the_writer_sees_where_a_paper_may_print_an_item():
 def test_a_new_thing_for_a_known_one_does_not_introduce_the_known_one():
     clip, gsm = name_pattern(["CLIP"]), name_pattern(["GSM8K"])
     def says(p, text):
-        return concept_links.introduces(p, {"title": "T", "about": text})
+        return concept_links.introduces(p, {"title": "T", "about": text}, True)
     assert not says(clip, "We propose an adapter for the vision-language model called CLIP.")
     assert not says(clip, "We introduce a benchmark based on a dataset named CLIP.")
     assert says(gsm, "We introduce a set for grade school math called GSM8K, with answers.")
@@ -468,6 +481,6 @@ def test_a_new_thing_for_a_known_one_does_not_introduce_the_known_one():
 def test_a_repository_built_on_the_concept_is_not_its_code():
     page = {"title": "x", "about": "", "url": ""}
     def ok(name, repo):
-        return concept_links._named_in(name_pattern([name]), [name], f"https://github.com/{repo}", page, "code")
+        return concept_links._named_in(name_pattern([name]), [name], f"https://github.com/{repo}", page, "code", False)
     assert ok("CLIP", "openai/CLIP") and ok("CLIP", "mlfoundations/open_clip") and ok("SimCLR", "x/simclr-pytorch")
     assert not ok("BERT", "x/bert_score") and not ok("CLIP", "x/clip-adapter")
