@@ -1,10 +1,12 @@
 """Outside links of a concept page: its code, its dataset or model, the paper that introduced it. 0 LLM.
 
 A link is never taken from memory or from a model. Candidates are addresses printed in the reviewed papers next to the
-concept's name, the arXiv numbers of the references that name it, and what the public paper records
+concept's name, the arXiv numbers of the references that name it, the paper that several of them cite right after the
+name of a dataset or model ("GSM8K (Cobbe et al., 2021)"), and what the public paper records
 (kb_distillery.ingest.source_records) list for the paper that introduced it. Each one is opened, and kept only when the
 page's own title, description or address names the concept.
 """
+import collections
 import html
 import http.client
 import re
@@ -15,7 +17,7 @@ from urllib.parse import urlparse
 
 from kb_distillery.config import net
 from kb_distillery.ingest import source_records
-from kb_distillery.ingest.concept_names import MODEL, name_pattern, without_references
+from kb_distillery.ingest.concept_names import MODEL, REFERENCES, name_pattern, without_references
 
 MAX_LINKS = 5
 MAX_OPEN = 15                       # candidates opened per concept
@@ -47,6 +49,10 @@ SAME_THING = {"instruct", "base", "chat", "hf", "it", "dataset", "data", "bench"
 # and the words a repository's name may hold besides it ("open_clip" is CLIP, "bert_score" is not BERT)
 SAME_CODE = SAME_THING | {"official", "pytorch", "torch", "jax", "tf", "tensorflow", "keras", "code", "implementation", "release", "open", "python", "py",
                           "repo", "model", "models", "lib", "library", "project", "paper", "src", "llm", "lm", "tools", "toolkit"}
+# the citation right after a name: "GSM8K [12]", "the GSM8K dataset (Cobbe et al., 2021)"
+CITED = re.compile(r"\s*(?:(?:dataset|benchmark|corpus|model)s?)?\s*[\[(]\s*(?:(\d{1,3})\s*[\],]"
+                   r"|([A-Z][\w'-]+)(?:\s+(?:et\s+al\.?|(?:and|&)\s+[A-Z][\w'-]+))?,?\s*\(?((?:19|20)\d\d))")
+AGREE = 2                           # papers that must cite the same work after the name
 ORDER = {"paper": 0, "code": 1, "dataset": 2, "model": 2, "project": 3}
 
 
@@ -64,6 +70,42 @@ def candidates(pattern, papers):
             if url:
                 out.setdefault(url, True)
     return list(out)
+
+
+def cited(pattern, papers):
+    """The arXiv address of the work that most of these papers cite right after the name, "" when fewer than AGREE do or
+    another work comes close: a name in a list is followed by its neighbour's citation too."""
+    votes = collections.Counter()
+    for pages in papers:
+        text, mine = "\n".join(pages), set()
+        heads = list(REFERENCES.finditer(text))
+        if not heads:
+            continue
+        body, refs = text[:heads[-1].start()], text[heads[-1].end():]
+        for m in pattern.finditer(body):
+            c = CITED.match(body, m.end())
+            number = c and re.search(r"(?<!\d)(\d{4}\.\d{4,5})(?!\d)", _reference(refs, *c.groups()))
+            if number:
+                mine.add(number.group(1))
+        votes.update(mine)
+    (first, n), (_second, k) = [*votes.most_common(2), ("", 0), ("", 0)][:2]
+    return f"https://arxiv.org/abs/{first}" if n >= AGREE and n * 2 >= k * 3 else ""
+
+
+def _reference(refs, number, author, year):
+    """The text of one entry of a reference list: by its number, or by its first author's name and its year."""
+    if number:
+        m = re.search(rf"^\s*(?:\[{number}\]|{number}\.)\s", refs, re.M)
+        if not m:
+            return ""
+        entry = refs[m.end():m.end() + 700]
+        end = re.search(rf"\n\s*(?:\[{int(number) + 1}\]|{int(number) + 1}\.)\s", entry)
+        return entry[:end.start()] if end else entry[:450]
+    for m in re.finditer(rf"^[^\n]{{0,25}}?\b{re.escape(author)}\b", refs, re.M):
+        entry = refs[m.start():m.start() + 600]
+        if (at := entry.find(year)) > 0:
+            return entry[:at + 80]
+    return ""
 
 
 def _tidy(url):
@@ -193,9 +235,10 @@ def brings(pattern, title, pages, resource):
     return introduces(pattern, {"title": title.split(" \u2013 ", 1)[-1], "about": " ".join(without_references(pages)[:3])}, resource)
 
 
-def find(concept, names, pattern, papers, own=(), get=None, records=None, was=(), own_papers=()):
+def find(concept, names, pattern, papers, own=(), get=None, records=None, was=(), own_papers=(), citing=()):
     """The concept's links, [{label, url, note}], at most MAX_LINKS. `papers`: the pages of its reviewed papers;
     `own`: the ids (`arxiv:…`) of reviewed papers that introduce it, `own_papers` their pages; `records(ids)`: their public records;
+    `citing`: the pages of every paper that names it, asked which work they cite for it;
     `was`: the links it has now. When something could not be reached, one of those that was not refuted stays."""
     records = records or _records
     resource = concept.get("type") == "resource"
@@ -232,6 +275,11 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
         if any(x["origin"] for x in found):
             break
         add(u)
+    if resource and not any(x["origin"] for x in found) and (url := cited(pattern_own, citing)):
+        seen.discard(url)                                   # it may have been opened and refused for its abstract alone
+        row = add(url, given=True)
+        if row and concept.get("resource") == MODEL and not _titled(pattern_own, row["title"]):
+            found.remove(row)
     origin = next((x for x in found if x["origin"]), None)
     if origin and (cid := source_records.canonical_id(origin["url"])):
         rec = records(cid) or {}
@@ -256,6 +304,11 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
         kept = [x for x in was if x["url"] not in have and (x["url"] in failed or x["url"] not in seen and kind_of(x["url"]) in ("code", "dataset", "model"))]
         new = [x for x in new if x["label"] not in {k["label"] for k in kept}] + kept       # no second "Code" beside the one it had
     return new[:MAX_LINKS]
+
+
+def _titled(pattern, title):
+    """Is this the paper of the model itself: its title holds the name, and not as one version of a family (`GPT-4`)?"""
+    return any(not re.match(r"[\s-]?[A-Za-z]?\d", title[m.end():]) for m in pattern.finditer(title))
 
 
 def _bare(name):

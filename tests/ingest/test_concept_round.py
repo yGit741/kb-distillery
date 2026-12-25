@@ -460,6 +460,36 @@ def test_a_site_that_keeps_refusing_is_left_alone_for_the_run(monkeypatch):
     assert waited == [concept_links.BUSY_S] and len(asked) == 2 and len(failed) == 3
 
 
+def _citing(text, refs):
+    return [f"{text}\n\nReferences\n{refs}"]
+
+
+COBBE = "Karl Cobbe, Ada Doe. Training verifiers to solve math word problems. arXiv:2110.14168, 2021."
+
+
+def test_the_work_two_papers_cite_after_a_name_is_its_original_paper():
+    look = concept_round.name_pattern(["GSM8K"])
+    by_name = _citing("We test on GSM8K (Cobbe et al., 2021).", f"John Cobb. Other. arXiv:1901.00001, 2019.\n{COBBE}")
+    by_number = _citing("We test on the GSM8K benchmark [2], and MATH [1].", f"[1] Dan Roe. MATH. arXiv:2103.03874, 2021.\n[2] {COBBE}\n[3] X.")
+    other = _citing("GSM8K [1]", "[1] Dan Roe. MATH. arXiv:2103.03874, 2021.")
+    assert concept_links.cited(look, [by_name, by_number]) == "https://arxiv.org/abs/2110.14168"
+    assert concept_links.cited(look, [by_name]) == concept_links.cited(look, [by_name, by_number, other, other]) == ""
+    pages = {"https://arxiv.org/abs/2110.14168": ("Training Verifiers", "Models fail at math."),
+             "https://huggingface.co/datasets/octocat/gsm8k": ("octocat/gsm8k", "")}
+
+    def find(**concept):
+        return concept_links.find({"type": "resource", "name": "GSM8K", **concept}, ["GSM8K"], look, [], get=_web(pages),
+                                  records=lambda _c: {"datasets": ["octocat/gsm8k"]}, citing=[by_name, by_number])
+    assert [x["label"] for x in find()] == ["Original paper", "Dataset"]
+    assert find(resource="model") == []                      # a model's paper has its name in the title
+
+
+@pytest.mark.parametrize("name, title, ok", [("GPT", "GPT-4 Technical Report", False), ("Mixtral", "Mixtral of Experts", True),
+                                             ("DeepSeek", "DeepSeek-R1: Incentivizing", False), ("CLIP", "An Image is Worth 16x16 Words", False)])
+def test_the_paper_of_one_version_is_not_the_family_s(name, title, ok):
+    assert concept_links._titled(concept_round.name_pattern([name]), title) is ok
+
+
 def test_a_kept_merge_turns_round_when_the_other_name_got_the_page(lab):
     for n in (1, 2):
         lab.digest(n, [_m("bench")], [BENCH])
