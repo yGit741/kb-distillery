@@ -212,7 +212,7 @@ def test_a_variant_of_a_page_the_ledger_does_not_know(kb):
     _write(kb, "bench", "Mine.")
     kb.digest(1, [_m("gqa")], [GQA])
     kb.digest(2, [_m("gqa")])
-    assert "- [GQA](gqa.md)" in kb.page("bench") and "A variant of [Bench](bench.md)" in kb.page("gqa")
+    assert "- **Has the variant** [GQA](gqa.md)" in kb.page("bench") and "**A variant of** [Bench](bench.md)" in kb.page("gqa")
 
 
 def test_a_variant_gets_its_link_when_the_base_earns_its_page_later(kb):
@@ -220,7 +220,7 @@ def test_a_variant_gets_its_link_when_the_base_earns_its_page_later(kb):
     kb.digest(2, [_m("gqa")])
     assert "bench" not in kb.pages() and "variant" not in kb.page("gqa")
     kb.digest(3, [_m("bench")])
-    assert "A variant of [Bench](bench.md)" in kb.page("gqa") and "kind: variant-of" in kb.page("gqa")
+    assert "**A variant of** [Bench](bench.md)" in kb.page("gqa") and "kind: variant-of" in kb.page("gqa")
 
 
 def test_a_renamed_review_keeps_its_mentions(kb):
@@ -282,8 +282,8 @@ def test_a_variant_is_linked_both_ways(kb):
     kb.digest(1, [_m("bench")], [BENCH])
     kb.digest(2, [_m("bench"), _m("gqa")], [{"slug": "gqa", "name": "GQA", "type": "resource", "definition": "D.", "variant_of": "bench"}])
     kb.digest(3, [_m("gqa")])
-    assert "A variant of [Bench](bench.md)" in kb.page("gqa") and "kind: variant-of" in kb.page("gqa")
-    assert "## Variants\n\n- [GQA](gqa.md)" in kb.page("bench")
+    assert "**A variant of** [Bench](bench.md)" in kb.page("gqa") and "kind: variant-of" in kb.page("gqa")
+    assert "## Related concepts\n\n- **Has the variant** [GQA](gqa.md)" in kb.page("bench")
 
 
 def test_a_concept_merged_by_hand_leaves_no_false_variant_or_relation(kb):
@@ -304,7 +304,7 @@ def test_variants_written_by_hand_keep_their_layout():
     led = concepts.Ledger({"a": {"type": "idea", "name": "A"}, "b": {"type": "idea", "name": "B", "variant_of": "a"}})
     page = "---\ntype: idea\n---\n\n# A\n\nD.\n\n## Variants\n\nOne.\n\n```\nx\n\ny\n```\n"
     once = concept_pages.concept_page("a", led, {"a": "A", "b": "B"}, existing=page)
-    assert "## Variants\n\n- [B](b.md)\n\nOne.\n\n```\nx\n\ny\n```" in once
+    assert "## Related concepts\n\n- **Has the variant** [B](b.md)\n\n## Variants\n\nOne.\n\n```\nx\n\ny\n```" in once
     assert concept_pages.concept_page("a", led, {"a": "A", "b": "B"}, existing=once, before=led) == once
 
 
@@ -333,13 +333,13 @@ def test_a_variant_line_goes_when_its_concept_is_merged_into_one_the_ledger_know
     gqa = {"slug": "gqa", "name": "GQA", "type": "idea", "definition": "Grouped query attention shares keys.", "variant_of": "bench"}
     kb.digest(1, [_m("bench"), _m("gqa", about=True), _m("zed", "main")], [BENCH, gqa, zed])
     kb.digest(2, [_m("bench"), _m("gqa"), _m("zed")])
-    assert "- [GQA](gqa.md)" in kb.page("bench")
+    assert "- **Has the variant** [GQA](gqa.md)" in kb.page("bench")
     (kb.root / "wiki" / "gqa.md").unlink()
     (kb.root / "meta" / "aliases.tsv").write_text("gqa\tzed\n")
     path = kb.root / "wiki" / "bench.md"
     path.write_text(path.read_text().replace("(gqa.md)", "(zed.md)"))
     kb.digest(3, [_m("zed")])                                       # does not name bench at all
-    assert "## Variants" not in kb.page("bench")
+    assert "## Related concepts" not in kb.page("bench")
 
 
 def test_a_first_draft_that_crashes_cannot_be_finalized(kb, monkeypatch):

@@ -385,8 +385,11 @@ def apply(accept="", reject=""):
         elif x["id"] not in yes:
             left.append(x)
         else:
+            near = led.neighbours(x["concept"])
+            for other in near:                                      # judged of both meanings at once: to be judged again
+                led.unjudge(x["concept"], other)
             new = _split(led, x, titles)
-            touched += new
+            touched += [*new, *near]
             reviews += [m["review"] for s in new for m in led.of(s)]
     touched = [c for c in dict.fromkeys(touched) if c]
     reviews += led.settle_introduced([c for c in touched if c in led.concepts])

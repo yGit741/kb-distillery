@@ -197,6 +197,20 @@ describe("a kb of reviews", () => {
     const snap = { nodes: [], links: [link("a", "wikilink"), link("b", "mention")], concept_links: [], schema: {} } as unknown as Parameters<typeof toModel>[0];
     expect(toModel(snap).links.map((l) => l.target)).toEqual(["a"]);
   });
+  it("draws a pair that states a relation once, from the page that states it", () => {
+    const link = (source: string, target: string) => ({ source, target, kind: "wikilink" });
+    const rel = (source: string, target: string, kind: string, origin = "stored") => ({ source, target, kind, origin, note: "", weight: 1 });
+    const snap = {
+      nodes: [], concept_links: [], schema: {},
+      links: [link("gsm8k", "paper"), link("paper", "gsm8k"), link("a", "b"), link("b", "a")],
+      relations: [rel("paper", "gsm8k", "uses"), rel("a", "b", "mentions", "computed")],
+    } as unknown as Parameters<typeof toModel>[0];
+    expect(toModel(snap).links).toEqual([
+      { source: "paper", target: "gsm8k", kind: "wikilink", rel: "uses" },
+      { source: "a", target: "b", kind: "wikilink" },
+      { source: "b", target: "a", kind: "wikilink" },
+    ]);
+  });
   it("changes nothing where the kb names no opening types", () => {
     expect(schema.startTypes).toBeUndefined();
     expect([...storyTypes(storyById(CALM_STORY), schema)!]).toEqual(["topic", "idea"]);

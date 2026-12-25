@@ -5,7 +5,7 @@ import type { SimLink } from "./types";
 export const MAX_WORDED_EDGES = 60;
 
 /** What tells two edges apart: a typed relation by its name, every other link by its kind. */
-export const edgeType = (l: Pick<SimLink, "kind" | "rel">): string => (l.kind === "related" && l.rel ? `related:${l.rel}` : l.kind);
+export const edgeType = (l: Pick<SimLink, "kind" | "rel">): string => (l.rel ? `related:${l.rel}` : l.kind);
 
 /**
  * The edges that carry their words standing (not only when lit): on a sparse graph whose edges are of two types or

@@ -16,10 +16,11 @@ from kb_distillery.vault.schema import TYPE_LABEL, TYPE_STATUS
 MAIN = "Main references"
 MAIN_QUESTION = "Main references: how each review answers it"
 ALSO = "Also mentioned in"
-VARIANTS = "Variants"
+RELATED = "Related concepts"
+VARIANTS = "Variants"                                     # what the section was called when it held variants only
 CONNECTED = "Connected pages"
 SO_FAR = "From the reviews digested so far; others may mention it too."
-MANAGED = (MAIN, MAIN_QUESTION, ALSO, VARIANTS)
+MANAGED = (MAIN, MAIN_QUESTION, ALSO, RELATED, VARIANTS)
 LINKS = "External links"
 AFTER = ("External links", "My notes")                     # a managed section new to a page goes before these
 
@@ -71,21 +72,38 @@ def swap_relations(text, mine, rels):
     return relations.set_relations(text, want) if want else set_relations(text, {r["kind"] for r in have}, [])
 
 
-def _variants_of(led, slug):
-    """(base, [variants]) of a concept in this ledger."""
-    base = (led.concepts.get(slug) or {}).get("variant_of") or None
-    return base, sorted(s for s, c in led.concepts.items() if c.get("variant_of") == slug)
-
-
-_VARIANT_LINE = re.compile(r"^- (?:A variant of )?\[(?:[^\[\]\\]|\\.)*\]\(([^()\s/]+)\.md\)$")
+# What a relation between two concepts is called on the page of the one that states it, and on the other's.
+RELATION_LABELS = {"variant-of": ("A variant of", "Has the variant"), "uses": ("Uses", "Used by"),
+                   "addresses": ("Helps answer", "Answered in part by")}
+_RELATED_LINE = re.compile(r"^- (?:(?:A variant of )?|\*\*(?P<label>" + "|".join(x for pair in RELATION_LABELS.values() for x in pair)
+                           + r")\*\* )\[(?:[^\[\]\\]|\\.)*\]\((?P<slug>[^()\s/]+)\.md\)(?P<more> · .*)?$")
 
 
 def _by_hand(text, heading, mine):
-    """What a section holds that the ledger did not write: all but the bare links to one of the slugs in `mine`."""
+    """What a section holds that the ledger did not write: all but its own kind of line about one of the slugs in `mine`."""
+    def ours(line):
+        m = _RELATED_LINE.match(line)
+        return m and m["slug"] in mine and (m["label"] or not m["more"])
     span = section_span(text, heading)
     body = text[span[0]:span[1]].split("\n")[1:] if span else []
-    hits = [(line, _VARIANT_LINE.match(line)) for line in body]
-    return "\n".join(line for line, m in hits if not (m and m.group(1) in mine)).strip("\n")
+    return "\n".join(line for line in body if not ours(line)).strip("\n")
+
+
+def related(led, slug, titles):
+    """The lines of "Related concepts": what this concept states, with the quote behind it, then what others state about
+    it. The review of a quote is named, not linked: it need not deal with this concept, and a link is a line in the graph."""
+    order, numbers = list(RELATION_LABELS), led.numbers()
+    rows = [(0, r["to"], r) for r in led.links(slug)] + [(1, s, r) for s, r in led.linked_from(slug)]
+    out = []
+    for side, other, r in sorted((x for x in rows if x[1] in titles and x[2]["kind"] in order), key=lambda x: (x[0], order.index(x[2]["kind"]), x[1])):
+        line = f"- **{RELATION_LABELS[r['kind']][side]}** {links.page_link(other, titles)}"
+        if r.get("why"):
+            line += f" · {r['why']}"
+        if not side and r.get("quote"):
+            where = f"review #{numbers[r['review']]}" if r["review"] in numbers else links.plain(titles.get(r["review"], "a review"))
+            line += f" “{r['quote']}” ({where}, p. {r['page']})"
+        out.append(line)
+    return out
 
 
 def _line(m, titles, main):
@@ -192,7 +210,7 @@ def put_links(text, concept, was=()):
 
 def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, before=None):
     """A concept's page: a new one from the ledger, or the existing page with its managed sections written again.
-    `before`: the ledger the existing page was written from; variants and relations it does not hold were added by
+    `before`: the ledger the existing page was written from; relations it does not hold were added by
     hand and stay."""
     concept = led.concepts.get(slug) or {}
     ctype = concept.get("type") or "idea"
@@ -209,29 +227,28 @@ def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, bef
     if main:
         main = [SO_FAR + "\n", *main]
     text = put_section(text, MAIN_QUESTION if ctype == "question" else MAIN, "\n".join(main),
-                       before=(ALSO, VARIANTS, *AFTER))
-    text = put_section(text, ALSO, "\n".join(also), before=(VARIANTS, *AFTER))
-    base, variants = _variants_of(led, slug)
-    was_base, were = _variants_of(before or ledger_mod.Ledger(), slug)
-    lines = [f"- A variant of {links.page_link(base, titles)}"] if base in titles else []
-    lines += [f"- {links.page_link(s, titles)}" for s in variants if s in titles]
-    hand = _by_hand(text, VARIANTS, {base, *variants, was_base, *were})
+                       before=(ALSO, RELATED, VARIANTS, *AFTER))
+    text = put_section(text, ALSO, "\n".join(also), before=(RELATED, VARIANTS, *AFTER))
+    before = before or ledger_mod.Ledger()
+    mine = led.neighbours(slug) | before.neighbours(slug)
+    hand = _by_hand(text, RELATED, mine)
     gap = "\n" if hand.startswith("- ") else "\n\n"
-    text = put_section(text, VARIANTS, gap.join(x for x in ("\n".join(lines), hand) if x))
-    if "variant-of" in edge_kinds:
-        text = swap_relations(text, {(was_base, "variant-of")}, [{"to": base, "kind": "variant-of", "note": ""}] if base in titles else [])
-    return text
+    text = put_section(text, RELATED, gap.join(x for x in ("\n".join(related(led, slug, titles)), hand) if x), before=(VARIANTS, *AFTER))
+    text = put_section(text, VARIANTS, _by_hand(text, VARIANTS, mine))
+    # No note on them: a relation that has one counts as written by hand and would stay for good.
+    return swap_relations(text, {(r["to"], r["kind"]) for r in before.links(slug) if r["kind"] in edge_kinds},
+                          [{"to": r["to"], "kind": r["kind"], "note": ""} for r in led.links(slug)
+                           if r["to"] in titles and r["kind"] in edge_kinds])
 
 
 def updated(led, before, touched, created, have, titles, edge_kinds, read, area_of, reviews=(), skip=None):
     """[(slug, new text)] of every page that changes when the mentions of the concepts in `touched` did: their pages
-    (new ones for `created`), the pages of their variants and bases, the reviews in `reviews` and those that name a
+    (new ones for `created`), the pages of the concepts related to a new one, the reviews in `reviews` and those that name a
     created concept. `have`: the concepts with a page; `read(slug)`: a page's text or None; `skip`: a review the
     caller writes itself."""
     out = {}
-    related = {led.concepts[c].get("variant_of") for c in created}
-    related |= {c for c, row in led.concepts.items() if row.get("variant_of") in created}
-    for c in dict.fromkeys([*touched, *sorted(b for b in related if b in have)]):
+    near = {n for c in created for n in led.neighbours(c)}
+    for c in dict.fromkeys([*touched, *sorted(n for n in near if n in have)]):
         if c not in created and c not in have:
             continue
         if c not in led.concepts:                               # a page the ledger did not know, or lost its last mention

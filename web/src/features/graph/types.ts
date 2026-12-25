@@ -13,7 +13,8 @@ export interface GLink {
   target: string;
   kind: "wikilink" | "related" | "book" | "shared" | "cites" | "pile-page" | "pile-pile";
   shared?: number;
-  /** a typed relation drawn as a link (./storyEdges): its own kind, the words on the lit edge (./edgeSelect) */
+  /** the typed relation this link stands for: one drawn by itself (./storyEdges), or the one the two linked pages
+   * state (`withRelations`); the words on the lit edge (./edgeSelect) */
   rel?: string;
   /** pile links: source files behind the edge */
   count?: number;
@@ -122,21 +123,44 @@ export interface GRelation {
   note: string;
 }
 
+/**
+ * Page links that know the relation their two pages state. Pages link each other in both directions, a relation has
+ * one: the link of such a pair is drawn once, from the page that states it, so its words read the right way round.
+ */
+export function withRelations(links: readonly GLink[], relations: readonly GRelation[] | undefined): GLink[] {
+  const stated = new Map<string, GRelation>();
+  for (const r of relations ?? []) if (r.origin === "stored" && !stated.has(`${r.source}|${r.target}`)) stated.set(`${r.source}|${r.target}`, r);
+  if (!stated.size) return [...links];
+  const drawn = new Set<GRelation>();
+  const out: GLink[] = [];
+  for (const l of links) {
+    const r = l.kind === "book" ? undefined : (stated.get(`${l.source}|${l.target}`) ?? stated.get(`${l.target}|${l.source}`));
+    if (!r) out.push(l);
+    else if (!drawn.has(r)) {
+      drawn.add(r);
+      out.push({ ...l, source: r.source, target: r.target, rel: r.kind });
+    }
+  }
+  return out;
+}
+
 export function toModel(snap: GraphSnapshot): GraphModel {
   const raw = parseRawLayer(snap);
+  const relations = snap.relations?.map((r) => ({ source: r.source, target: r.target, kind: r.kind, origin: r.origin, note: r.note ?? "" }));
   return {
     ...(raw ? { raw } : {}),
-    ...(snap.relations
-      ? { relations: snap.relations.map((r) => ({ source: r.source, target: r.target, kind: r.kind, origin: r.origin, note: r.note ?? "" })) }
-      : {}),
+    ...(relations ? { relations } : {}),
     nodes: snap.nodes,
     kbs: snap.kbs ?? [],
     // a review that only names a concept in passing: the pages link, the graph draws no line
-    links: snap.links.filter((l) => l.kind !== "mention").map((l) => ({
-      source: l.source,
-      target: l.target,
-      kind: l.kind === "related" || l.kind === "book" ? l.kind : "wikilink",
-    })),
+    links: withRelations(
+      snap.links.filter((l) => l.kind !== "mention").map((l): GLink => ({
+        source: l.source,
+        target: l.target,
+        kind: l.kind === "related" || l.kind === "book" ? l.kind : "wikilink",
+      })),
+      relations,
+    ),
     conceptLinks: snap.concept_links.map((c) => ({ source: c.source, target: c.target, shared: c.shared })),
   };
 }
