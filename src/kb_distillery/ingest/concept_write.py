@@ -88,6 +88,8 @@ def fingerprint(led, slug, titles):
     rows = [m for m in rows if m.get("role") == "main"] or rows
     c = led.concepts[slug]
     data = [c.get("name"), c.get("type"), sorted([m["review"], m.get("says"), m.get("quote")] for m in rows)]
+    if c.get("refused"):
+        data.append(sorted(c["refused"]))
     return hashlib.sha1(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
