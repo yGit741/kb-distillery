@@ -1,12 +1,19 @@
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckField, RangeField, SelectField } from "./controls";
+import { ARRANGE_OPTIONS } from "./arrange/layouts";
 import { useGraphUi } from "./store";
 
 export function LayoutPanel({ onReheat, onRefresh, refreshing, stats }: { onReheat: () => void; onRefresh: () => void; refreshing: boolean; stats: string }) {
   const ui = useGraphUi();
   return (
     <div className="flex flex-col gap-3">
+      <SelectField
+        label="Arrange"
+        value={ui.arrange}
+        options={ARRANGE_OPTIONS.map((o) => ({ id: o.id, label: o.label }))}
+        onChange={(arrange) => ui.set({ arrange, arrangeCentre: null })}
+      />
       <SelectField
         label="Layout"
         value={ui.layoutMode}

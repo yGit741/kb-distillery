@@ -97,6 +97,25 @@ export const VARIANTS: Record<string, VariantSpec> = {
       { id: "rail", label: "Rail", hint: "A collapsed Discuss rail on the right edge that expands into the chat and remembers if it was open." },
     ],
   },
+  "graph-marks": {
+    label: "Icon set on the graph",
+    default: "rings",
+    options: [
+      { id: "rings", label: "Rings", hint: "Sources solid, concepts a ring with one small symbol inside: the graph as it has always been." },
+      { id: "pictograms", label: "Pictograms", hint: "The same rings with a picture inside: a bulb for an idea, a box for a named thing, a sigma for a math tool." },
+      { id: "shapes", label: "Shapes", hint: "A solid silhouette per type (circle, diamond, square, triangle): the type reads at any size, the canvas is bolder." },
+      { id: "badges", label: "Badges", hint: "Every page a solid disc; its picture appears in white once it is big enough. The calmest overview, the type reads only up close." },
+    ],
+  },
+  "graph-look": {
+    label: "Look of the graph",
+    default: "flat",
+    options: [
+      { id: "flat", label: "Flat", hint: "Marks straight on the ground, as today." },
+      { id: "outlined", label: "Outlined", hint: "Each mark on a thin rim of the ground, so pages that touch stay apart and links stop short of them." },
+      { id: "glow", label: "Glow", hint: "Each mark on a soft light of its own colour: themes read as clouds of colour, strongest on the dark ground." },
+    ],
+  },
   "area-colours": {
     label: "Area colours on the graph",
     default: "current",
@@ -144,6 +163,9 @@ const subscribe = (fn: () => void) => {
     window.removeEventListener("storage", fn);
   };
 };
+
+/** Call `fn` whenever any choice changes (here or in another tab); returns the unsubscribe. For code outside React. */
+export const onVariantChange = (fn: () => void): (() => void) => subscribe(fn);
 
 /** `[variant, setVariant]` for a component: `useVariant("page-sources", ["footer", "side-tab"], "footer")`. */
 export function useVariant(component: string, options: readonly string[], fallback: string): [string, (id: string) => void] {

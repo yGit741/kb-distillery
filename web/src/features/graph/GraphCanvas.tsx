@@ -28,6 +28,12 @@ import { candidatesOf } from "./shell/replay";
 import { ReplayLegend } from "./shell/ReplayLegend";
 import { drawSourceCount } from "./shell/countDraw";
 import { calmEdge, edgeWidth } from "./edgeWeight";
+import { MAX_K } from "./fitFrame";
+import { arrange as arrangePages, type ArrangeResult } from "./arrange/layouts";
+import { ARRANGE_AIR, ARRANGE_EDGE, ARRANGE_QUIET, drawGuides } from "./arrange/draw";
+import { pageWhens } from "./arrange/when";
+import { pluralize } from "./shell/corners/typeGroups";
+import type { TypeInfo } from "./schema";
 import { sideOffset, sourceCounts } from "./subject";
 import { useReplay } from "./shell/replayStore";
 import { useSparkOpen } from "./shell/SparkPanelHost";
@@ -47,6 +53,8 @@ import { clickEdge as applyEdgeClick, directed, edgeKey, edgeWord, endsOf, light
 import { useEmbedView } from "./embedding/store";
 import { useCorners } from "./shell/corners/cornersStore";
 import { drawNode as drawNodeMark } from "./encoding/canvas";
+import { LOOK_VARIANT, LOOKS, MARK_SET_VARIANT, MARK_SETS } from "./encoding/markSets";
+import { useVariant } from "@/components/variants";
 import { markOf } from "./encoding/spec";
 import { drawReplayMark, drawReplayPath, LIT_DIM } from "./shell/replayDraw";
 import { linkKey, popSources } from "./shell/thinking";
@@ -54,7 +62,7 @@ import { drawCiteBadge, drawGlow, drawHotRing, drawWebSource, popScale, THINK_DI
 import { ThinkingLegend } from "./shell/ThinkingLegend";
 import { useThinking } from "./shell/thinkingStore";
 import { outerRadius, personInitials, SOURCE_GLYPH_PX } from "./encoding/spec";
-import { colorOf, effectiveColorBy, layeredRadii, METRIC_COLORS, nodeRadius, NONE_GREY, semanticRadius, useAreaPalette, type ColorBy, type SizeBy } from "./style";
+import { colorKey, colorOf, effectiveColorBy, layeredRadii, METRIC_COLORS, NO_AREA, nodeRadius, NONE_GREY, OTHER_AREAS, semanticRadius, useAreaPalette, type ColorBy, type SizeBy } from "./style";
 import type { GNode, GraphModel, SimLink, SimNode } from "./types";
 import { useChatFull } from "./shell/chatFullStore";
 import { drawGhostRing, GHOST_ALPHA, pairKey, PATH_WIDTH, pathGhosts, pathSimLinks, seedGhosts } from "./pathDraw";
@@ -66,6 +74,8 @@ export interface CanvasHandle {
   reheat: () => void;
   /** a gentle, local spread of the nodes around a screen point (right-click menu "Spread here") */
   spreadAt: (clientX: number, clientY: number) => void;
+  /** glide to these pages and the drawn pages they link to, framed in what the panels leave free */
+  frameAround: (ids: readonly string[], ms?: number) => void;
 }
 
 interface Props {
@@ -77,6 +87,8 @@ interface Props {
   sourcesView?: boolean;
   /** the importance score of the visible pages (lab/importance), shared with the rail */
   imp: Importance;
+  /** the kb's page types in the schema's order, with their names: the arrangements (./arrange) name their rows and rings by them */
+  types?: readonly TypeInfo[];
   className?: string;
   onOpenMenu: (id: string, x: number, y: number) => void;
   /** right-click on empty space, with where (client coordinates) */
@@ -244,11 +256,20 @@ const ROW_FIT_AIR = 26;
 /** how far down the unfolded view cards reach, 0 when none is out */
 const rowReachOf = (c: { pile: string | null; pileReach: number }): number => (c.pile ? c.pileReach : 0);
 const DOUBLE_MS = 380;
+/** room under the search line when a selection is framed: its chips, and a name standing above the top page */
+const FRAME_TOP_AIR = 84;
+/** from this many drawn pages the first layout takes long enough to say "laying out" */
+const LAYOUT_SIGN_MIN = 150;
+/** how long the pages glide to their places when an arrangement (./arrange) is chosen */
+const ARRANGE_MS = 700;
 /** px of air beside the docked chat panel: a page's title is centred on its dot and would run under the panel */
 const PANEL_LABEL_AIR = 40;
 /** The whole-graph fit beside the docked chat: air round the pages, and room under them for the lowest labels */
 const DOCKED_FIT_PAD = 28;
 const DOCKED_FIT_BOTTOM = 96;
+/** The whole-graph fit beside the open colour legend: air round the pages, and room for the page types under them */
+const LEGEND_FIT_PAD = 40;
+const LEGEND_FIT_BOTTOM = 64;
 
 /**
  * The graph itself: force-graph plus the mouse scheme. Modeless: hover always labels a node and a click
@@ -264,7 +285,7 @@ const PATH_FIT_BOTTOM = 110;
 const PATH_AIR = 48;
 
 export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
-  { model, byId, neighbors, visible: baseVisible, sourcesView = false, imp, className, onOpenMenu, onBackgroundContext, onOpenReader, onOpenPile, onClickNode },
+  { model, byId, neighbors, visible: baseVisible, sourcesView = false, imp, types, className, onOpenMenu, onBackgroundContext, onOpenReader, onOpenPile, onClickNode },
   ref,
 ) {
   const ui = useGraphUi();
@@ -325,6 +346,12 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   const chatDocked = useRef(false);
   chatDocked.current = sparkOpen && !fullChat;
   const chatLeft = () => (chatDocked.current ? Math.min(useChatFull.getState().panelW + PANEL_LABEL_AIR, (wrap.current?.clientWidth ?? Infinity) * 0.4) : 0);
+  // the Details card docked on the left edge covers the canvas up to its right side
+  const detailsLeft = () => {
+    const card = document.querySelector('[data-dock="details"]')?.getBoundingClientRect();
+    const area = wrap.current?.getBoundingClientRect();
+    return card && area && card.width ? Math.min(Math.max(0, card.right - area.left) + 12, area.width * 0.4) : 0;
+  };
   // the open colour legend covers the canvas's right edge by its own width (a long title widens it)
   const legendRight = () => {
     if (!useCorners.getState().order.includes("legend")) return 0;
@@ -847,7 +874,8 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   rimOnRef.current = !!rim;
   const anchors = useMemo(() => {
     const nodes = data.nodes as SimNode[];
-    if (meaning) return null;
+    // an arrangement (./arrange) pins every page itself: no ring, and nothing here touches its pins
+    if (meaning || ui.arrange !== "web") return null;
     if (ui.layoutMode !== "anchored" || sides) {
       for (const n of nodes) if (n.type === "topic") n.fx = n.fy = undefined;
       return null;
@@ -858,7 +886,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       ringRef.current = { model, linkDistance: ui.linkDistance, ring: themeRing(topics, nodes.length, ui.linkDistance) };
     }
     return themeAnchors(nodes, ringRef.current!.ring);
-  }, [data, model, ui.layoutMode, ui.linkDistance, sides, meaning]);
+  }, [data, model, ui.layoutMode, ui.linkDistance, sides, meaning, ui.arrange]);
   // several knowledge bases: each is pulled toward its own anchor (a row, left to right), so its pages stay one
   // region and a page with no links cannot drift off; dragging a region's name moves its anchor
   const kbIds = useMemo(() => ((model.kbs?.length ?? 0) > 1 ? model.kbs!.map((k) => k.id) : []), [model]);
@@ -922,6 +950,139 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     return () => clearTimeout(t);
   }, [sides]);
 
+  // ---- arrangements (./arrange): for a graph too dense to read as a web, every drawn page is pinned to a computed
+  // place (an island per theme, shelves, a timeline, a wheel, an orbit round one page). Choosing one is a layout
+  // command, so the pages glide there; the links, marks, colours and every interaction stay as they are.
+  const arrangePins = useRef(new Set<string>());
+  const arrangeOn = ui.arrange !== "web" && !meaning && !rim && !kbIds.length;
+  const whens = useMemo(() => (ui.arrange === "timeline" ? pageWhens(model.nodes, byId, neighbors) : null), [ui.arrange, model, byId, neighbors]);
+  const arranged = useMemo<ArrangeResult | null>(() => {
+    const nodes = (data.nodes as SimNode[]).filter((n) => !isPile(n));
+    if (!arrangeOn) {
+      // leaving an arrangement hands every page back to the force layout
+      if (arrangePins.current.size) for (const n of nodes) if (arrangePins.current.has(n.id)) n.fx = n.fy = undefined;
+      arrangePins.current.clear();
+      return null;
+    }
+    const groupOf = (n: SimNode) => colorKey(n, "area");
+    const hue = new Map<string, string>();
+    const size = new Map<string, number>();
+    for (const n of nodes) {
+      const g = groupOf(n);
+      if (!hue.has(g)) hue.set(g, colorOf(n, "area", undefined, theme));
+      size.set(g, (size.get(g) ?? 0) + 1);
+    }
+    // the legend's order: by size, "Other areas" and "No area" last
+    const last = (g: string) => (g === NO_AREA ? 2 : g === OTHER_AREAS ? 1 : 0);
+    const groupOrder = [...size.keys()].sort((a, b) => last(a) - last(b) || size.get(b)! - size.get(a)! || a.localeCompare(b));
+    const info = new Map((types ?? []).map((t) => [t.id, t] as const));
+    const schemaOrder = (types ?? []).map((t) => t.id);
+    // shelves and lanes read sources first (what was read, then what came of it); the wheel keeps sources on the rim
+    const sourcesFirst = [...schemaOrder.filter((t) => info.get(t)?.layer === "source"), ...schemaOrder.filter((t) => info.get(t)?.layer !== "source")];
+    const res = arrangePages(ui.arrange, {
+      nodes: nodes.map((n) => ({ id: n.id, type: n.type, r: radius(n), group: groupOf(n), score: imp.score.get(n.id) ?? 0, when: whens?.get(n.id) ?? null })),
+      groupOrder,
+      groupColor: (g) => hue.get(g) ?? NONE_GREY,
+      typeOrder: ui.arrange === "wheel" ? schemaOrder : sourcesFirst,
+      typeLabel: (t) => pluralize(info.get(t)?.label ?? t.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase())),
+      neighbors: (id) => neighbors.get(id) ?? [],
+      centre: ui.arrangeCentre,
+    });
+    if (!res) return null;
+    // a page never drawn yet starts in its place; a page already on screen is held where it is until the glide below
+    for (const n of nodes) {
+      const p = res.pos.get(n.id);
+      if (!p) continue;
+      if (n.x == null || n.y == null) {
+        n.x = p[0];
+        n.y = p[1];
+      }
+      n.fx = n.x;
+      n.fy = n.y;
+      arrangePins.current.add(n.id);
+    }
+    return res;
+    // `imp` and `radius` follow the drawn set (`data`); the theme changes the groups' hues
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, arrangeOn, ui.arrange, ui.arrangeCentre, theme, types, whens]);
+  const arrangedRef = useRef<ArrangeResult | null>(null);
+  arrangedRef.current = arranged;
+  // a large graph is laid out off screen before its first frame (seconds on a big library): say so meanwhile
+  const paintedRef = useRef(false);
+  const [painted, setPainted] = useState(false);
+  /**
+   * The camera on an arrangement: its pages' box inside what the panels, the search line, the strip and the guides'
+   * names leave free. (The plain frame caps a right panel at a third of the canvas, too little for names on both sides.)
+   */
+  const frameArranged = useCallback((air: readonly [number, number, number, number], left: number, right: number, top: number, ms: number): boolean => {
+    const el = wrap.current;
+    const res = arrangedRef.current;
+    if (!el || !res?.pos.size || !fg.current) return false;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (const [x, y] of res.pos.values()) {
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    const W = el.clientWidth;
+    const H = el.clientHeight;
+    const pad = 28;
+    // a window too small for the names keeps a band for the pages and lets the names run off
+    const L = Math.min(left + air[0] + pad, W * 0.4);
+    const R = Math.max(W - right - air[2] - pad, W * 0.6);
+    const T = Math.min(top + air[1] + pad / 2, H * 0.4);
+    const B = Math.max(H - LEGEND_FIT_BOTTOM - air[3], H * 0.6);
+    const k = Math.min(MAX_K, (R - L) / Math.max(1, x1 - x0), (B - T) / Math.max(1, y1 - y0));
+    fg.current.lookAt((x0 + x1) / 2 - ((L + R) / 2 - W / 2) / k, (y0 + y1) / 2 - ((T + B) / 2 - H / 2) / k, k, ms);
+    return true;
+  }, []);
+  const arrangeWas = useRef<boolean | null>(null);
+  useEffect(() => {
+    const first = arrangeWas.current === null;
+    const was = arrangeWas.current;
+    arrangeWas.current = !!arranged;
+    if (!arranged) {
+      if (!was) return;
+      // back to the web: the pages are free again and the layout settles from where they stand
+      fg.current?.reheat();
+      const t = setTimeout(() => useGraphUi.getState().fit(), SIDE_SETTLE_MS);
+      return () => clearTimeout(t);
+    }
+    const moves = (data.nodes as SimNode[]).flatMap((n) => {
+      const p = arranged.pos.get(n.id);
+      return p && n.x != null && n.y != null ? [{ n, x0: n.x, y0: n.y, x1: p[0], y1: p[1] }] : [];
+    });
+    const far = moves.some((m) => Math.abs(m.x1 - m.x0) > 0.5 || Math.abs(m.y1 - m.y0) > 0.5);
+    const still = first || !far || (typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    const ms = still ? 0 : ARRANGE_MS;
+    const t0 = performance.now();
+    let raf = 0;
+    let fitTimer = 0;
+    const step = () => {
+      const t = ms ? Math.min(1, (performance.now() - t0) / ms) : 1;
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      for (const m of moves) {
+        m.n.x = m.n.fx = m.x0 + (m.x1 - m.x0) * e;
+        m.n.y = m.n.fy = m.y0 + (m.y1 - m.y0) * e;
+      }
+      fg.current?.refresh();
+      if (t < 1) raf = requestAnimationFrame(step);
+      // the new picture has another shape: frame it once the pages are there (the first frame is framed by the load)
+      else if (far && !first) fitTimer = window.setTimeout(() => useGraphUi.getState().fit(), 30);
+    };
+    step();
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(fitTimer);
+    };
+    // the glide follows the arrangement, which already follows the drawn set
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arranged]);
+
   useEffect(() => {
     fg.current?.refresh();
   }, [ui.hiddenLinkKinds]);
@@ -937,6 +1098,12 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
 
   // the area hues (variant area-colours): GraphScreen ranks the areas onto them first, then this redraws
   const areaHues = useAreaPalette();
+  // the icon set and the look (variants graph-marks, graph-look): the encoding reads them itself, this redraws
+  const [markSetNow] = useVariant(MARK_SET_VARIANT, MARK_SETS, "rings");
+  const [lookNow] = useVariant(LOOK_VARIANT, LOOKS, "flat");
+  useEffect(() => {
+    fg.current?.refresh();
+  }, [markSetNow, lookNow]);
   // ---- redraw when anything the draw reads changes
   useEffect(() => {
     rs.current.colors = readCanvasColors();
@@ -990,17 +1157,20 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     if (!live.current.visible.size) return;
     // several knowledge bases are separate islands by design: frame them all, not the largest one
     // ... and Citations by meaning frames the web and every clump round it (the clumps are the rest of the picture)
-    const core = multiKb.current || rimRef.current ? new Set<string>() : largestComponent(live.current.visible, live.current.neighbors);
+    // ... and an arrangement (./arrange) is one picture: every page of it is framed, with room for its names
+    const arr = arrangedRef.current ? ARRANGE_AIR[live.current.ui.arrange] : null;
+    const core = multiKb.current || rimRef.current || arr ? new Set<string>() : largestComponent(live.current.visible, live.current.neighbors);
     const pick = core.size > 1 ? (n: SimNode) => core.has(n.id) || isPile(n) : undefined;
     // the meaning map frames every page with room under it, so the lowest labels stay clear of the subject switch
     // (positions not settled yet: the usual fit, so the camera is never left unframed)
-    const left = chatLeft();
+    const left = Math.max(chatLeft(), detailsLeft());
     const right = legendRight();
     // flag graph.artifacts: a row of view cards unfolded from the pin's top card lies over the top of the canvas;
     // every frame keeps the pages below it
     const reach = rowReachOf(useCorners.getState());
     const under = (top: number) => (reach ? Math.max(top, reach + ROW_FIT_AIR) : top);
-    const mapped = useEmbedView.getState().view === "map" && !!fg.current?.fitIn(pick ?? (() => true), left, ms, 72, under(96), MAP_FIT_BOTTOM, right);
+    const laid = !!arr && frameArranged(arr, left, right, under(shellTopRef.current + SEARCH_LINE_H + 8), ms);
+    const mapped = !laid && useEmbedView.getState().view === "map" && !!fg.current?.fitIn(pick ?? (() => true), left, ms, 72, under(96), MAP_FIT_BOTTOM, right);
     // a shortest path carries each page's full title over its dot: the top one keeps clear of the
     // search line and the chip row under it
     const routed = !mapped && pathRef.current.links.length > 0 && !!fg.current?.fitIn(pick ?? (() => true), left, ms, 72, under(shellTopRef.current + SEARCH_LINE_H + CITE_FIT_AIR + 40), PATH_FIT_BOTTOM, right);
@@ -1012,7 +1182,10 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const docked = !mapped && !routed && !layered && left > 0 && !!fg.current?.fitIn(pick ?? (() => true), left, ms, DOCKED_FIT_PAD, under(shellTopRef.current + SEARCH_LINE_H + 8), DOCKED_FIT_BOTTOM, right);
     // a row out: the whole drawn set framed below it (the plain fit knows nothing of the cards)
     const rowed = !mapped && !routed && !layered && !docked && reach > 0 && !!fg.current?.fitIn(pick ?? (() => true), left, ms, DOCKED_FIT_PAD, reach + ROW_FIT_AIR, DOCKED_FIT_BOTTOM, right);
-    if (!mapped && !routed && !layered && !docked && !rowed) fg.current?.fit(pick, ms);
+    // the open colour legend lies over the right edge: the pages are framed in what is left of the canvas, so none
+    // sits under it (the plain fit knows nothing of the card)
+    const beside = !laid && !mapped && !routed && !layered && !docked && !rowed && right > 0 && !!fg.current?.fitIn(pick ?? (() => true), 0, ms, LEGEND_FIT_PAD, under(shellTopRef.current + SEARCH_LINE_H + 8), LEGEND_FIT_BOTTOM, right);
+    if (!laid && !mapped && !routed && !layered && !docked && !rowed && !beside) fg.current?.fit(pick, ms);
     framed.current = true;
     window.setTimeout(() => {
       k.current = fg.current?.zoom() ?? 1;
@@ -1280,6 +1453,12 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       zoomBy: (f) => fg.current?.zoomBy(f),
       reheat: () => fg.current?.reheat(),
       spreadAt: (x, y) => fg.current?.spreadAt(x, y),
+      frameAround: (ids, ms = 650) => {
+        // the pages and the drawn pages they link to, in what the panels leave free
+        const near = new Set(ids);
+        for (const id of ids) for (const j of live.current.neighbors.get(id) ?? []) if (live.current.visible.has(j)) near.add(j);
+        fg.current?.fitIn((n) => near.has(n.id), Math.max(chatLeft(), detailsLeft()), ms, 96, shellTopRef.current + SEARCH_LINE_H + FRAME_TOP_AIR, 120, legendRight());
+      },
     }),
     [],
   );
@@ -1504,6 +1683,14 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     (ctx: CanvasRenderingContext2D, scale: number) => {
       const g = fg.current;
       if (!g) return;
+      // the first frame with placed pages is on screen: the "laying out" sign goes (the canvas also draws empty frames
+      // before the layout has run)
+      if (!paintedRef.current && Number.isFinite(g.nodes()[0]?.x)) {
+        paintedRef.current = true;
+        setPainted(true);
+      }
+      const laid = arrangedRef.current;
+      if (laid) drawGuides(ctx, laid.guides, scale, rs.current.colors, live.current.theme === "dark");
       const arcs = useDecor.getState().arcs;
       const rp = live.current.replay;
       if (rp?.view.path.length) drawReplayPath(ctx, g.nodes(), rp.view.path, scale, rs.current.colors);
@@ -1547,6 +1734,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       const dt = f.last ? Math.min(100, now - f.last) : 16;
       f.last = now;
       const cfg = live.current.ui.lab;
+      const tidy = !!arrangedRef.current && ARRANGE_QUIET.has(live.current.ui.arrange);
       const res = drawLabelLayer({
         ctx,
         // a quiet clump's papers carry no standing label (the clump is named); hover still names one. While a citation
@@ -1559,6 +1747,8 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         cfg,
         imp: score,
         forced,
+        // an arrangement whose places say it all (shelves, a timeline, a wheel) names only the pages the user is on
+        forcedOnly: tidy,
         hops,
         dim: (id) => lit().links.length > 0 || nodeOpacity(id, focus) < 0.5,
         radius,
@@ -1642,7 +1832,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const b = endId(l.target);
     // the meaning map: position carries the meaning, so links stay a faint trace (not the force layout's web)
     const fade = useDecor.getState().linkFade?.(a, b) ?? 1;
-    const mapEdge = useEmbedView.getState().view === "map" ? MAP_EDGE : 1;
+    const mapEdge = useEmbedView.getState().view === "map" ? MAP_EDGE : arrangedRef.current ? ARRANGE_EDGE[live.current.ui.arrange] * (arrangedRef.current.edge?.(a, b) ?? 1) : 1;
     // a hidden kind keeps its place in the layout and is simply not drawn
     if (live.current.ui.hiddenLinkKinds.has(l.kind)) return withAlpha(colors.link, 0);
     // a popped source brings only its links to the answer's pages (flag show-thinking)
@@ -1693,6 +1883,11 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         className,
       )}
     >
+      {!painted && data.nodes.length > LAYOUT_SIGN_MIN && (
+        <p role="status" data-layout-sign className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-muted-foreground">
+          Laying out {data.nodes.length} pages…
+        </p>
+      )}
       <ForceGraph
         ref={fg}
         className="size-full"

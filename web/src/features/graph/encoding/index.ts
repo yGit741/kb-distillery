@@ -6,6 +6,7 @@ export * from "./spec";
 export * from "./canvas";
 export * from "./theme";
 export * from "./label";
-export { NodeMarkG, NodeMarkSvg, NodeSwatch, ShapeIcon, SourceIcon } from "./NodeMarkSvg";
+export { NodeMarkG, NodeMarkSvg, NodeSwatch, ShapeIcon, SourceIcon, useMarkSet } from "./NodeMarkSvg";
+export * from "./markSets";
 export * from "./channels";
 export { GraphLegend, LegendSwatch, LegendTitle, glyphRows, typeRows } from "./GraphLegend";

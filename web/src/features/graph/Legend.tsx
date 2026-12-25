@@ -277,7 +277,7 @@ export function Legend({ nodes, visible, schema, shownTypes, stats, quickHidden 
                   onBlur={() => spot(null)}
                   onClick={() => ui.toggleType(r.id, allTypes, defaults)}
                 >
-                  {r.layer === "source" ? <SourceIcon type={r.id} /> : <ShapeIcon shape={markOf(r.id)} />}
+                  {r.layer === "source" ? <SourceIcon type={r.id} /> : <ShapeIcon shape={markOf(r.id)} type={r.id} />}
                   <span>{TYPE_LABEL_OVERRIDE[r.id] ?? r.label}</span>
                   <small className="text-muted-foreground">{r.total}</small>
                 </button>

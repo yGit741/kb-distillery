@@ -699,6 +699,11 @@ export function Corners({ nodes, relationKinds, relationCounts, visible, schema,
           useGraphUi.setState(pinTypes());
           ui.toggleKey(label);
         }}
+        onOnly={(label) => {
+          const others = key.map((r) => r.label).filter((l) => l !== label);
+          const alone = !ui.hiddenKeys.has(label) && others.every((l) => ui.hiddenKeys.has(l));
+          useGraphUi.setState({ ...pinTypes(), hiddenKeys: alone ? new Set() : new Set(others), story: "" });
+        }}
         areaHeight={areaHeight}
         thinkCards={thinkRows}
       />

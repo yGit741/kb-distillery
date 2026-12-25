@@ -155,6 +155,35 @@ describe("selection, details, reader, menu", () => {
     expect(screen.getByTestId("graph-stats")).toHaveTextContent("5 of 7 pages");
   });
 
+  it("a selection says how many linked pages are not drawn, and brings them in", async () => {
+    render(wrap(withGraph(), <GraphScreen search={{}} host={host} />));
+    await screen.findByTestId("graph-stats");
+    act(() => useKb.getState().setSelection(["idea-margin"]));
+    // its two papers are sources, which are off by default; its topic is drawn
+    await userEvent.click(await screen.findByRole("button", { name: "Show 2 hidden" }));
+    expect([...useGraphUi.getState().revealed].sort()).toEqual(["2019-fine-grained", "2020-listed-paper"]);
+    expect(screen.getByTestId("graph-stats")).toHaveTextContent("5 of 7 pages");
+    expect(screen.queryByRole("button", { name: /^Show \d+ hidden$/ })).toBeNull();
+    // every linked page is drawn: nothing to offer
+    act(() => useKb.getState().setSelection(["q-why-big-nets-work"]));
+    expect(await screen.findByRole("button", { name: "Zoom" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Show \d+ hidden$/ })).toBeNull();
+  });
+
+  it("Details docks to the left edge, and keeps its old corner while a panel is open on that side", async () => {
+    render(wrap(withGraph(), <GraphScreen search={{}} host={host} />));
+    await screen.findByTestId("graph-stats");
+    act(() => useKb.getState().setSelection(["idea-margin"]));
+    await userEvent.click(await screen.findByRole("button", { name: "Details" }));
+    const panel = await screen.findByRole("complementary", { name: "Selected page" });
+    expect(panel).toHaveAttribute("data-dock", "details");
+    expect(panel.className).toMatch(/\bleft-3\.5\b/);
+    act(() => useGraphUi.setState({ railOpen: true }));
+    expect(screen.getByRole("complementary", { name: "Selected page" })).not.toHaveAttribute("data-dock");
+    act(() => useGraphUi.setState({ railOpen: false, flyout: "filter" }));
+    expect(screen.getByRole("complementary", { name: "Selected page" })).not.toHaveAttribute("data-dock");
+  });
+
   it("Read opens the side reader with the page text; Esc closes it", async () => {
     const getPage = vi.fn(async () => ({ card: { title: "Idea margin", id: "idea-margin" }, markdown: "Body text", backlinks: [], broken: [], frontmatter: {}, outbound: [], path: "", suggested: [] }) as never);
     render(wrap(withGraph({ getPage }), <GraphScreen search={{}} host={host} />));

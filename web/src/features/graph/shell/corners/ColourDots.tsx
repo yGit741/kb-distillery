@@ -24,6 +24,8 @@ interface Props {
   /** an ordered scale cannot hide pages by value */
   toggleable: boolean;
   onToggle: (label: string) => void;
+  /** a press on a value's dot: show only this value (every other one hidden), or every value again when it already stands alone */
+  onOnly?: (label: string) => void;
   areaHeight: number;
   thinkCards: number;
 }
@@ -37,11 +39,12 @@ const FULL_MS = 315; // the mockup's --k (.35) x .9s
 /**
  * The colour legend: a tight stack of dots on the right edge, 8px from it. Press it and it spreads into the
  * names (with counts) under a centred header, "Color by [dimension]", whose dimension is a quiet dropdown; pressing
- * a name hides or shows that value. A continuous colouring shows one gradient bar instead of dots. Two clicks on
- * the same spot open and close it (./useStillClick), so the second never lands on a name. While the Think fan is
- * open the stack moves down out of the fan's arc, so the two never overlap.
+ * a name hides or shows that value, pressing its dot shows that value alone (and every value again). A continuous
+ * colouring shows one gradient bar instead of dots. Two clicks on the same spot open and close it (./useStillClick),
+ * so the second never lands on a name. While the Think fan is open the stack moves down out of the fan's arc, so the
+ * two never overlap.
  */
-export function ColourDots({ rows, title, by, dimensions, onPick, bar, hidden, toggleable, onToggle, areaHeight, thinkCards, onSpot }: Props) {
+export function ColourDots({ rows, title, by, dimensions, onPick, bar, hidden, toggleable, onToggle, onOnly, areaHeight, thinkCards, onSpot }: Props) {
   const open = useCorners((s) => s.order.includes("legend"));
   const thinkOpen = useCorners((s) => s.order.includes("think"));
   const toggle = useCorners((s) => s.toggle);
@@ -180,54 +183,73 @@ export function ColourDots({ rows, title, by, dimensions, onPick, bar, hidden, t
       )}
       {!bar && rows.map((r, i) => {
         const off = hidden.has(r.label);
+        // the one value still shown: its dot brings every value back
+        const alone = !off && rows.length > 1 && rows.every((x) => x.label === r.label || hidden.has(x.label));
+        const solo = open && toggleable && !!onOnly && rows.length > 1;
+        const dot = <i aria-hidden className={cn("block size-3 rounded-full transition-opacity", off && "opacity-30")} style={{ background: r.color, boxShadow: open ? "none" : "0 0 0 1.5px var(--background)" }} />;
         return (
-          <button
+          <div
             key={r.label}
-            type="button"
-            tabIndex={open ? 0 : -1}
-            aria-hidden={!open}
-            aria-pressed={toggleable ? !off : undefined}
-            aria-disabled={!toggleable || undefined}
-            title={toggleable ? `${off ? "Show" : "Hide"} ${r.label} (${r.count})` : `${r.label} (${r.count})`}
-            data-row={r.label}
-            onClick={() => {
-              if (!toggleable) return;
-              onToggle(r.label);
-              // the row just hid (or came back) under the pointer: light what is drawn now, at once
-              if (spotTimer.current) clearTimeout(spotTimer.current);
-              wanted.current = off ? r.label : null;
-              spotNow(wanted.current);
-            }}
+            className={cn("group/row relative flex justify-end", open && "self-stretch")}
             // a hidden value has nothing drawn to light up
             // a row that slid under a still pointer is not chosen: it lights once the pointer moves
             onMouseMove={() => open && still.settled && spot(off ? null : r.label)}
             onMouseLeave={() => spot(null)}
-            onFocus={() => open && spot(off ? null : r.label)}
-            onBlur={() => spot(null)}
-            // open, a row spans the card: the name reads from the left edge, the count and the colour keep their right columns
-            className={cn("flex items-center justify-end rounded-md transition-[height] motion-reduce:transition-none", open ? cn("pointer-events-auto self-stretch", still.settled && "hover:bg-accent") : "pointer-events-none", RING)}
-            style={{ height: open ? LEGEND_OPEN_ROW : LEGEND_REST_ROW, transitionDuration: `${MS}ms` }}
           >
-            <span
-              // a long name (a topic named by the LLM) ends in an ellipsis; the full name is its tooltip
-              title={r.label}
-              className={cn("max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[12.5px] opacity-0 transition-[max-width,opacity,margin]", open && "mr-2.5 max-w-[210px] flex-1 text-left opacity-100", off && "text-muted-foreground line-through")}
-              style={{ transitionDuration: `${MS}ms`, transitionDelay: `${i * 14}ms` }}
+            <button
+              type="button"
+              tabIndex={open ? 0 : -1}
+              aria-hidden={!open}
+              aria-pressed={toggleable ? !off : undefined}
+              aria-disabled={!toggleable || undefined}
+              title={toggleable ? `${off ? "Show" : "Hide"} ${r.label} (${r.count})${onOnly && rows.length > 1 ? ". Its dot shows it alone." : ""}` : `${r.label} (${r.count})`}
+              data-row={r.label}
+              onClick={() => {
+                if (!toggleable) return;
+                onToggle(r.label);
+                // the row just hid (or came back) under the pointer: light what is drawn now, at once
+                if (spotTimer.current) clearTimeout(spotTimer.current);
+                wanted.current = off ? r.label : null;
+                spotNow(wanted.current);
+              }}
+              onFocus={() => open && spot(off ? null : r.label)}
+              onBlur={() => spot(null)}
+              // open, a row spans the card: the name reads from the left edge, the count and the colour keep their right columns
+              className={cn("flex items-center justify-end rounded-md transition-[height] motion-reduce:transition-none", open ? cn("pointer-events-auto flex-1", still.settled && "group-hover/row:bg-accent") : "pointer-events-none", RING)}
+              style={{ height: open ? LEGEND_OPEN_ROW : LEGEND_REST_ROW, transitionDuration: `${MS}ms` }}
             >
-              {r.label}
-            </span>
-            <small
-              className={cn("max-w-0 overflow-hidden whitespace-nowrap text-[11.5px] text-muted-foreground opacity-0 transition-[max-width,opacity,margin]", open && "mr-2.5 min-w-[18px] max-w-[30px] text-right opacity-100")}
-              style={{ transitionDuration: `${MS}ms`, transitionDelay: `${i * 14}ms` }}
-            >
-              <span className="tabular-nums">{r.count}</span>
-            </small>
-            <i
-              aria-hidden
-              className={cn("block size-3 flex-none rounded-full transition-opacity", off && "opacity-30")}
-              style={{ background: r.color, boxShadow: open ? "none" : "0 0 0 1.5px var(--background)" }}
-            />
-          </button>
+              <span
+                // a long name (a topic named by the LLM) ends in an ellipsis; the full name is its tooltip
+                title={r.label}
+                className={cn("max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[12.5px] opacity-0 transition-[max-width,opacity,margin]", open && "mr-2.5 max-w-[270px] flex-1 text-left opacity-100", off && "text-muted-foreground line-through")}
+                style={{ transitionDuration: `${MS}ms`, transitionDelay: `${i * 14}ms` }}
+              >
+                {r.label}
+              </span>
+              <small
+                className={cn("max-w-0 overflow-hidden whitespace-nowrap text-[11.5px] text-muted-foreground opacity-0 transition-[max-width,opacity,margin]", open && cn("min-w-[18px] max-w-[30px] text-right opacity-100", solo ? "mr-1" : "mr-2.5"))}
+                style={{ transitionDuration: `${MS}ms`, transitionDelay: `${i * 14}ms` }}
+              >
+                <span className="tabular-nums">{r.count}</span>
+              </small>
+            </button>
+            {/* open, the dot is the row's second control: it shows this colour alone, or every colour again */}
+            {solo ? (
+              <button
+                type="button"
+                data-only={r.label}
+                aria-label={alone ? "Show every colour again" : `Show only ${r.label}`}
+                title={alone ? "Show every colour again" : `Show only ${r.label}`}
+                onClick={() => onOnly?.(r.label)}
+                // the dot keeps its place; the control round it is a full-size target
+                className={cn("pointer-events-auto -mr-1.5 grid w-6 flex-none place-items-center self-stretch rounded-full transition-shadow hover:ring-2 hover:ring-inset hover:ring-foreground/30 motion-reduce:transition-none", RING)}
+              >
+                {dot}
+              </button>
+            ) : (
+              <span className="grid w-3 flex-none place-items-center self-stretch">{dot}</span>
+            )}
+          </div>
         );
       })}
     </div>

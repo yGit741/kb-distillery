@@ -1,4 +1,6 @@
+import { useVariant } from "@/components/variants";
 import { cn } from "@/lib/utils";
+import { MARK_SET_VARIANT, MARK_SETS, markArt, type MarkArt, type MarkSet } from "./markSets";
 import { GEOMETRY as G, gitBranchPath, glyphOf, GLYPH_SVG, hexPath, ICON_R, isConceptSymbol, markOf, symbolPath, type NodeMark } from "./spec";
 
 /** The git branch a repository's hexagon carries (the canvas draws the same `gitBranchPath`). */
@@ -13,11 +15,41 @@ function GitBranch({ x, y, r, color }: { x: number; y: number; r: number; color:
 }
 
 
+/** The icon set on screen (variant `graph-marks`); a component that reads it redraws when the choice changes. */
+export function useMarkSet(): MarkSet {
+  return useVariant(MARK_SET_VARIANT, MARK_SETS, "rings")[0] as MarkSet;
+}
+
+/**
+ * A mark of an icon set (./markSets) at (x, y), radius r: the canvas `drawArt` in SVG, from the same paths.
+ * `ground` fills a hollow silhouette and inks the picture on a solid one.
+ */
+function ArtG({ art, x, y, r, color, ground, mark }: { art: MarkArt; x: number; y: number; r: number; color: string; ground: string; mark: NodeMark }) {
+  const ink = art.solid ? ground : color;
+  return (
+    <g data-mark={mark} data-art transform={`translate(${x} ${y}) scale(${r})`} strokeLinejoin="round" strokeLinecap="round">
+      {art.solid ? (
+        <path d={art.body} fill={color} stroke={art.round ? color : "none"} strokeWidth={art.round ?? 0} />
+      ) : (
+        <path d={art.body} fill={ground} stroke={color} strokeWidth={G.ringStroke} />
+      )}
+      {art.inner && (art.inner.fill ? <path d={art.inner.d} fill={ink} /> : <path d={art.inner.d} fill="none" stroke={ink} strokeWidth={art.inner.stroke ?? 0.14} />)}
+    </g>
+  );
+}
+
 /**
  * A type's mark in the text colour: the canvas `drawMark`, drawn from the same `GEOMETRY` (fractions of r), so a
  * chip, a legend row and a node show one picture. The mark is the type, so the chip carries no colour.
  */
-export function ShapeIcon({ shape, initials = "GK", className = "size-3.5" }: { shape: NodeMark; initials?: string; className?: string }) {
+export function ShapeIcon({ shape, type, initials = "GK", className = "size-3.5" }: { shape: NodeMark; /** the page type, for a picture that belongs to the type (./markSets) */ type?: string; initials?: string; className?: string }) {
+  const art = markArt(useMarkSet(), shape, type);
+  if (art)
+    return (
+      <svg viewBox="0 0 16 16" className={cn(className, "shrink-0")} aria-hidden data-mark={shape}>
+        <ArtG art={art} x={8} y={8} r={ICON_R[shape] / art.reach} color="currentColor" ground={art.solid ? "var(--card)" : "none"} mark={shape} />
+      </svg>
+    );
   const r = ICON_R[shape];
   const ring = <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeWidth={r * G.ringStroke} />;
   const text = (s: string, px: number, cls: string) => (
@@ -96,7 +128,7 @@ export function SourceIcon({ type, className = "size-3.5" }: { type: string; cla
 /** A page's symbol for chips and titles: its type's mark, or for a source its glyph. */
 export function NodeMarkSvg({ type, className }: { type: string; className?: string }) {
   const mark = markOf(type);
-  return mark === "source" ? <SourceIcon type={type} className={className} /> : <ShapeIcon shape={mark} className={className} />;
+  return mark === "source" ? <SourceIcon type={type} className={className} /> : <ShapeIcon shape={mark} type={type} className={className} />;
 }
 /**
  * One page as a node in SVG at (x, y), radius r: the canvas `drawNode` in SVG (the same GEOMETRY, the same glyph
@@ -124,6 +156,8 @@ export function NodeMarkG({
   glyphColor?: string;
 }) {
   const mark = markOf(type);
+  const art = markArt(useMarkSet(), mark, type);
+  if (art) return <ArtG art={art} x={x} y={y} r={r} color={color} ground={art.solid ? glyphColor : background} mark={mark} />;
   const ring = <circle cx={x} cy={y} r={r} fill={background} stroke={color} strokeWidth={r * G.ringStroke} />;
   const text = (s: string, px: number, fill: string) => (
     <text x={x} y={y + r * G.textDy} textAnchor="middle" dominantBaseline="central" fontSize={px} fontWeight="700" fill={fill}>

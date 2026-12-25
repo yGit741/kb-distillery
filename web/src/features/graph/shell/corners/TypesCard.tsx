@@ -74,7 +74,7 @@ export function TypesCard({ concepts, sources, ownNames, onToggle, keep, onSpot 
     const lead = r.members[0]!;
     const icon = (
       <span key="i" className={cn("grid size-[15px] flex-none place-items-center rounded-full transition-colors", open ? "bg-transparent" : "bg-background")}>
-        {lead.layer === "source" ? <SourceIcon type={r.id} className="size-3" /> : <ShapeIcon shape={markOf(r.id)} className="size-3" />}
+        {lead.layer === "source" ? <SourceIcon type={r.id} className="size-3" /> : <ShapeIcon shape={markOf(r.id)} type={r.id} className="size-3" />}
       </span>
     );
     const text = (
@@ -83,7 +83,7 @@ export function TypesCard({ concepts, sources, ownNames, onToggle, keep, onSpot 
         className={cn("flex items-baseline gap-[5px] overflow-hidden whitespace-nowrap text-[12.5px] leading-[15px] transition-[max-width,opacity,margin]", open ? "max-w-[120px] opacity-100" : "max-w-0 opacity-0", open && (side === "left" ? "mr-1.5" : "ml-1.5"))}
         style={{ transitionDuration: `${MS}ms`, transitionDelay: `${i * 16}ms` }}
       >
-        {label}
+        <span className={cn(!r.shown && "line-through decoration-muted-foreground/70")}>{label}</span>
         <small className="text-[11px] text-muted-foreground max-[1100px]:hidden">{r.total}</small>
       </span>
     );

@@ -6,6 +6,8 @@ export interface CanvasColors {
   /** a hollow mark's centre on the graph's ground: one step lighter than the ground (--node-centre); halos and
    *  badges keep `background` */
   nodeCentre?: string;
+  /** the canvas's own ground (--background): what a name drawn straight on the canvas stands on */
+  ground?: string;
   link: string;
   ring: string;
   muted: string;
@@ -56,6 +58,7 @@ export function readCanvasColors(root: HTMLElement = document.documentElement): 
       text: v("--foreground", FALLBACK.text),
       background: v("--card", FALLBACK.background),
       nodeCentre: v("--node-centre", v("--card", FALLBACK.background)),
+      ground: v("--background", v("--card", FALLBACK.background)),
       link: v("--muted-foreground", FALLBACK.link),
       ring: v("--primary", FALLBACK.ring),
       muted: v("--muted-foreground", FALLBACK.muted),

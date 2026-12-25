@@ -154,3 +154,6 @@ export const REACH_COLORS = { added: "#16a34a", removed: "#ef4444", in: "#64748b
 
 /** The Review deck's marked passages (CSS custom highlight): a soft amber wash under the text. */
 export const MARK_HIGHLIGHT = "rgb(254 243 199)";
+
+/** Ink on a solid mark of a page's colour (a source's glyph, a person's initials, a badge's picture), in both themes. */
+export const ON_MARK = "#fff";

@@ -40,6 +40,8 @@ interface Props {
   clearOfEdge?: boolean;
   /** The theme disc holds the bottom-right corner, so the card starts left of it */
   clearOfCorner?: boolean;
+  /** dock the card to the canvas's left edge, between the corner buttons, so it never covers the legend, the type strip or the page it describes (the canvas frames the pages beside it) */
+  dock?: "left";
 }
 
 function Row({ n, colorBy, onGo, children }: { n: GNode; colorBy: ColorBy; onGo: () => void; children?: React.ReactNode }) {
@@ -106,7 +108,13 @@ export function Inspector(p: Props) {
   return (
     <aside
       aria-label="Selected page"
-      className={cn("pointer-events-auto absolute bottom-3 z-20 flex max-h-[62%] w-[min(24rem,calc(100%-1.5rem))] flex-col rounded-lg border bg-card text-card-foreground shadow-[var(--shadow)] max-sm:left-3 max-sm:w-auto", p.clearOfCorner ? "right-[4.5rem]" : p.clearOfEdge ? "right-11" : "right-3")}
+      data-dock={p.dock === "left" ? "details" : undefined}
+      className={cn(
+        "pointer-events-auto absolute z-20 flex flex-col rounded-lg border bg-card text-card-foreground shadow-[var(--shadow)]",
+        p.dock === "left"
+          ? "left-3.5 top-[4.5rem] max-h-[calc(100%-9rem)] w-[min(22rem,calc(100%-1.75rem))]"
+          : cn("bottom-3 max-h-[62%] w-[min(24rem,calc(100%-1.5rem))] max-sm:left-3 max-sm:w-auto", p.clearOfCorner ? "right-[4.5rem]" : p.clearOfEdge ? "right-11" : "right-3"),
+      )}
     >
       <Button variant="ghost" size="icon" className="absolute right-1 top-1 size-7" aria-label="Close details" onClick={p.onClose}>
         <X aria-hidden />

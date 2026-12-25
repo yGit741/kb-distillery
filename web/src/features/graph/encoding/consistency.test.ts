@@ -26,6 +26,8 @@ const CIRCLE_OK: Readonly<Record<string, { n: number; why: string }>> = {
   "features/review/ReachGraph.tsx": { n: 2, why: "the selection ring and the keyboard focus ring around a page of a card's reach (state around a mark, never a mark)" },
   "features/edit-preview/TouchedGraph.tsx": { n: 1, why: "the ring around the page being read and the keyboard focus ring (state around a mark, never a mark)" },
   "features/home/SampleGraph.tsx": { n: 1, why: "pointer hit areas (invisible), not marks" },
+  "features/graph/arrange/ArrangeControl.tsx": { n: 14, why: "the small pictures of the arrangement switch (a web, islands, a wheel, an orbit): icons of a layout, not page marks" },
+  "features/graph/arrange/draw.ts": { n: 3, why: "an arrangement's guides under the pages: an island's ground, a ring, the colour dot beside a theme's name; never a mark" },
   "features/graph/GraphCanvas.tsx": { n: 2, why: "experiment halos (tools/decor) under a node, and the soft glow under an open uncited clump's outer dots (Citations by meaning): not nodes" },
   "features/graph/citeHover.ts": { n: 3, why: "the thin ring round the pages of a lit edge (a hovered citation, or any edge under flag edge-select): an emphasis, not a node; and the two discs that clip the edge so it runs under its pages" },
   "features/graph/pathDraw.ts": { n: 1, why: "the dashed outline round a page a previewed shortest path brings in: state around a mark drawn by the encoding, never a mark" },
