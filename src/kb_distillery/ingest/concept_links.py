@@ -250,7 +250,8 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
     """The concept's links, [{label, url, note}], at most MAX_LINKS. `papers`: the pages of its reviewed papers;
     `own`: the ids (`arxiv:…`) of reviewed papers that introduce it, `own_papers` their pages; `records(ids)`: their public records;
     `citing`: the pages of every paper that names it, asked which work they cite for it;
-    `was`: the links it has now. When something could not be reached, one of those that was not refuted stays."""
+    `was`: the links it has now, asked again even when no paper read here prints them; when something could not be reached,
+    one of those that was not refuted stays. A concept's `refused` addresses, taken out by hand, are never used."""
     records = records or _records
     resource = concept.get("type") == "resource"
     if concept.get("resource") == MODEL:                      # the report of one version is not where the family comes from
@@ -259,7 +260,9 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
         pattern_own = pattern
     theirs = set(candidates(pattern, own_papers))
     own_urls = [f"https://arxiv.org/abs/{i[6:]}" if i.startswith("arxiv:") else f"https://doi.org/{i[4:]}" for i in own]
-    found, seen, failed, opened = [], set(), set(), 0
+    refused = set(concept.get("refused") or [])
+    was = [x for x in was if x["url"] not in refused]
+    found, seen, failed, opened = [], set(refused), set(), 0
 
     def add(url, official=False, given=False):
         nonlocal opened
@@ -282,11 +285,12 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
     for u in own_urls:
         add(u, given=True)
     printed = sorted(candidates(pattern, papers), key=lambda u: ORDER.get(kind_of(u), 9))
-    for u in [u for u in printed if kind_of(u) == "paper"]:
+    have = [x["url"] for x in was if x["url"] not in printed]
+    for u in [u for u in [*have, *printed] if kind_of(u) == "paper"]:
         if any(x["origin"] for x in found):
             break
         add(u)
-    if resource and not any(x["origin"] for x in found) and (url := cited(pattern_own, citing)):
+    if resource and not any(x["origin"] for x in found) and (url := cited(pattern_own, citing)) and url not in refused:
         seen.discard(url)                                   # it may have been opened and refused for its abstract alone
         row = add(url, given=True)
         if row and concept.get("resource") == MODEL and not _titled(pattern_own, row["title"]):
@@ -309,7 +313,7 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
                   *(f"https://huggingface.co/{m}" for m in rec.get("models") or [])]:
             if resource:
                 add(u, official=False)
-    for u in [u for u in printed if kind_of(u) != "paper"]:
+    for u in [u for u in [*printed, *have] if kind_of(u) != "paper"]:
         add(u)
     owners = {urlparse(x["url"]).path.split("/")[1].lower() for x in found if x["kind"] == "code" and x["official"]}
     for x in found:                         # the authors' own upload: theirs in name, or printed in the paper that brings it
@@ -318,8 +322,8 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
             x["official"] = parts[0] in owners or bool(own) and x["url"] in printed or _bare(parts[0]) == _bare(concept.get("name"))
     new = _pick(found)
     if failed:
-        have = {x["url"] for x in new}
-        kept = [x for x in was if x["url"] not in have and (x["url"] in failed or x["url"] not in seen and kind_of(x["url"]) in ("code", "dataset", "model"))]
+        now = {x["url"] for x in new}
+        kept = [x for x in was if x["url"] not in now and (x["url"] in failed or x["url"] not in seen and kind_of(x["url"]) in ("code", "dataset", "model"))]
         new = [x for x in new if x["label"] not in {k["label"] for k in kept}] + kept       # no second "Code" beside the one it had
     return new[:MAX_LINKS]
 

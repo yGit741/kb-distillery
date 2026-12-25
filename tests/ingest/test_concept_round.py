@@ -510,6 +510,22 @@ def test_the_paper_of_one_version_is_not_the_family_s(name, title, ok):
     assert concept_links._titled(concept_round.name_pattern([name]), title) is ok
 
 
+def test_a_link_stays_without_a_paper_that_prints_it_and_a_refused_one_never_comes_back():
+    url, code = "https://arxiv.org/abs/2110.14168", "https://github.com/octocat/gsm8k"
+    pages = {url: ("Training Verifiers", "We introduce GSM8K, a dataset."), code: ("GitHub - octocat/gsm8k", "")}
+    was = [{"label": "Original paper", "url": url, "note": ""}, {"label": "Code", "url": code, "note": ""}]
+    assert [x["url"] for x in _find(pages, {}, papers=(), was=was)] == [url, code]
+    pages[url] = ("Training Verifiers", "Models fail at math.")
+    assert [x["url"] for x in _find(pages, {}, papers=(), was=was)] == [code]           # asked again, and refuted
+    pages[url] = ("Training Verifiers", "We introduce GSM8K, a dataset.")
+    look = concept_round.name_pattern(["GSM8K"])
+    concept = {"type": "resource", "name": "GSM8K", "refused": [url, code]}
+    cites = [_citing("On GSM8K (Cobbe et al., 2021).", COBBE)] * 2
+    assert concept_links.find(concept, ["GSM8K"], look, [PAPER], own=["arxiv:2110.14168"], get=_web(pages), records=lambda _c: {"code": [code]},
+                              was=was, citing=cites) == []
+    assert concept_links.find(concept, ["GSM8K"], look, [PAPER], get=_web({}), records=lambda _c: {}, was=was) == []       # nor when offline
+
+
 def test_a_kept_merge_turns_round_when_the_other_name_got_the_page(lab):
     for n in (1, 2):
         lab.digest(n, [_m("bench")], [BENCH])
@@ -550,7 +566,8 @@ def test_text_about_a_method_is_not_its_project_page_and_a_repository_must_carry
 
 def test_a_wrong_original_paper_does_not_come_back_when_another_page_fails():
     was = [{"label": "Original paper", "url": "https://arxiv.org/abs/2010.00747", "note": "x"}]
-    assert _find({}, {}, was=was) == []
+    wrong = {"https://arxiv.org/abs/2010.00747": ("Contrastive Learning", "We learn from pairs of images and text.")}
+    assert _find(wrong, {}, was=was) == []                  # it is asked again and refuted; the others cannot be reached
 
 
 def test_recheck_believes_introduces_only_when_the_paper_says_so(lab):
