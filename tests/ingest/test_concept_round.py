@@ -153,6 +153,7 @@ def test_a_name_inside_a_link_is_no_mention():
     assert concept_round.passages(look, [links], "See https://arxiv.org/abs/2005.10242.") == []
     found = concept_round.passages(look, [links + " We train on 1.7 million arXiv articles."], "")
     assert len(found) == 1 and "million arXiv articles" in found[0]
+    assert len(concept_round.passages(look, ["We crawl arXiv: 1.7M papers in all."], "")) == 1
     assert len(concept_round.passages(name_pattern(["Llama"]), ["Llama is at github.com/meta/llama and we tune Llama."], "")) == 1
 
 

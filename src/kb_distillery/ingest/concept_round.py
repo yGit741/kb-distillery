@@ -31,7 +31,8 @@ MAX_HITS = 3                 # passages shown per review
 MAX_REVIEWS = 25             # reviews per request
 GROUP = 90                   # concepts compared in one request
 # A link, or a paper's number on arXiv: a name inside it says where something is kept, not that the paper deals with it.
-ADDRESS = re.compile(r"(?:https?://|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,6}/\S+|\barXiv(?:\s*:\s*\S+|\s+preprint\b)", re.I)
+ADDRESS = re.compile(r"(?:https?://|www\.)\S+|(?<![\w.-])[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\.[a-z]{2,6}/\S+"
+                     r"|\barXiv(?:\s*:\s*(?:\d{4}\.\d{4,5}|[a-z.-]{2,20}/\d{7}|https?:)|\s+preprint\b)", re.I)
 EFFORT, MAX_TOKENS = "low", 8192
 
 SAME = """A library of paper reviews keeps one page per concept. Below is a concept and passages from papers (or from the
@@ -97,9 +98,13 @@ def passages(pattern, pages, post):
     inside a link."""
     out = []
     for where, text in [*((f"page {i}", p) for i, p in enumerate(without_references(pages), 1)), ("post", post)]:
-        last, addresses = -1, [a.span() for a in ADDRESS.finditer(text)]
+        last, addresses = -1, None
         for m in pattern.finditer(text):
-            if m.start() < last or any(a <= m.start() < b for a, b in addresses):
+            if m.start() < last:
+                continue
+            if addresses is None:
+                addresses = [a.span() for a in ADDRESS.finditer(text)]
+            if any(a <= m.start() < b for a, b in addresses):
                 continue
             last = m.end() + AROUND
             out.append(f"[{where}] …{' '.join(text[max(0, m.start() - AROUND):last].split())}…")
