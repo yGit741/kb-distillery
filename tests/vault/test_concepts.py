@@ -78,6 +78,18 @@ def test_merge_moves_names_and_mentions():
     ("SONAR", "SONAR (Sentence-level multimOdal and laNguage-Agnostic Representations) is a model.", []),
     ("BIRD", "BIRD (a BenchMark from a large lab) is a benchmark.", ["BIRD"]),
     ("LLM", "LLM (LLMs are big) is a model.", ["LLM"]),
+    ("YaRN", "YaRN (Yet another RoPE extensioN method) extends a context window.", []),
+    ("YaRN", "YaRN (a RoPE method) extends a context window.", ["YaRN"]),
+    ("MOSES", "MOSES (Molecular Sets) is a benchmark.", []),
+    ("MOSES", "MOSES (Molecular Data) is a benchmark.", ["MOSES"]),
+    ("HiPPO-LegS (scaled memory)", "HiPPO-LegS (scaled memory) (High-order Polynomial Projection Operators) is a memory.", []),
+    ("HiPPO-LegS (scaled memory)", "HiPPO-LegS (scaled memory) is a memory.", ["HiPPO"]),
+    ("MOSES", "MOSES (model sets) is a benchmark.", ["MOSES"]),
+    ("MOSES", "We study model scores (MOSES) here.", ["MOSES"]),
+    ("DiT", "DiT (diffusion model in PyTorch) is a method.", ["DiT"]),
+    ("SAM", "SAM (segmentation approach by DeepMind) is a method.", ["SAM"]),
+    ("SLiC (Sequence Likelihood Calibration)", "SLiC (Sequence Likelihood Calibration) is a method.", []),
+    ("SLiC (Sequence Likelihood Calibration)", "SLiC (Sequence Likelihood Calibration) (a training method) is used.", []),
 ])
 def test_acronyms_a_first_sentence_leaves_unexplained(title, text, missing):
     assert acronyms.unexplained(title, text) == missing

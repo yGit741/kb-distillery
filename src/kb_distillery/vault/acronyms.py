@@ -40,34 +40,38 @@ def _in_brackets(acronym, sentence):
     for m in re.finditer(r"\(([^()]*)\)", sentence):
         before = [w.lower() for w in _CAPS.findall(sentence[:m.start()])][-12:]
         inside = [w.lower() for w in _CAPS.findall(m.group(1))]
-        name = acronym.lower()
+        name, named = acronym.lower(), False
         if name in inside and len(inside) <= 3:
             longs = [before[i:] for i in range(len(before))]
         elif name in before[-3:]:
             if _marked(m.group(1), name):
                 return True
             longs = [inside[i:] for i in range(len(inside)) if all(w in _SKIP for w in inside[:i])]
+            named = all(w[0].isupper() for w in _CAPS.findall(m.group(1)) if w.lower() not in _SKIP)
         else:
             continue
         if name[0] == "x":
             longs = [[_X.sub("x", w) for w in words] for words in longs]
         for words in longs:
-            if len([w for w in words if w not in _SKIP]) >= 2 and words[0][0] == name[0] and _spells_loosely(words, name):
+            if len([w for w in words if w not in _SKIP]) >= 2 and words[0][0] == name[0] and _spells_loosely(words, name, named):
                 return True
     return False
 
 
 def _marked(long, letters):
-    """Do capitals inside the words mark where the letters come from (`BIg Bench for LaRge-scale Database` -> bird)?"""
+    """Do capitals inside the words mark where the letters come from (`BIg Bench for LaRge-scale Database` -> bird)?
+    In a name that starts with a capital, so does the start of a word (`Yet another RoPE extensioN method` -> yarn)."""
     long = re.sub(rf"\b{re.escape(letters)}s?\b", "", long, flags=re.I).strip()        # the acronym itself explains nothing
     if not re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]", long):
         return False
-    caps = iter(c.lower() for c in long if c.isupper())
+    caps = iter(m.group().lower() for m in re.finditer(r"[A-Z]|\b[a-z]" if long[0].isupper() else "[A-Z]", long))
     return long[0].lower() == letters[0] and all(c in caps for c in letters)
 
 
-def _spells_loosely(words, letters):
-    """Are the letters in these words in order, at least half of them at the start of a word?"""
+def _spells_loosely(words, letters, named=False):
+    """Are the letters in these words in order, at least half of them at the start of a word, or, in a name written
+    in capitals (`named`), with every word but the small ones giving its start (`Molecular Sets` -> moses)?"""
+    full = len([w for w in words if w not in _SKIP])
     best = {(0, 0)}                                    # (letters found, of them at a word's start)
     for w in words:
         new = set(best)
@@ -80,7 +84,7 @@ def _spells_loosely(words, letters):
                 n, at = n + 1, k + 1
                 new.add((n, s))
         best = new
-    return any(n == len(letters) and s * 2 >= len(letters) for n, s in best)
+    return any(n == len(letters) and (s * 2 >= len(letters) or named and s >= full) for n, s in best)
 
 
 def first_sentence(text):
@@ -98,5 +102,7 @@ def unexplained(title, text):
     own = {a.lower() for a in acr} | {a.lower() + "s" for a in acr}
     words = [w.lower() for w in _CAPS.findall(sentence)]
     words = [w for w in words if w not in own]
+    short = re.sub(r"\s*\([^()]*\)$", "", title or "")
+    bare = sentence.replace(f"{title} (", f"{short} (", 1)              # `HiPPO-LegS (scaled memory) (High-order ...)`
     return [a for a in acr if not any(words[i] not in _SKIP and _spells(words[i:], a.lower()) for i in range(len(words)))
-            and not _in_brackets(a, sentence)]
+            and not _in_brackets(a, sentence) and not _in_brackets(a, bare)]
