@@ -268,8 +268,13 @@ def test_links_are_opened_matched_and_labelled():
                                                      ("Dataset", "https://huggingface.co/datasets/octocat/gsm8k")]
     assert "unofficial" in got[1]["note"] and got[0]["note"] == "Training Verifiers"
     pages["https://github.com/octocat/grade-school"] = ("GitHub - octocat/grade-school", "")
-    got = _find(pages, {"code": ["https://github.com/octocat/grade-school"]})
-    assert got[1]["url"].endswith("grade-school") and "unofficial" not in got[1]["note"]
+    got = _find(pages, {"code": ["https://github.com/octocat/grade-school"], "datasets": ["octocat/gsm8k"]})
+    assert got[1]["url"].endswith("grade-school") and "unofficial" not in got[1]["note"]      # its owner uploaded the dataset
+    pages["https://github.com/hubot/course"] = ("GitHub - hubot/course: final project", "")
+    got = _find(pages, {"code": ["https://github.com/hubot/course"], "datasets": ["octocat/gsm8k"]})
+    assert not any("course" in x["url"] for x in got)
+    pages["https://github.com/hubot/course"] = ("GitHub - hubot/course: Training Verifiers | 2021", "")
+    assert any("course" in x["url"] for x in _find(pages, {"code": ["https://github.com/hubot/course"]}))
 
 
 @pytest.mark.parametrize("title, about, ok", [
@@ -482,6 +487,21 @@ def test_the_work_two_papers_cite_after_a_name_is_its_original_paper():
                                   records=lambda _c: {"datasets": ["octocat/gsm8k"]}, citing=[by_name, by_number])
     assert [x["label"] for x in find()] == ["Original paper", "Dataset"]
     assert find(resource="model") == []                      # a model's paper has its name in the title
+
+
+@pytest.mark.parametrize("cite, refs, number", [
+    ("MATH (Hendrycks et al., 2021b)", "Dan Hendrycks, A B. MMLU. arXiv:2009.03300, 2021a.\nDan Hendrycks, C D. MATH. arXiv:2103.03874, 2021b.", "2103.03874"),
+    ("MATH (Hendrycks et al., 2021)", "Dan Hendrycks, A B. MMLU. arXiv:2009.03300, 2021.\nDan Hendrycks, C D. MATH. arXiv:2103.03874, 2021.", ""),
+    ("MATH (Li et al., 2023)", "Li, A. Old. arXiv:2201.00001, 2022.\nLi, B. Right. arXiv:2305.00002, 2023.", "2305.00002"),
+    ("MATH (Li et al., 2023)", "Li, A. In a venue, 2023.\nRoe, B. Other. arXiv:2305.00002, 2023.", ""),
+    ("MATH (Li et al., 2023)", "Li, A. 2023. A title. arXiv:2305.00003.\nRoe, B. Other. arXiv:2305.00002, 2023.", "2305.00003"),
+    ("MATH (Li et al., 2023)", "Roe, B., and\nLi, C. Other. arXiv:2305.00002, 2023.", ""),
+    ("GSM8K and MATH [1, 2]", "[1] A. One. arXiv:2305.00001\n[2] B. Two. arXiv:2305.00002", ""),
+    ("GSM8K and MATH (Li et al., 2023; Roe et al., 2023)", "Li, A. 2023. A title. arXiv:2305.00003.", ""),
+    ("MATH [2]", "[1] A. One. arXiv:2305.00001\n[2] B. Two. In a venue.\n[3] C. Three. arXiv:2305.00003", "")])
+def test_an_unclear_citation_gives_no_vote(cite, refs, number):
+    got = concept_links.cited(concept_round.name_pattern(["MATH"]), [_citing(cite, refs)] * 2)
+    assert got == (f"https://arxiv.org/abs/{number}" if number else "")
 
 
 @pytest.mark.parametrize("name, title, ok", [("GPT", "GPT-4 Technical Report", False), ("Mixtral", "Mixtral of Experts", True),

@@ -291,7 +291,11 @@ def _find_links(led, slug, mat, reviews, texts):
     naming = [m["review"] for m in led.of(slug) if m["review"] in reviews][:MAX_CITING] if c.get("type") == "resource" and not first else []
     for r in naming:
         if r not in texts:
-            texts[r] = concept_round.texts_of(reviews[r], paths.ROOT)[0]
+            try:
+                texts[r] = concept_round.texts_of(reviews[r], paths.ROOT)[0]
+            except (OSError, ValueError, RuntimeError) as e:      # the pages are written already: only this vote is lost
+                print(f"concepts: {r} could not be read for its references ({e})", file=sys.stderr)
+                texts[r] = []
     citing = [texts[r] for r in naming]
     return concept_links.find(c, names, pattern, [x["pages"] for x in mat.values()], [m["source"] for m in first], was=c.get("links") or [], citing=citing,
                               own_papers=[mat[m["review"]]["pages"] for m in first]) if pattern else None
