@@ -157,6 +157,8 @@ class Ledger:
         self.add_concept(new, {k: v for k, v in gone.items() if rename or k != "variant_of"})
         if rename:
             self.concepts[new].update({k: gone[k] for k in WRITTEN_KEYS if gone.get(k)})
+        if gone.get("refused"):                                # links taken out by hand stay out
+            self.concepts[new]["refused"] = sorted({*gone["refused"], *(self.concepts[new].get("refused") or [])})
         for (c, r) in [k for k in self.mentions if k[0] == old]:
             m = self.mentions.pop((c, r))
             have = self.mentions.get((new, r))

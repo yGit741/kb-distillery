@@ -519,11 +519,24 @@ def test_a_link_stays_without_a_paper_that_prints_it_and_a_refused_one_never_com
     assert [x["url"] for x in _find(pages, {}, papers=(), was=was)] == [code]           # asked again, and refuted
     pages[url] = ("Training Verifiers", "We introduce GSM8K, a dataset.")
     look = concept_round.name_pattern(["GSM8K"])
-    concept = {"type": "resource", "name": "GSM8K", "refused": [url, code]}
+    concept = {"type": "resource", "name": "GSM8K", "refused": ["https://arxiv.org/pdf/2110.14168v2", "https://github.com/Octocat/GSM8K/"]}
     cites = [_citing("On GSM8K (Cobbe et al., 2021).", COBBE)] * 2
     assert concept_links.find(concept, ["GSM8K"], look, [PAPER], own=["arxiv:2110.14168"], get=_web(pages), records=lambda _c: {"code": [code]},
                               was=was, citing=cites) == []
     assert concept_links.find(concept, ["GSM8K"], look, [PAPER], get=_web({}), records=lambda _c: {}, was=was) == []       # nor when offline
+    led = concepts.Ledger()
+    for slug, row in (("gsm8k", concept), ("gsm", {"type": "resource", "name": "GSM", "refused": ["https://x.org"]})):
+        led.add_concept(slug, row)
+        led.concepts[slug]["refused"] = row["refused"]
+    before = concept_write.fingerprint(led, "gsm", {})
+    led.merge("gsm8k", "gsm")
+    assert len(led.concepts["gsm"]["refused"]) == 3 and concept_write.fingerprint(led, "gsm", {}) != before
+
+
+def test_an_old_paper_out_of_reach_does_not_replace_a_proven_one():
+    right = "https://arxiv.org/abs/2110.14168"
+    was = [{"label": "Original paper", "url": "https://arxiv.org/abs/2010.00747", "note": "x"}]
+    assert [x["url"] for x in _find({right: ("Training Verifiers", "We introduce GSM8K, a dataset.")}, {}, was=was)] == [right]
 
 
 def test_a_kept_merge_turns_round_when_the_other_name_got_the_page(lab):
