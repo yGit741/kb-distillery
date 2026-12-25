@@ -9,6 +9,7 @@ import html
 import http.client
 import re
 import sys
+import time
 import urllib.error
 from urllib.parse import urlparse
 
@@ -21,6 +22,7 @@ MAX_OPEN = 15                       # candidates opened per concept
 PAGE_BYTES = 600_000
 NEAR = 260                          # characters between the name and an address printed with it
 TIMEOUT_S = 20
+BUSY_S = 60                         # the longest wait for a site that answers "too many requests", then one more try
 URL = re.compile(r"(?:https?://|(?<![\w./@])(?=(?:www\.)?(?:github\.com|huggingface\.co)/))[^\s<>\"'{}|\\^`\])]+", re.I)
 ARXIV = re.compile(r"(?:arxiv[:.\s]*(?:org/(?:abs|pdf)/)?|abs/)\s*(\d{4}\.\d{4,5})", re.I)
 # "we introduce GSM8K, a dataset": the verb, at most five words, the name, and then no further noun. "We present X, a
@@ -101,8 +103,16 @@ def kind_of(url):
 
 def open_page(url, get=None, failed=None):
     """{title, about} of a page that answered, None when it did not (in `failed` unless it is gone for good). `get(url)` → (bytes, type, final url)."""
+    get = get or (lambda u: net.public_get(u, PAGE_BYTES, timeout=TIMEOUT_S, cut=True))
     try:
-        data, ctype, final = (get or (lambda u: net.public_get(u, PAGE_BYTES, timeout=TIMEOUT_S, cut=True)))(url)
+        try:
+            data, ctype, final = get(url)
+        except urllib.error.HTTPError as e:
+            if e.code != 429:
+                raise
+            after = str((e.headers or {}).get("Retry-After") or "")
+            time.sleep(min(int(after) if after.isdigit() else BUSY_S, BUSY_S))
+            data, ctype, final = get(url)
     except (net.FetchRefused, urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         if failed is not None and getattr(e, "code", getattr(e, "status", None)) not in (404, 410):
             failed.add(url)
@@ -193,6 +203,8 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
         if not kind or url in seen or opened >= MAX_OPEN:
             return None
         seen.add(url)
+        if not given and kind in ("dataset", "model", "code") and not _named_in(pattern_own, names, url, None, kind, resource):
+            return None                                     # its address decides: a paper's record can list dozens of others
         opened += 1
         page = open_page(url, get, failed)
         if page is None or not (given or _named_in(pattern_own, names, url, page, kind, resource)

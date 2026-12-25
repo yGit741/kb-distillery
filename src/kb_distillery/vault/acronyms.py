@@ -44,6 +44,8 @@ def _in_brackets(acronym, sentence):
         if name in inside and len(inside) <= 3:
             longs = [before[i:] for i in range(len(before))]
         elif name in before[-3:]:
+            if _marked(m.group(1), name):
+                return True
             longs = [inside[i:] for i in range(len(inside)) if all(w in _SKIP for w in inside[:i])]
         else:
             continue
@@ -53,6 +55,14 @@ def _in_brackets(acronym, sentence):
             if len([w for w in words if w not in _SKIP]) >= 2 and words[0][0] == name[0] and _spells_loosely(words, name):
                 return True
     return False
+
+
+def _marked(long, letters):
+    """Do capitals inside the words mark where the letters come from (`BIg Bench for LaRge-scale Database` -> bird)?"""
+    if not re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]", long):
+        return False
+    caps = iter(c.lower() for c in long if c.isupper())
+    return long[0].lower() == letters[0] and all(c in caps for c in letters)
 
 
 def _spells_loosely(words, letters):
