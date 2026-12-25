@@ -198,7 +198,7 @@ def test_a_quote_cut_inside_a_word_or_without_the_concept_does_not_count(two):
 
 
 def test_a_short_name_is_not_an_ordinary_word():
-    led = _ledger(a=("idea", "Quality measure", "It gives each image a score."), s=("idea", "SCoRe", "Trains a model to fix its answers."),
+    led = _ledger(a=("idea", "Quality measure", "It gives each image a score, and scores add up."), s=("idea", "SCoRe", "Trains a model to fix its answers."),
                   b=("idea", "Second try", "Like SCoRe, but offline."))
     got = concept_relations.pairs(led, {"a": "", "s": "", "b": ""})
     assert got.get(("b", "s")) == "named" and got.get(("a", "s")) != "named"

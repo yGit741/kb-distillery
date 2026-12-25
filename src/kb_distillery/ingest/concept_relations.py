@@ -92,7 +92,7 @@ def named(slug, concept, pattern, text):
     """Where a text names a concept. An ordinary word in small letters is not a short name that has more than one capital:
     "score" is not SCoRe, "stop" not StoP."""
     odd = {w.lower() for n in names_of(slug, concept) for w in re.findall(r"\w+", n) if len(w) <= 6 and sum(c.isupper() for c in w) > 1}
-    return [m for m in pattern.finditer(text) if not (m.group().islower() and m.group() in odd)] if pattern else []
+    return [m for m in pattern.finditer(text) if not (m.group().islower() and {m.group(), m.group().removesuffix("s")} & odd)] if pattern else []
 
 
 def last_object(text, field):
