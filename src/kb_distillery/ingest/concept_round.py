@@ -370,7 +370,7 @@ def apply(accept="", reject=""):
             left.append(x)
         elif a != b:
             reviews += [m["review"] for m in led.of(a)]
-            touched += [b, led.concepts[a].get("variant_of")]
+            touched += [b, *sorted(led.neighbours(a))]
             apart = {*(led.concepts[a].get("apart") or []), *(led.concepts[b].get("apart") or [])} - {a, b}
             led.merge(a, b)
             if apart:
@@ -385,8 +385,11 @@ def apply(accept="", reject=""):
         elif x["id"] not in yes:
             left.append(x)
         else:
+            near = led.neighbours(x["concept"])
+            for other in near:                                      # judged of both meanings at once: to be judged again
+                led.unjudge(x["concept"], other)
             new = _split(led, x, titles)
-            touched += new
+            touched += [*new, *near]
             reviews += [m["review"] for s in new for m in led.of(s)]
     touched = [c for c in dict.fromkeys(touched) if c]
     reviews += led.settle_introduced([c for c in touched if c in led.concepts])

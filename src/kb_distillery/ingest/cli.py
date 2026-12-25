@@ -285,14 +285,16 @@ def main(argv=None):
     ca = ccs.add_parser("apply", help="record what recheck found, and the merges and splits you accept")
     ca.add_argument("--accept", default="", metavar="IDS", help="merges and splits to apply, e.g. g3,s5")
     ca.add_argument("--reject", default="", metavar="IDS", help="ids to refuse; a refused merge or split is not proposed again")
+    ce = ccs.add_parser("relations", help="judge how the concepts with a page are related: variant of, uses, helps answer")
+    ce.add_argument("--judge-only", action="store_true", help="keep the answers, change no page yet; the next run records them")
     cw = ccs.add_parser("write", help="write the text of the concept pages whose main references changed")
     cw.add_argument("slugs", nargs="*", help="only these pages")
     cw.add_argument("--force", action="store_true", help="also pages that are up to date or were changed by hand")
     cw.add_argument("--no-links", action="store_true", help="do not look for outside links (opens public web pages)")
     ccs.add_parser("labels", help="list the labels digests set aside for coloring and filters, with how many reviews have each")
-    for x in (cr, cw):
+    for x in (cr, ce, cw):
         _add_llm_flags(x, default_model="standard")
-        x.add_argument("--limit", type=int, default=None, metavar="N", help="at most N model calls (write: N pages)")
+        x.add_argument("--limit", type=int, default=None, metavar="N", help="at most N model calls (write: N pages; relations: N pairs)")
         x.add_argument("--dry-run", action="store_true", help="print the number of model calls and stop")
 
     m = sub.add_parser("map", help="build plan.json from claims")
@@ -464,6 +466,9 @@ def main(argv=None):
             return concept_round.recheck(args.backend, args.model, args.limit, args.dry_run)
         if args.cc_cmd == "apply":
             return concept_round.apply(args.accept, args.reject)
+        if args.cc_cmd == "relations":
+            from . import concept_relations
+            return concept_relations.relate(args.backend, args.model, args.limit, args.judge_only, args.dry_run)
         return concept_write.write(args.slugs, args.backend, args.model, args.limit, args.force, not args.no_links, args.dry_run)
     if args.cmd == "map":
         map.run_map(args.session)

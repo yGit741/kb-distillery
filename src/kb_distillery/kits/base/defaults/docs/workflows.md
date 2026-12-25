@@ -133,7 +133,7 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
   that meets the bar writes the page with all references so far and adds the link to the earlier reviews. The fill
   prompt lists the waiting names too, so a later review reuses them.
 - **Concept page.** An opening paragraph, one block by type (formula or figure, question, example and scoring), then
-  "Main references" (one line, an exact quote and its page), "Also mentioned in" (one line) and "Variants". These
+  "Main references" (one line, an exact quote and its page), "Also mentioned in" (one line) and "Related concepts". These
   reference sections are written again from the ledger at every digest; edit the rest of the page freely.
 - **Writing the pages.** A new page opens with the short definition from the digest. `ingest concepts write` replaces it
   with a paragraph of 4 or 5 sentences and the block of the type, from the references and the passages of their papers.
@@ -150,6 +150,14 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
   meanings) in `.local/concepts/proposal.json`. `ingest concepts apply` records the mentions it found and creates the pages
   that now meet the bar; merges and splits need `--accept g3,s5`, and `--reject` remembers a no. When both concepts have a
   page, merge the pages by hand and add a line to `meta/aliases.tsv`.
+- **Relations between concepts.** Then `ingest concepts relations` judges how the concepts with a page are related: one is a
+  *variant of* the other, *uses* it (does not work without it), or *helps answer* a question. It looks at concepts that
+  share 2 reviews, a question and the concepts of its reviews, one that names the other in its definition, close
+  definitions, and every variant a digest named; `--dry-run` prints how many pairs. A relation needs two answers that
+  agree and a quote that a paper holds. It goes into the ledger (`relations` of the concept), onto both pages and into the
+  graph. Every answer, "none" too, is kept in `.local/concepts/relations.json`: a stopped run goes on where it was, and
+  a pair is judged again only when a name, type or definition changes. `--judge-only` changes no page yet. Pairs with a resource are left out,
+  except variants. Billing: `--backend subscription|api|batch` as everywhere, about 2 calls a pair.
 - **Review page.** A summary, the reviewer's take, how it works, what it found (one table, one figure), limits,
   connected pages (then the names without a page) and links printed in the paper; about 400 words before the connected
   pages. A paper that was reviewed twice has one row (the paper, then both posts) and one page, with both numbers in its title.
@@ -159,7 +167,8 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
 - **Graph.** It opens on the reviews with the ideas and questions they share, colored by area; the other types (resources,
   math tools, area pages) are one click away in the type bar. A line joins a review and a concept only for a main
   reference; a passing mention stays a link on the pages, and counts as one in
-  page degrees, queries and publishing (kind `mention` in the graph data).
+  page degrees, queries and publishing (kind `mention` in the graph data). Hovering a line says what it stands
+  for: uses, introduces, helps answer, is a variant of.
 - **Checks.** A quote must be in the paper's text, else the mention counts as passing; a passing mention must be named
   in the post or in the paper outside its reference list; a link must be printed in the paper. Lint warns when a concept page's title holds an
   acronym that its first sentence does not spell out.

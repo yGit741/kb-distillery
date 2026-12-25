@@ -29,6 +29,9 @@ export function lightable(l: Pick<SimLink, "kind">, hidden: ReadonlySet<string>)
 }
 
 const human = (s: string) => s.replace(/[_-]+/g, " ").trim();
+/** Relations whose stored name does not read as a sentence from source to target. */
+const REL_WORDS: Readonly<Record<string, string>> = { addresses: "helps answer", "variant-of": "is a variant of" };
+const relWord = (rel: string) => REL_WORDS[rel] ?? human(rel);
 
 /** The words written on a lit edge: what the link says, read from its source to its target. */
 export function edgeWord(l: Pick<SimLink, "kind" | "shared" | "rel">): string {
@@ -36,7 +39,7 @@ export function edgeWord(l: Pick<SimLink, "kind" | "shared" | "rel">): string {
     case "cites":
       return "cites";
     case "wikilink":
-      return "links to";
+      return l.rel ? relWord(l.rel) : "links to";
     case "book":
       return "part of";
     case "shared": {
@@ -44,14 +47,14 @@ export function edgeWord(l: Pick<SimLink, "kind" | "shared" | "rel">): string {
       return `${n} shared source${n === 1 ? "" : "s"}`;
     }
     case "related":
-      return l.rel ? human(l.rel) : "related to";
+      return l.rel ? relWord(l.rel) : "related to";
     default:
       return human(l.kind);
   }
 }
 
-/** Every kind reads one way, with an arrow at its target, except shared sources, which join two pages both ways. */
-export const directed = (l: Pick<SimLink, "kind">): boolean => l.kind !== "shared";
+/** Every kind reads one way, with an arrow at its target, except shared sources and a contradiction, which join two pages both ways. */
+export const directed = (l: Pick<SimLink, "kind" | "rel">): boolean => l.kind !== "shared" && l.rel !== "contradicts";
 
 type Ends = readonly [string, string];
 

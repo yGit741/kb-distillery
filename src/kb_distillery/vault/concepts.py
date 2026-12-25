@@ -87,6 +87,10 @@ class Ledger:
     def by_review(self, review):
         return {c: m for (c, r), m in self.mentions.items() if r == review}
 
+    def numbers(self):
+        """{review: its number}"""
+        return {r: m["number"] for (_c, r), m in self.mentions.items() if m.get("number")}
+
     def find(self, name, ctype=None):
         """The slug of a concept known by this name or another of its names; None when no concept, or more than one,
         fits. `ctype` narrows the search: the same name may stand for a method and for a benchmark."""
@@ -113,7 +117,48 @@ class Ledger:
             return len({paper(m) for m in rows if m.get("role") == "main"}) >= MATH_TOOL_USES
         return True
 
+    def links(self, slug):
+        """[{to, kind, ...}] the relations this concept states: the judged ones, and the base its first digest gave it as long
+        as nothing between the two was judged."""
+        c = self.concepts.get(slug) or {}
+        rows = [r for r in c.get("relations") or [] if r.get("to") in self.concepts]
+        base = c.get("variant_of")
+        if base and base != slug and base not in {r["to"] for r in rows}:
+            rows = [{"to": base, "kind": "variant-of"}, *rows]
+        return rows
+
+    def linked_from(self, slug):
+        """[(concept, its relation to `slug`)], by concept."""
+        return [(s, r) for s in sorted(self.concepts) for r in self.links(s) if r["to"] == slug]
+
+    def neighbours(self, slug):
+        """The concepts joined to this one by a relation, in either direction."""
+        return {r["to"] for r in self.links(slug)} | {s for s, _r in self.linked_from(slug)}
+
     # ---- writing ----
+
+    def _set_relations(self, slug, rows):
+        if rows:
+            self.concepts[slug]["relations"] = rows
+        else:
+            self.concepts[slug].pop("relations", None)
+
+    def unjudge(self, a, b):
+        """Forget what was judged between two concepts."""
+        for s, other in ((a, b), (b, a)):
+            if (self.concepts.get(s) or {}).get("relations"):
+                self._set_relations(s, [r for r in self.concepts[s]["relations"] if r["to"] != other])
+
+    def judge(self, a, b, found=None):
+        """Between these two concepts holds `found` ({from, to, kind, why, review, quote, page}) or nothing: it replaces
+        every earlier relation of the two, the base a digest gave included."""
+        self.unjudge(a, b)
+        for s, other in ((a, b), (b, a)):
+            if (self.concepts.get(s) or {}).get("variant_of") == other:
+                del self.concepts[s]["variant_of"]
+        if found:
+            rows = [*(self.concepts[found["from"]].get("relations") or []), {k: v for k, v in found.items() if k != "from"}]
+            self._set_relations(found["from"], sorted(rows, key=lambda r: (r["kind"], r["to"])))
 
     def drop_review(self, review):
         """Forget what a review said (it is digested again, or gone) -> the slugs it had named."""
@@ -153,10 +198,13 @@ class Ledger:
         if old == new or old not in self.concepts:
             return
         rename = new not in self.concepts                      # nothing to merge with: it keeps its base
+        merged = 0 if rename else 1 + (self.concepts[new].get("merged") or 0) + (self.concepts[old].get("merged") or 0)
         gone = self.concepts.pop(old)
         self.add_concept(new, {k: v for k, v in gone.items() if rename or k != "variant_of"})
         if rename:
             self.concepts[new].update({k: gone[k] for k in WRITTEN_KEYS if gone.get(k)})
+        if merged:                                             # what was judged of `new` before did not know `old`
+            self.concepts[new]["merged"] = merged
         if gone.get("refused"):                                # links taken out by hand stay out
             self.concepts[new]["refused"] = sorted({*gone["refused"], *(self.concepts[new].get("refused") or [])})
         for (c, r) in [k for k in self.mentions if k[0] == old]:
@@ -164,9 +212,16 @@ class Ledger:
             have = self.mentions.get((new, r))
             if have is None or (have.get("role") != "main" and m.get("role") == "main"):
                 self.mentions[(new, r)] = m
-        for c in self.concepts.values():
+        for s, c in self.concepts.items():
             if c.get("variant_of") == old:
                 c["variant_of"] = new
+            rows, seen = [], set()
+            for r in [*(c.get("relations") or []), *((gone.get("relations") or []) if s == new else [])]:
+                r = {**r, "to": new} if r["to"] == old else r
+                if r["to"] != s and r["to"] not in seen:
+                    seen.add(r["to"])
+                    rows.append(r)
+            self._set_relations(s, rows)
         if (self.concepts.get(new) or {}).get("variant_of") == new:
             del self.concepts[new]["variant_of"]
 
@@ -190,6 +245,9 @@ class Ledger:
         """A review page was renamed: its mentions follow it, unless the new page already has its own."""
         for (c, r) in [k for k in self.mentions if k[1] == old]:
             self.mentions.setdefault((c, new), self.mentions.pop((c, r)))
+        for s, c in self.concepts.items():
+            if c.get("relations"):
+                self._set_relations(s, [{**x, "review": new} if x.get("review") == old else x for x in c["relations"]])
 
     def also_as(self, old, new):
         """Know concept `old` under `new` as well: for telling the lines written from this ledger, whose links a merge
