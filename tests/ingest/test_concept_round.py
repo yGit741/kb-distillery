@@ -146,6 +146,16 @@ def test_a_work_only_cited_in_the_references_is_no_mention():
     assert len(found) == 1 and found[0].startswith("[page 2]") and "again" not in found[0]
 
 
+def test_a_name_inside_a_link_is_no_mention():
+    look = name_pattern(["arXiv"])
+    links = ("arXiv:2005.10242v10 [cs.LG] 7 Nov 2022. Paper: https://arxiv.org/abs/2005.10242 (or arxiv.org/pdf/2005.10242). "
+             "J. Doe. Some work. arXiv preprint, 2020.")
+    assert concept_round.passages(look, [links], "See https://arxiv.org/abs/2005.10242.") == []
+    found = concept_round.passages(look, [links + " We train on 1.7 million arXiv articles."], "")
+    assert len(found) == 1 and "million arXiv articles" in found[0]
+    assert len(concept_round.passages(name_pattern(["Llama"]), ["Llama is at github.com/meta/llama and we tune Llama."], "")) == 1
+
+
 def test_a_long_caption_is_cut_to_its_first_sentence():
     long = "Figure 6: Trends of the model on tests, e.g. AMC. The darker lines are smoothed using a sliding window whose size is five percent of all of the steps taken in training."
     assert review.short_caption(long) == "Figure 6: Trends of the model on tests, e.g. AMC."

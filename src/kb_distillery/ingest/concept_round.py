@@ -30,6 +30,8 @@ AROUND = 220                 # characters of the text shown on each side of a hi
 MAX_HITS = 3                 # passages shown per review
 MAX_REVIEWS = 25             # reviews per request
 GROUP = 90                   # concepts compared in one request
+# A link, or a paper's number on arXiv: a name inside it says where something is kept, not that the paper deals with it.
+ADDRESS = re.compile(r"(?:https?://|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,6}/\S+|\barXiv(?:\s*:\s*\S+|\s+preprint\b)", re.I)
 EFFORT, MAX_TOKENS = "low", 8192
 
 SAME = """A library of paper reviews keeps one page per concept. Below is a concept and passages from papers (or from the
@@ -45,7 +47,8 @@ with the concept or says about it, from the passages only>", "main": true or fal
 "quote": "<for main only: 6 to 30 words copied exactly from a passage>"}}]}}. `main` means that the paper explains,
 changes, tests or depends on the concept, and false when it only names it, also as a baseline or a setting.
 `introduces` means that THIS paper proposed the concept first, and a passage says so. Leave out every paper that means something else, that only cites
-a work with the name in its title, or where you cannot tell.
+a work with the name in its title, that only links to something kept there or gives its number, as on arXiv, or where
+you cannot tell.
 
 {passages}"""
 
@@ -90,12 +93,13 @@ def texts_of(raws, root=None):
 
 
 def passages(pattern, pages, post):
-    """Up to MAX_HITS stretches of text around the name, `[page N]` or `[post]` before each, none from the references."""
+    """Up to MAX_HITS stretches of text around the name, `[page N]` or `[post]` before each, none from the references or from
+    inside a link."""
     out = []
     for where, text in [*((f"page {i}", p) for i, p in enumerate(without_references(pages), 1)), ("post", post)]:
-        last = -1
+        last, addresses = -1, [a.span() for a in ADDRESS.finditer(text)]
         for m in pattern.finditer(text):
-            if m.start() < last:
+            if m.start() < last or any(a <= m.start() < b for a, b in addresses):
                 continue
             last = m.end() + AROUND
             out.append(f"[{where}] …{' '.join(text[max(0, m.start() - AROUND):last].split())}…")
