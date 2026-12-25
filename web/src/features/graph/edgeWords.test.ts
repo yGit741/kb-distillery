@@ -16,6 +16,11 @@ describe("wordedEdges", () => {
     expect(wordedEdges([link(1, "wikilink"), link(2, "wikilink")], none)).toEqual([]);
   });
 
+  it("words only the page links that stand for a relation", () => {
+    const links = [link(1, "wikilink", "uses"), link(2, "wikilink")];
+    expect(wordedEdges(links, none).map((l) => l.rel)).toEqual(["uses"]);
+  });
+
   it("words nothing on a dense graph", () => {
     const links = Array.from({ length: MAX_WORDED_EDGES + 1 }, (_, i) => link(i, i % 2 ? "wikilink" : "shared"));
     expect(wordedEdges(links, none)).toEqual([]);

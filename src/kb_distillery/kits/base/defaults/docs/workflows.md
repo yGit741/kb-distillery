@@ -157,7 +157,7 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
   agree and a quote that a paper holds. It goes into the ledger (`relations` of the concept), onto both pages and into the
   graph. Every answer, "none" too, is kept in `.local/concepts/relations.json`: a stopped run goes on where it was, and
   a pair is judged again only when a name, type or definition changes. `--judge-only` changes no page yet. Pairs with a resource are left out,
-  except variants. Billing: `--backend subscription|api|batch` as everywhere, about 1.5 calls a pair.
+  except variants. Billing: `--backend subscription|api|batch` as everywhere, about 2 calls a pair.
 - **Review page.** A summary, the reviewer's take, how it works, what it found (one table, one figure), limits,
   connected pages (then the names without a page) and links printed in the paper; about 400 words before the connected
   pages. A paper that was reviewed twice has one row (the paper, then both posts) and one page, with both numbers in its title.

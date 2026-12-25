@@ -16,6 +16,8 @@ export interface GLink {
   /** the typed relation this link stands for: one drawn by itself (./storyEdges), or the one the two linked pages
    * state (`withRelations`); the words on the lit edge (./edgeSelect) */
   rel?: string;
+  /** drawn once for a link in each direction (`withRelations`): it still weighs as two (./graphData `edgeWeights`) */
+  both?: true;
   /** pile links: source files behind the edge */
   count?: number;
 }
@@ -131,14 +133,17 @@ export function withRelations(links: readonly GLink[], relations: readonly GRela
   const stated = new Map<string, GRelation>();
   for (const r of relations ?? []) if (r.origin === "stored" && !stated.has(`${r.source}|${r.target}`)) stated.set(`${r.source}|${r.target}`, r);
   if (!stated.size) return [...links];
-  const drawn = new Set<GRelation>();
+  const drawn = new Map<GRelation, GLink>();
   const out: GLink[] = [];
   for (const l of links) {
     const r = l.kind === "book" ? undefined : (stated.get(`${l.source}|${l.target}`) ?? stated.get(`${l.target}|${l.source}`));
+    const first = r && drawn.get(r);
     if (!r) out.push(l);
-    else if (!drawn.has(r)) {
-      drawn.add(r);
-      out.push({ ...l, source: r.source, target: r.target, rel: r.kind });
+    else if (first) first.both = true;
+    else {
+      const link: GLink = { ...l, source: r.source, target: r.target, rel: r.kind };
+      drawn.set(r, link);
+      out.push(link);
     }
   }
   return out;

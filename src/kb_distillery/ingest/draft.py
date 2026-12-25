@@ -358,7 +358,7 @@ def _draft_review(sha, session, sdir, claims, plan, rconf):
     renamed, moved, merged = ledger_mod.aliases(ROOT), [], []
     for old, new in renamed.items():                            # a page renamed or merged by hand since
         if old in led.concepts and old != new and new in have:
-            merged += [new, led.concepts[old].get("variant_of")]
+            merged += [new, *sorted(led.neighbours(old))]
             led.merge(old, new)
             before.also_as(old, new)
         elif old not in titles and new in titles and led.by_review(old):

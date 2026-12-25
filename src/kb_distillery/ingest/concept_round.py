@@ -370,7 +370,7 @@ def apply(accept="", reject=""):
             left.append(x)
         elif a != b:
             reviews += [m["review"] for m in led.of(a)]
-            touched += [b, led.concepts[a].get("variant_of")]
+            touched += [b, *sorted(led.neighbours(a))]
             apart = {*(led.concepts[a].get("apart") or []), *(led.concepts[b].get("apart") or [])} - {a, b}
             led.merge(a, b)
             if apart:

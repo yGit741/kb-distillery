@@ -53,8 +53,8 @@ export function edgeWord(l: Pick<SimLink, "kind" | "shared" | "rel">): string {
   }
 }
 
-/** Every kind reads one way, with an arrow at its target, except shared sources, which join two pages both ways. */
-export const directed = (l: Pick<SimLink, "kind">): boolean => l.kind !== "shared";
+/** Every kind reads one way, with an arrow at its target, except shared sources and a contradiction, which join two pages both ways. */
+export const directed = (l: Pick<SimLink, "kind" | "rel">): boolean => l.kind !== "shared" && l.rel !== "contradicts";
 
 type Ends = readonly [string, string];
 

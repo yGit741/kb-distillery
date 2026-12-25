@@ -206,7 +206,7 @@ describe("a kb of reviews", () => {
       relations: [rel("paper", "gsm8k", "uses"), rel("a", "b", "mentions", "computed")],
     } as unknown as Parameters<typeof toModel>[0];
     expect(toModel(snap).links).toEqual([
-      { source: "paper", target: "gsm8k", kind: "wikilink", rel: "uses" },
+      { source: "paper", target: "gsm8k", kind: "wikilink", rel: "uses", both: true },
       { source: "a", target: "b", kind: "wikilink" },
       { source: "b", target: "a", kind: "wikilink" },
     ]);

@@ -198,10 +198,13 @@ class Ledger:
         if old == new or old not in self.concepts:
             return
         rename = new not in self.concepts                      # nothing to merge with: it keeps its base
+        merged = 0 if rename else 1 + (self.concepts[new].get("merged") or 0) + (self.concepts[old].get("merged") or 0)
         gone = self.concepts.pop(old)
         self.add_concept(new, {k: v for k, v in gone.items() if rename or k != "variant_of"})
         if rename:
             self.concepts[new].update({k: gone[k] for k in WRITTEN_KEYS if gone.get(k)})
+        if merged:                                             # what was judged of `new` before did not know `old`
+            self.concepts[new]["merged"] = merged
         if gone.get("refused"):                                # links taken out by hand stay out
             self.concepts[new]["refused"] = sorted({*gone["refused"], *(self.concepts[new].get("refused") or [])})
         for (c, r) in [k for k in self.mentions if k[0] == old]:
@@ -242,6 +245,9 @@ class Ledger:
         """A review page was renamed: its mentions follow it, unless the new page already has its own."""
         for (c, r) in [k for k in self.mentions if k[1] == old]:
             self.mentions.setdefault((c, new), self.mentions.pop((c, r)))
+        for s, c in self.concepts.items():
+            if c.get("relations"):
+                self._set_relations(s, [{**x, "review": new} if x.get("review") == old else x for x in c["relations"]])
 
     def also_as(self, old, new):
         """Know concept `old` under `new` as well: for telling the lines written from this ledger, whose links a merge

@@ -39,19 +39,23 @@ def _yes(kb, first, relation="variant of", quote=SHOWS, n=1):  # noqa: F811
     return {"why": "Newer adds a step to the Base method.", "relation": relation, "from": first, "review": kb.review(n), "quote": quote}
 
 
+def _quote(kb, quote=SHOWS):  # noqa: F811
+    return {"line": "Newer adds a step to the Base method.", "review": kb.review(1) if quote else "", "quote": quote}
+
+
 def _state(kb):  # noqa: F811
     return json.loads((kb.root / ".local/concepts/relations.json").read_text())
 
 
 def test_a_relation_needs_two_votes_and_goes_onto_both_pages(two):
-    two.replies += [_yes(two, 2), _yes(two, 1)]                      # base|newer, then swapped
-    assert concept_relations.relate() == 0 and len(two.calls) == 2
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two)]         # base|newer, then swapped, then the quote
+    assert concept_relations.relate() == 0 and len(two.calls) == 3
     newer, base = two.page("newer"), two.page("base")
     assert f"- **A variant of** [Base method](base.md) · Newer adds a step to the Base method. “{SHOWS}” (review #1, p. 1)" in newer
     assert "to: base\n    kind: variant-of" in newer and "- **Has the variant** [Newer](newer.md) · Newer adds" in base
     assert "variant-of" not in base
     pages = {p: two.page(p) for p in two.pages()}
-    assert concept_relations.relate() == 0 and len(two.calls) == 2 and pages == {p: two.page(p) for p in two.pages()}
+    assert concept_relations.relate() == 0 and len(two.calls) == 3 and pages == {p: two.page(p) for p in two.pages()}
 
 
 def test_none_is_remembered_until_a_definition_changes(two):
@@ -67,9 +71,9 @@ def test_none_is_remembered_until_a_definition_changes(two):
 
 
 def test_a_third_vote_settles_two_that_differ_and_three_that_differ_count_as_none(two):
-    two.replies += [_yes(two, 2), NONE, _yes(two, 2)]
+    two.replies += [_yes(two, 2), NONE, _yes(two, 2), _quote(two)]
     concept_relations.relate()
-    assert len(two.calls) == 3 and _state(two)["base|newer"]["relation"]["from"] == "newer"
+    assert len(two.calls) == 4 and _state(two)["base|newer"]["relation"]["from"] == "newer"
     (two.root / ".local/concepts/relations.json").unlink()
     two.replies += [_yes(two, 2, "uses"), NONE, _yes(two, 2)]        # stated now, so a none would be asked twice anyway
     concept_relations.relate()
@@ -85,27 +89,27 @@ def test_a_reply_that_corrects_itself_counts_with_its_last_answer(two):
 def test_a_failed_or_unreadable_call_leaves_the_pair_open(two):
     two.replies += [llm.Result(id="", error="limit reached")]
     assert concept_relations.relate() == 1 and _state(two) == {}
-    two.replies += ["no idea", _yes(two, 2), _yes(two, 1)]
-    assert concept_relations.relate() == 1
+    two.replies += ["no idea", _yes(two, 2), _yes(two, 1), llm.Result(id="", error="limit reached"), _yes(two, 2), _yes(two, 1), _quote(two)]
+    assert concept_relations.relate() == 1 and concept_relations.relate() == 1 and _state(two) == {}
     assert concept_relations.relate() == 0 and "variant-of" in two.page("newer")
 
 
 def test_a_quote_the_paper_does_not_hold_is_asked_for_once_more_and_no_quote_means_no_relation(two):
     wrong = "Newer is what we call the Base method today."
-    two.replies += [_yes(two, 2, quote=wrong), _yes(two, 1, quote=wrong), {"review": two.review(1), "quote": SHOWS}]
+    two.replies += [_yes(two, 2, quote=wrong), _yes(two, 1, quote=wrong), _quote(two, wrong), _quote(two)]
     concept_relations.relate()
-    assert _state(two)["base|newer"]["relation"]["quote"] == SHOWS and len(two.calls) == 3
+    assert _state(two)["base|newer"]["relation"]["quote"] == SHOWS and len(two.calls) == 4
     (two.root / ".local/concepts/relations.json").unlink()
-    two.replies += [_yes(two, 2, quote=wrong), _yes(two, 1, quote=wrong), {"review": "", "quote": ""}]
+    two.replies += [_yes(two, 2, quote=wrong), _yes(two, 1, quote=wrong), _quote(two, "")]
     concept_relations.relate()
     assert _state(two)["base|newer"]["unproven"]["kind"] == "variant-of" and "Related" not in two.page("newer")
 
 
 def test_judge_only_changes_no_page_and_the_next_run_records(two):
     before = {p: two.page(p) for p in two.pages()}
-    two.replies += [_yes(two, 2), _yes(two, 1)]
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two)]
     assert concept_relations.relate(judge_only=True) == 0 and before == {p: two.page(p) for p in two.pages()}
-    assert concept_relations.relate() == 0 and len(two.calls) == 2 and "variant-of" in two.page("newer")
+    assert concept_relations.relate() == 0 and len(two.calls) == 3 and "variant-of" in two.page("newer")
 
 
 def test_a_wrong_variant_of_a_digest_is_asked_twice_and_goes(two):
@@ -155,12 +159,13 @@ def test_merge_moves_judged_relations_and_drops_one_to_itself():
     led.judge("a", "c", {"from": "a", "to": "c", "kind": "uses"})
     led.judge("b", "c", {"from": "c", "to": "b", "kind": "variant-of"})
     led.merge("b", "a")
+    assert led.concepts["a"]["merged"] == 1                          # what was judged of `a` is judged again
     assert led.links("a") == [{"to": "c", "kind": "uses"}] and led.links("c") == [{"to": "a", "kind": "variant-of"}]
     assert concepts.parse(led.dump()).concepts == led.concepts
 
 
 def test_a_split_forgets_what_was_judged_of_both_meanings(two):
-    two.replies += [_yes(two, 2), _yes(two, 1)]
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two)]
     concept_relations.relate()
     r = [two.review(n) for n in (1, 2)]
     (two.root / ".local/concepts/proposal.json").write_text(json.dumps({"ledger": concepts.digest(str(two.root)), "items": [
@@ -181,3 +186,47 @@ def test_a_line_added_by_hand_stays_beside_the_judged_ones():
     assert concept_pages.concept_page("a", led, titles, {"uses"}, existing=once, before=led) == once
     gone = concept_pages.concept_page("a", before, titles, {"uses"}, existing=once, before=led)
     assert "b.md" not in gone and "kind: uses" not in gone and "my own" in gone
+
+
+def test_a_quote_cut_inside_a_word_or_without_the_concept_does_not_count(two):
+    two.texts[_raw(2)] = "Newer is the Base method with one more step. They share a method for training models."
+    led = two.ledger()
+    led.mentions[("newer", two.review(2))].pop("about", None)
+    lib = concept_relations.Library(led, concept_round.reviews_of(str(two.root)))
+    ok = lambda quote: lib.checked("newer", {"review": two.review(2), "quote": quote})  # noqa: E731
+    assert ok(SHOWS)["page"] == 1 and not ok(SHOWS[:-3]) and not ok("They share a method for training models")
+
+
+def test_a_short_name_is_not_an_ordinary_word():
+    led = _ledger(a=("idea", "Quality measure", "It gives each image a score."), s=("idea", "SCoRe", "Trains a model to fix its answers."),
+                  b=("idea", "Second try", "Like SCoRe, but offline."))
+    got = concept_relations.pairs(led, {"a": "", "s": "", "b": ""})
+    assert got.get(("b", "s")) == "named" and got.get(("a", "s")) != "named"
+    gan = {"name": "GAN"}
+    assert concept_relations.named("gan", gan, concept_relations.pattern_of("gan", gan), "All GANs and the GAN.")
+
+
+def test_what_was_judged_is_recorded_though_the_last_pair_failed(two, monkeypatch):
+    third = {"slug": "third", "name": "Third", "type": "idea", "definition": "A third thing.", "area": "agents"}
+    two.digest(3, [_m("third", about=True), _m("base")], [third])
+    two.digest(4, [_m("third"), _m("base")])
+    monkeypatch.setattr(concept_relations, "PART", 1)
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two), "no idea"]
+    assert concept_relations.relate() == 1 and "variant-of" in two.page("newer") and list(_state(two)) == ["base|newer"]
+
+
+def test_a_renamed_review_stays_behind_its_quote():
+    led = _ledger(a=("idea", "A", ""), b=("idea", "B", ""))
+    led.judge("a", "b", {"from": "a", "to": "b", "kind": "uses", "review": "paper-old", "quote": "Q", "page": 1})
+    led.rename_review("paper-old", "paper-new")
+    assert led.links("a")[0]["review"] == "paper-new"
+
+
+def test_a_kind_declared_later_reaches_the_pages(two, monkeypatch):
+    two.replies += [_yes(two, 2, "uses"), _yes(two, 1, "uses"), _quote(two)]
+    monkeypatch.setattr(concept_relations.review, "edge_kinds", lambda: {"introduces"})
+    concept_relations.relate()
+    assert "**Uses** [Base method]" in two.page("newer") and "to: base" not in two.page("newer")
+    monkeypatch.setattr(concept_relations.review, "edge_kinds", lambda: {"introduces", "uses"})
+    concept_relations.relate()
+    assert "to: base\n    kind: uses" in two.page("newer")
