@@ -184,6 +184,35 @@ describe("selection, details, reader, menu", () => {
     expect(screen.getByRole("complementary", { name: "Selected page" })).not.toHaveAttribute("data-dock");
   });
 
+  it("on a phone Details stays the sheet at the bottom: a card at the left edge would cover the graph", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      render(wrap(withGraph(), <GraphScreen search={{}} host={host} />));
+      await screen.findByTestId("graph-stats");
+      act(() => useKb.getState().setSelection(["idea-margin"]));
+      await userEvent.click(await screen.findByRole("button", { name: "Details" }));
+      expect(await screen.findByRole("complementary", { name: "Selected page" })).not.toHaveAttribute("data-dock");
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+
+  it("a link's look is put on screen once and then leaves the address, so a reload keeps later choices", async () => {
+    const clearParams = vi.fn();
+    const linked = { ...host, clearParams };
+    const { rerender } = render(wrap(withGraph(), <GraphScreen search={{ look: "islands" }} host={linked} />));
+    await screen.findByTestId("graph-stats");
+    expect(useGraphUi.getState().arrange).toBe("islands");
+    expect(clearParams).toHaveBeenCalledWith(["look"]);
+    // the reader chooses another arrangement; the same link still in the address does not undo it
+    act(() => useGraphUi.setState({ arrange: "shelves" }));
+    rerender(wrap(withGraph(), <GraphScreen search={{ look: "islands" }} host={{ ...linked }} />));
+    await screen.findByTestId("graph-stats");
+    expect(useGraphUi.getState().arrange).toBe("shelves");
+    expect(clearParams).toHaveBeenCalledTimes(1);
+  });
+
   it("Read opens the side reader with the page text; Esc closes it", async () => {
     const getPage = vi.fn(async () => ({ card: { title: "Idea margin", id: "idea-margin" }, markdown: "Body text", backlinks: [], broken: [], frontmatter: {}, outbound: [], path: "", suggested: [] }) as never);
     render(wrap(withGraph({ getPage }), <GraphScreen search={{}} host={host} />));

@@ -1,7 +1,8 @@
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckField, RangeField, SelectField } from "./controls";
-import { ARRANGE_OPTIONS } from "./arrange/layouts";
+import { chooseArrange } from "./arrange/choose";
+import { ARRANGE_OPTIONS, ARRANGE_REST } from "./arrange/layouts";
 import { useGraphUi } from "./store";
 
 export function LayoutPanel({ onReheat, onRefresh, refreshing, stats }: { onReheat: () => void; onRefresh: () => void; refreshing: boolean; stats: string }) {
@@ -12,8 +13,9 @@ export function LayoutPanel({ onReheat, onRefresh, refreshing, stats }: { onRehe
         label="Arrange"
         value={ui.arrange}
         options={ARRANGE_OPTIONS.map((o) => ({ id: o.id, label: o.label }))}
-        onChange={(arrange) => ui.set({ arrange, arrangeCentre: null })}
+        onChange={chooseArrange}
       />
+      {ui.arrangeRest && <p className="-mt-1.5 text-xs text-muted-foreground">{ARRANGE_REST[ui.arrangeRest]}</p>}
       <SelectField
         label="Layout"
         value={ui.layoutMode}

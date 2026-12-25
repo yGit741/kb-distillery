@@ -29,7 +29,8 @@ import { ReplayLegend } from "./shell/ReplayLegend";
 import { drawSourceCount } from "./shell/countDraw";
 import { calmEdge, edgeWidth } from "./edgeWeight";
 import { MAX_K } from "./fitFrame";
-import { arrange as arrangePages, type ArrangeResult } from "./arrange/layouts";
+import { arrange as arrangePages, type ArrangeRest, type ArrangeResult } from "./arrange/layouts";
+import { adoptPin, pinAt, releasePins, type Pins } from "./arrange/pins";
 import { ARRANGE_AIR, ARRANGE_EDGE, ARRANGE_QUIET, drawGuides } from "./arrange/draw";
 import { pageWhens } from "./arrange/when";
 import { pluralize } from "./shell/corners/typeGroups";
@@ -872,10 +873,14 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   }, [rim]);
   quietRef.current = rim ? new Set(rim.pins.keys()) : new Set();
   rimOnRef.current = !!rim;
+  // an arrangement (./arrange) is applied to one library's plain graph: the meaning map, the citation rim and several
+  // knowledge bases place their pages themselves, and a saved arrangement rests there
+  const arrangeRest: ArrangeRest | null = ui.arrange === "web" ? null : meaning ? "map" : rim ? "citations" : (model.kbs?.length ?? 0) > 1 ? "libraries" : null;
+  const arrangeOn = ui.arrange !== "web" && !arrangeRest;
   const anchors = useMemo(() => {
     const nodes = data.nodes as SimNode[];
-    // an arrangement (./arrange) pins every page itself: no ring, and nothing here touches its pins
-    if (meaning || ui.arrange !== "web") return null;
+    // an applied arrangement pins every page itself: no ring, and nothing here touches its pins
+    if (meaning || arrangeOn) return null;
     if (ui.layoutMode !== "anchored" || sides) {
       for (const n of nodes) if (n.type === "topic") n.fx = n.fy = undefined;
       return null;
@@ -886,7 +891,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       ringRef.current = { model, linkDistance: ui.linkDistance, ring: themeRing(topics, nodes.length, ui.linkDistance) };
     }
     return themeAnchors(nodes, ringRef.current!.ring);
-  }, [data, model, ui.layoutMode, ui.linkDistance, sides, meaning, ui.arrange]);
+  }, [data, model, ui.layoutMode, ui.linkDistance, sides, meaning, arrangeOn]);
   // several knowledge bases: each is pulled toward its own anchor (a row, left to right), so its pages stay one
   // region and a page with no links cannot drift off; dragging a region's name moves its anchor
   const kbIds = useMemo(() => ((model.kbs?.length ?? 0) > 1 ? model.kbs!.map((k) => k.id) : []), [model]);
@@ -953,15 +958,14 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   // ---- arrangements (./arrange): for a graph too dense to read as a web, every drawn page is pinned to a computed
   // place (an island per theme, shelves, a timeline, a wheel, an orbit round one page). Choosing one is a layout
   // command, so the pages glide there; the links, marks, colours and every interaction stay as they are.
-  const arrangePins = useRef(new Set<string>());
-  const arrangeOn = ui.arrange !== "web" && !meaning && !rim && !kbIds.length;
+  const arrangePins = useRef<Pins>(new Map());
   const whens = useMemo(() => (ui.arrange === "timeline" ? pageWhens(model.nodes, byId, neighbors) : null), [ui.arrange, model, byId, neighbors]);
   const arranged = useMemo<ArrangeResult | null>(() => {
     const nodes = (data.nodes as SimNode[]).filter((n) => !isPile(n));
     if (!arrangeOn) {
-      // leaving an arrangement hands every page back to the force layout
-      if (arrangePins.current.size) for (const n of nodes) if (arrangePins.current.has(n.id)) n.fx = n.fy = undefined;
-      arrangePins.current.clear();
+      // leaving an arrangement hands its pages back to the force layout; a layout that took over in this same render
+      // (the theme ring, the meaning map, the citation rim) has written its own pins by now, and keeps them
+      releasePins(arrangePins.current, nodes);
       return null;
     }
     const groupOf = (n: SimNode) => colorKey(n, "area");
@@ -993,13 +997,8 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     for (const n of nodes) {
       const p = res.pos.get(n.id);
       if (!p) continue;
-      if (n.x == null || n.y == null) {
-        n.x = p[0];
-        n.y = p[1];
-      }
-      n.fx = n.x;
-      n.fy = n.y;
-      arrangePins.current.add(n.id);
+      if (n.x == null || n.y == null) pinAt(arrangePins.current, n, p[0], p[1]);
+      else pinAt(arrangePins.current, n, n.x, n.y);
     }
     return res;
     // `imp` and `radius` follow the drawn set (`data`); the theme changes the groups' hues
@@ -1007,6 +1006,11 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   }, [data, arrangeOn, ui.arrange, ui.arrangeCentre, theme, types, whens]);
   const arrangedRef = useRef<ArrangeResult | null>(null);
   arrangedRef.current = arranged;
+  // the switch (./arrange/ArrangeControl) says why the chosen arrangement is not on screen
+  useEffect(() => {
+    if (useGraphUi.getState().arrangeRest !== arrangeRest) useGraphUi.setState({ arrangeRest });
+  }, [arrangeRest]);
+  useEffect(() => () => useGraphUi.setState({ arrangeRest: null }), []);
   // a large graph is laid out off screen before its first frame (seconds on a big library): say so meanwhile
   const paintedRef = useRef(false);
   const [painted, setPainted] = useState(false);
@@ -1031,9 +1035,11 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const W = el.clientWidth;
     const H = el.clientHeight;
     const pad = 28;
-    // a window too small for the names keeps a band for the pages and lets the names run off
-    const L = Math.min(left + air[0] + pad, W * 0.4);
-    const R = Math.max(W - right - air[2] - pad, W * 0.6);
+    // a window too small for the names keeps a band for the pages and lets the names run off; a phone keeps most of
+    // its width for them (an open legend then lies over the picture, as it does over the web)
+    const band = W < 640 ? 0.2 : 0.4;
+    const L = Math.min(left + air[0] + pad, W * band);
+    const R = Math.max(W - right - air[2] - pad, W * (1 - band));
     const T = Math.min(top + air[1] + pad / 2, H * 0.4);
     const B = Math.max(H - LEGEND_FIT_BOTTOM - air[3], H * 0.6);
     const k = Math.min(MAX_K, (R - L) / Math.max(1, x1 - x0), (B - T) / Math.max(1, y1 - y0));
@@ -1065,10 +1071,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const step = () => {
       const t = ms ? Math.min(1, (performance.now() - t0) / ms) : 1;
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-      for (const m of moves) {
-        m.n.x = m.n.fx = m.x0 + (m.x1 - m.x0) * e;
-        m.n.y = m.n.fy = m.y0 + (m.y1 - m.y0) * e;
-      }
+      for (const m of moves) pinAt(arrangePins.current, m.n, m.x0 + (m.x1 - m.x0) * e, m.y0 + (m.y1 - m.y0) * e);
       fg.current?.refresh();
       if (t < 1) raf = requestAnimationFrame(step);
       // the new picture has another shape: frame it once the pages are there (the first frame is framed by the load)
@@ -1921,6 +1924,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         onBackgroundClick={onNearMiss}
         onZoom={onZoom}
         onEngineStop={onEngineStop}
+        onNodeDragEnd={(n) => adoptPin(arrangePins.current, n)}
       />
       <canvas ref={overlay} aria-hidden className="pointer-events-none absolute inset-0 size-full" />
       {lens && (

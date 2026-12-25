@@ -16,7 +16,7 @@ function GitBranch({ x, y, r, color }: { x: number; y: number; r: number; color:
 
 
 /** The icon set on screen (variant `graph-marks`); a component that reads it redraws when the choice changes. */
-export function useMarkSet(): MarkSet {
+function useMarkSet(): MarkSet {
   return useVariant(MARK_SET_VARIANT, MARK_SETS, "rings")[0] as MarkSet;
 }
 

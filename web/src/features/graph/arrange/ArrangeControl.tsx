@@ -1,10 +1,11 @@
 import { Link2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { CornerButton } from "../shell/corners/CornerButton";
 import { BUTTON, EDGE } from "../shell/corners/geometry";
 import { useGraphUi } from "../store";
-import { ARRANGE_OPTIONS, type Arrange } from "./layouts";
+import { chooseArrange } from "./choose";
+import { ARRANGE_OPTIONS, ARRANGE_REST, type Arrange } from "./layouts";
 
 /** One small picture per arrangement, drawn in the line weight of the other corner icons. */
 const GLYPH: Readonly<Record<Arrange, ReactNode>> = {
@@ -65,64 +66,96 @@ export function ArrangeGlyph({ id, className }: { id: Arrange; className?: strin
 /**
  * The arrangement switch, in the canvas's bottom-right corner: a button showing the current arrangement and, on a
  * click, the list of them (a picture, a name and what each one answers). Choosing one is a layout command: the pages
- * glide to their new places. Orbit takes the selected page as its centre at the moment it is chosen.
+ * glide to their new places. Orbit takes the selected page as its centre at the moment it is chosen (./choose).
+ * The list is a menu: the arrow keys, Home and End move through it, and Escape closes it and nothing else.
  */
 export function ArrangeControl({
   timeline,
-  centre,
   link,
 }: {
   /** whether enough pages carry a date for a timeline */
   timeline: boolean;
-  /** the one selected page, for Orbit */
-  centre: string | null;
   /** a link to the graph as it looks now (arrangement, icon set, look, colours, theme), to send to someone */
   link?: () => string;
 }) {
   const arrange = useGraphUi((s) => s.arrange);
+  const rest = useGraphUi((s) => s.arrangeRest);
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"" | "yes" | "no">("");
   const copy = async () => {
     if (!link) return;
+    let ok = true;
     try {
       await navigator.clipboard.writeText(link());
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      /* no clipboard here (an insecure origin): the link stays in the address bar's reach */
+      // no clipboard here (an insecure origin, or the permission was refused)
+      ok = false;
     }
+    setCopied(ok ? "yes" : "no");
+    window.setTimeout(() => setCopied(""), ok ? 1600 : 3200);
   };
   const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) opener.current?.focus();
+  };
   useEffect(() => {
     if (!open) return;
+    menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
     const away = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
+    // Escape closes the open list and stops there: the screen's own Escape (close Details, drop the selection) is
+    // for the next press, so this one is taken on its way down
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+      opener.current?.focus();
     };
     document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
+    document.addEventListener("keydown", esc, true);
     return () => {
       document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", esc);
+      document.removeEventListener("keydown", esc, true);
     };
   }, [open]);
+  const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (!step && e.key !== "Home" && e.key !== "End") return;
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
+    if (!items.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
+    items[next]!.focus();
+  };
   const options = ARRANGE_OPTIONS.filter((o) => o.id !== "timeline" || timeline || arrange === "timeline");
   const choose = (id: Arrange) => {
-    useGraphUi.getState().set({ arrange: id, arrangeCentre: id === "orbit" ? centre : null });
-    setOpen(false);
+    chooseArrange(id);
+    close(true);
   };
+  const name = ARRANGE_OPTIONS.find((o) => o.id === arrange)?.label ?? "Web";
   return (
     <div ref={root} className="pointer-events-none absolute z-20" style={{ right: EDGE, bottom: EDGE }} data-tour="graph-arrange">
       {open && (
         <div
+          ref={menu}
           role="menu"
           aria-label="Arrange the pages"
+          onKeyDown={onMenuKey}
           className="pointer-events-auto absolute right-0 w-[19rem] rounded-xl border bg-card p-1.5 shadow-[var(--shadow)]"
           style={{ bottom: BUTTON + 6 }}
         >
           <p className="px-2.5 pb-1 pt-1.5 text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">Arrange</p>
+          {rest && (
+            <p role="note" className="mx-1 mb-1 rounded-lg bg-foreground/[0.05] px-2.5 py-2 text-xs leading-4 text-muted-foreground">
+              {ARRANGE_REST[rest]}
+            </p>
+          )}
           {options.map((o) => (
             <button
               key={o.id}
@@ -154,16 +187,18 @@ export function ArrangeControl({
                 <Link2 aria-hidden className="size-5 shrink-0 p-0.5" strokeWidth={1.6} />
                 <span className="min-w-0">
                   <span className="block font-medium leading-5" aria-live="polite">
-                    {copied ? "Link copied" : "Copy a link to this look"}
+                    {copied === "yes" ? "Link copied" : copied === "no" ? "Could not copy the link" : "Copy a link to this look"}
                   </span>
-                  <span className="block text-xs leading-4 text-muted-foreground">Opens the graph arranged, coloured and themed as it is now.</span>
+                  <span className="block text-xs leading-4 text-muted-foreground">
+                    {copied === "no" ? "This browser did not allow it. Copy the address bar after choosing a look." : "Opens the graph arranged, coloured and themed as it is now."}
+                  </span>
                 </span>
               </button>
             </>
           )}
         </div>
       )}
-      <CornerButton label={`Arrange: ${ARRANGE_OPTIONS.find((o) => o.id === arrange)?.label ?? "Web"}`} on={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}>
+      <CornerButton ref={opener} label={rest ? `Arrange: ${name}, resting in this view` : `Arrange: ${name}`} on={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}>
         <ArrangeGlyph id={arrange} className="size-[18px]" />
       </CornerButton>
     </div>

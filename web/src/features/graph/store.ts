@@ -8,7 +8,7 @@ import type { Predicate } from "./publicPredicate";
 import { QUICK_OFF, type QuickFilters } from "./quickFilters";
 import { newRule, type Rule } from "./rules";
 import type { ColorBy, SizeBy } from "./style";
-import { isArrange, type Arrange } from "./arrange/layouts";
+import { isArrange, type Arrange, type ArrangeRest } from "./arrange/layouts";
 
 /** "filter" | "layout" | "help", or the id of a registered tool (./tools). */
 export type Flyout = string;
@@ -100,6 +100,8 @@ export interface GraphUiState extends GraphPrefs {
   fitTick: number;
   /** The page Orbit is drawn round (the selection when Orbit was chosen); null = the most important page. */
   arrangeCentre: string | null;
+  /** Set by the canvas while a view that places the pages itself keeps the chosen arrangement from applying. */
+  arrangeRest: ArrangeRest | null;
 
   set: (patch: Partial<GraphUiState>) => void;
   /** Chips only add to or take from the set they show; the view's predicate stays until its own chip (or Show all) drops it, so two clicks undo each other. */
@@ -195,6 +197,7 @@ export const useGraphUi = create<GraphUiState>((set, get) => ({
   focusRequest: null,
   fitTick: 0,
   arrangeCentre: null,
+  arrangeRest: null,
 
   set: (patch) => set(patch),
   toggleType: (type, all, defaults) => {

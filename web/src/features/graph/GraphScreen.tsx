@@ -325,6 +325,9 @@ function useWide(): boolean {
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && t.matches("input, textarea, select, [contenteditable=true]");
 
+/** px right of the docked Details card that a selected page needs, so the name centred on its dot stays readable */
+const DETAILS_NAME_AIR = 130;
+
 function Loaded({
   model,
   schema,
@@ -620,11 +623,19 @@ function Loaded({
   const selected = useMemo(() => [...selection].map((id) => byId.get(id)).filter((n): n is GNode => !!n), [selection, byId]);
   // a timeline is offered only to a library whose sources carry dates (./arrange)
   const datedLibrary = useMemo(() => libraryHasDates(model.nodes), [model]);
-  // a link's `look` (arrangement, icon set, look, colours, theme) is put on screen when the link opens
+  // a link's `look` (arrangement, icon set, look, colours, theme) is put on screen once, when the link opens; it then
+  // leaves the address, so a reload keeps whatever the reader has chosen since
   const lookParam = search.look;
+  const lookApplied = useRef<string | null>(null);
   useEffect(() => {
-    if (lookParam) applyLook(parseLook(lookParam));
-  }, [lookParam]);
+    if (!lookParam || lookApplied.current === lookParam) {
+      if (!lookParam) lookApplied.current = null;
+      return;
+    }
+    lookApplied.current = lookParam;
+    applyLook(parseLook(lookParam));
+    host.clearParams(["look"]);
+  }, [lookParam, host]);
   // linked pages that are not drawn (their type is switched off, a filter hides them): the selection says how many
   const hiddenNear = useMemo(() => (selection.size ? neighboursOf(selection, neighbors, (m) => byId.has(m) && !visible.has(m)) : []), [selection, neighbors, byId, visible]);
   const showHiddenNear = useCallback(() => {
@@ -795,19 +806,21 @@ function Loaded({
   const reader = ui.readerSlug ? byId.get(ui.readerSlug) : undefined;
   const showDetails = ui.detailsOpen && selected.length > 0 && !oneArtifact;
   // Details docks to the left edge, clear of the legend, the type strip and the page it describes; a panel already on
-  // that side (the chat, the label rail, a tool's panel) keeps it in its old corner
-  const detailsDock = !sparkOpen && !fullChat && !ui.railOpen && !ui.flyout;
+  // that side (the chat, the label rail, a tool's panel) keeps it in its old corner, and so does a phone, where a card
+  // at the left edge would cover the whole graph (there it stays the sheet at the bottom)
+  const detailsDock = wide && !sparkOpen && !fullChat && !ui.railOpen && !ui.flyout;
   const selectedKey = selected.map((n) => n.id).join("|");
   useEffect(() => {
     if (!showDetails || !detailsDock) return;
-    // a selected page the card now covers glides out from under it, with its neighbourhood
+    // a selected page the card now covers (its dot, or the name centred on it) glides out from under it, with its
+    // neighbourhood
     const t = window.setTimeout(() => {
       const card = document.querySelector('[data-dock="details"]')?.getBoundingClientRect();
       if (!card?.width) return;
       const ids = selectedKey.split("|").filter(Boolean);
       const covered = ids.some((id) => {
         const at = canvas.current?.screenOf(id);
-        return !!at && at.x < card.right + 28 && at.y > card.top - 28 && at.y < card.bottom + 28;
+        return !!at && at.x < card.right + DETAILS_NAME_AIR && at.y > card.top - 28 && at.y < card.bottom + 28;
       });
       if (covered) canvas.current?.frameAround(ids);
     }, 80);
@@ -885,7 +898,7 @@ function Loaded({
         />
         <EmbeddingLayer nodes={model.nodes} neighbors={neighbors} />
         <Corners nodes={model.nodes} relationKinds={relationKinds} relationCounts={relationCounts} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} host={host} applyView={applyView} showPicked={showPicked} />
-        <ArrangeControl timeline={datedLibrary} centre={selection.size === 1 ? [...selection][0]! : null} link={lookLink} />
+        <ArrangeControl timeline={datedLibrary} link={lookLink} />
         <RimList byId={byId} colorBy={ui.colorBy} />
         {healthView && <HealthLayer nodes={model.nodes} neighbors={neighbors} byId={byId} />}
       </div>

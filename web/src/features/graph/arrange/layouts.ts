@@ -8,6 +8,14 @@ export const ARRANGE_IDS = ["web", "islands", "shelves", "timeline", "wheel", "o
 export type Arrange = (typeof ARRANGE_IDS)[number];
 export const isArrange = (v: unknown): v is Arrange => typeof v === "string" && (ARRANGE_IDS as readonly string[]).includes(v);
 
+/** A view that places the pages itself, so a chosen arrangement rests while it is open. */
+export type ArrangeRest = "map" | "citations" | "libraries";
+export const ARRANGE_REST: Readonly<Record<ArrangeRest, string>> = {
+  map: "The meaning map places the pages itself. Your arrangement returns when you leave the map.",
+  citations: "The Citations view places the pages itself. Your arrangement returns when you leave it.",
+  libraries: "Several libraries are open, each in its own region. An arrangement applies to one library.",
+};
+
 export interface ArrangeOption {
   id: Arrange;
   label: string;
@@ -49,8 +57,6 @@ export interface ArrangeInput {
   neighbors: (id: string) => readonly string[];
   /** Orbit's centre: a drawn page id, or null for the most important page */
   centre?: string | null;
-  /** the centre's name, for Orbit's caption */
-  title?: (id: string) => string;
 }
 
 export type Guide =
@@ -265,11 +271,38 @@ export function shelves(input: ArrangeInput): ArrangeResult {
 }
 
 const DAY = 86_400_000;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const dayName = (t: number) => {
+  const d = new Date(t);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+};
 
-/** Whether enough pages carry a date for a timeline to say something (a third of them, and more than one day). */
-export function hasTimeline(nodes: readonly ArrangeNode[]): boolean {
-  const dated = nodes.filter((n) => n.when != null).map((n) => n.when!);
-  return dated.length >= Math.max(3, nodes.length / 3) && Math.max(...dated) - Math.min(...dated) > DAY;
+/**
+ * The marks on a timeline's axis between `t0` and `t1`: a rule per year; when fewer than two years' starts fall in
+ * range (a library gathered within one year), a rule per month or quarter instead; and when even those are too few to
+ * read a scale from (a few weeks), the first and the last day by name.
+ */
+export function timeTicks(t0: number, t1: number): { t: number; text: string; end?: "first" | "last" }[] {
+  const years: { t: number; text: string }[] = [];
+  for (let yr = new Date(t0).getUTCFullYear(); yr <= new Date(t1).getUTCFullYear() + 1; yr++) {
+    const t = Date.UTC(yr, 0, 1);
+    if (t >= t0 - 40 * DAY && t <= t1 + 40 * DAY) years.push({ t, text: String(yr) });
+  }
+  if (years.length >= 2) return years;
+  const months: { t: number; text: string }[] = [];
+  const from = new Date(t0 - 10 * DAY);
+  const count = (new Date(t1 + 10 * DAY).getUTCFullYear() - from.getUTCFullYear()) * 12 + new Date(t1 + 10 * DAY).getUTCMonth() - from.getUTCMonth() + 1;
+  // more than a year of months would crowd the axis: quarters then
+  const every = count > 12 ? 3 : 1;
+  for (let i = 0; i <= count; i++) {
+    const t = Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + i, 1);
+    const d = new Date(t);
+    if (t < t0 - 10 * DAY || t > t1 + 10 * DAY || d.getUTCMonth() % every) continue;
+    // the year is said once, on the first mark, and again where it turns
+    months.push({ t, text: !months.length || d.getUTCMonth() === 0 ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` : MONTHS[d.getUTCMonth()]! });
+  }
+  if (months.length >= 2) return months;
+  return t1 - t0 < DAY ? [{ t: t0, text: dayName(t0), end: "first" }] : [{ t: t0, text: dayName(t0), end: "first" }, { t: t1, text: dayName(t1), end: "last" }];
 }
 
 /**
@@ -285,6 +318,7 @@ export function timeline(input: ArrangeInput): ArrangeResult {
   const t0 = Math.min(...dated);
   const t1 = Math.max(...dated);
   const span = Math.max(DAY, t1 - t0);
+  const ticks = timeTicks(t0, t1);
   const laneGap = 1.6 * cell;
   const lay = (width: number) => {
     const pos = new Map<string, readonly [number, number]>();
@@ -293,19 +327,26 @@ export function timeline(input: ArrangeInput): ArrangeResult {
     const lanes: { group: string; count: number; mid: number; top: number; bottom: number; undated: ArrangeNode[]; rows: number }[] = [];
     let y = 0;
     for (const g of groups) {
-      // place the important first, so they keep the lane's middle; a page takes the nearest free step off the middle
-      const placed: { x: number; k: number }[] = [];
+      // place the important first, so they keep the lane's middle; a page takes the nearest free step off the middle.
+      // A step is taken where a page already sits within a cell of it: looked up by the step and a cell-wide column
+      // (which holds one page at most), and a moment many pages share resumes where its last page stopped looking.
+      const taken = new Map<string, number>();
+      const tried = new Map<number, number>();
       const steps = new Map<string, { x: number; k: number }>();
       for (const n of g.nodes) {
         if (n.when == null) continue;
         const x = xOf(n.when);
+        const col = Math.floor(x / cell);
+        const free = (k: number) => [col - 1, col, col + 1].every((c) => Math.abs((taken.get(`${k}:${c}`) ?? Infinity) - x) >= cell);
         let k = 0;
-        for (let i = 0; ; i++) {
+        let i = tried.get(x) ?? 0;
+        for (; ; i++) {
           // 0, +1, -1, +2, -2, ...
           k = i === 0 ? 0 : i % 2 ? (i + 1) / 2 : -i / 2;
-          if (!placed.some((p) => p.k === k && Math.abs(p.x - x) < cell)) break;
+          if (free(k)) break;
         }
-        placed.push({ x, k });
+        tried.set(x, i + 1);
+        taken.set(`${k}:${col}`, x);
         steps.set(n.id, { x, k });
       }
       const ks = [...steps.values()].map((s) => s.k);
@@ -331,15 +372,12 @@ export function timeline(input: ArrangeInput): ArrangeResult {
       guides.push({ kind: "label", x: left - cell, y: l.mid, text: l.group, sub: String(l.count), align: "right", size: "axis", baseline: "middle", color: input.groupColor(l.group) });
     }
     const bottom = y - laneGap + cell;
-    // a rule and a name per year
-    const first = new Date(t0).getUTCFullYear();
-    const last = new Date(t1).getUTCFullYear();
-    for (let yr = first; yr <= last + 1; yr++) {
-      const t = Date.UTC(yr, 0, 1);
-      if (t < t0 - 40 * DAY || t > t1 + 40 * DAY) continue;
-      const x = xOf(t);
+    // a rule and a name per year (per month, or the two ends, where the dates span less: ./timeTicks)
+    for (const tick of ticks) {
+      const x = xOf(tick.t);
       guides.push({ kind: "line", x0: x, y0: -2.2 * cell, x1: x, y1: bottom });
-      guides.push({ kind: "label", x: x + 6, y: -2.4 * cell, text: String(yr), align: "left", size: "axis", baseline: "bottom" });
+      // the last day's name reads leftwards from its rule, so it stays over the pages
+      guides.push({ kind: "label", x: tick.end === "last" ? x - 6 : x + 6, y: -2.4 * cell, text: tick.text, align: tick.end === "last" ? "right" : "left", size: "axis", baseline: "bottom" });
     }
     if (widest) guides.push({ kind: "label", x: blockRight - (widest * cell) / 2, y: -2.4 * cell, text: "No date", align: "center", size: "small", baseline: "bottom" });
     return { pos, guides, ratio: (width - left) / Math.max(cell, bottom) };

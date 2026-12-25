@@ -28,10 +28,10 @@ export const ARRANGE_AIR: Readonly<Record<Arrange, readonly [number, number, num
  * The guides of an arrangement, under the pages: soft grounds and lanes in the group's colour, hairline rules and
  * rings, and the names. Names keep one size on screen at every zoom and stand on a halo of the ground, like page labels.
  */
-export function drawGuides(ctx: CanvasRenderingContext2D, guides: readonly Guide[], scale: number, colors: CanvasColors, dark: boolean, alpha = 1): void {
-  if (!guides.length || alpha <= 0) return;
+export function drawGuides(ctx: CanvasRenderingContext2D, guides: readonly Guide[], scale: number, colors: CanvasColors, dark: boolean): void {
+  if (!guides.length) return;
   ctx.save();
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = 1;
   const hair = 1 / scale;
   for (const g of guides) {
     if (g.kind === "blob") {

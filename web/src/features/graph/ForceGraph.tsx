@@ -52,6 +52,8 @@ export interface ForceGraphProps {
   onBackgroundClick: (ev: MouseEvent) => void;
   onZoom: (k: number) => void;
   onEngineStop: () => void;
+  /** A page was dropped after a drag (its holds are settled by now). */
+  onNodeDragEnd?: (n: SimNode) => void;
 }
 
 export interface ForceGraphHandle {
@@ -193,7 +195,10 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       // on every drag step), which set every other page drifting. So the first step of a drag holds every other
       // page where it is, with the same holds a data change uses; the engine's stop releases them.
       .onNodeDrag((n) => drag.step(g.graphData().nodes as SimNode[], n as SimNode))
-      .onNodeDragEnd((n) => drag.end(n as SimNode))
+      .onNodeDragEnd((n) => {
+        drag.end(n as SimNode);
+        latest.current.onNodeDragEnd?.(n as SimNode);
+      })
       .onEngineStop(() => {
         drag.engineStop();
         latest.current.onEngineStop();

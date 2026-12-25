@@ -4,7 +4,6 @@ import {
   ARRANGE_OPTIONS,
   cellOf,
   grouped,
-  hasTimeline,
   isArrange,
   islands,
   orbit,
@@ -12,6 +11,7 @@ import {
   shelves,
   sunflower,
   timeline,
+  timeTicks,
   wheel,
   type Arrange,
   type ArrangeInput,
@@ -222,14 +222,33 @@ describe("timeline", () => {
     expect(w / h).toBeGreaterThan(1.2);
   });
 
-  it("needs dates: a third of the pages over more than a day, else it falls back to the shelves", () => {
-    expect(hasTimeline(nodes)).toBe(true);
-    const few = nodes.map((n, i) => ({ ...n, when: i < 20 ? n.when : null }));
-    expect(hasTimeline(few)).toBe(false);
-    const sameDay = nodes.map((n) => ({ ...n, when: Date.UTC(2024, 4, 1) }));
-    expect(hasTimeline(sameDay)).toBe(false);
+  it("without a date on any page it falls back to the shelves", () => {
     const none = nodes.map((n) => ({ ...n, when: null }));
     expect(timeline(input(none)).pos).toEqual(shelves(input(none)).pos);
+  });
+
+  it("names months when the dates fall inside one year, quarters past a year of them, and the two ends for a few weeks", () => {
+    const text = (a: number, b: number) => timeTicks(a, b).map((t) => t.text);
+    expect(text(Date.UTC(2021, 0, 5), Date.UTC(2024, 5, 1))).toEqual(["2021", "2022", "2023", "2024"]);
+    expect(text(Date.UTC(2024, 2, 20), Date.UTC(2024, 7, 10))).toEqual(["Apr 2024", "May", "Jun", "Jul", "Aug"]);
+    expect(text(Date.UTC(2023, 9, 20), Date.UTC(2024, 2, 10))).toEqual(["Nov 2023", "Dec", "Jan 2024", "Feb", "Mar"]);
+    expect(text(Date.UTC(2023, 2, 1), Date.UTC(2024, 9, 1))).toEqual(["Apr 2023", "Jul", "Oct", "Jan 2024", "Apr", "Jul", "Oct"]);
+    expect(timeTicks(Date.UTC(2024, 4, 12), Date.UTC(2024, 4, 19))).toEqual([
+      { t: Date.UTC(2024, 4, 12), text: "12 May 2024", end: "first" },
+      { t: Date.UTC(2024, 4, 19), text: "19 May 2024", end: "last" },
+    ]);
+    expect(text(Date.UTC(2024, 4, 12), Date.UTC(2024, 4, 12))).toEqual(["12 May 2024"]);
+    // a library within one year still gets a scale on the picture
+    const spring = nodes.map((n, i) => ({ ...n, when: n.when == null ? null : Date.UTC(2024, 2, 20) + (i % 140) * DAY }));
+    expect(labels(timeline(input(spring)).guides).map((l) => l.text)).toEqual(expect.arrayContaining(["Apr 2024", "May", "Jun", "Jul", "Aug"]));
+  });
+
+  it("stacks the pages that share one moment without two in one place, and stays quick with a thousand of them", () => {
+    const year = Array.from({ length: 1200 }, (_, i) => ({ ...nodes[i % nodes.length]!, id: `y${i}`, when: Date.UTC(2020 + (i % 3), 6, 1) }));
+    const t = performance.now();
+    const laid = timeline(input(year));
+    expect(performance.now() - t).toBeLessThan(1500);
+    expect(new Set([...laid.pos.values()].map((p) => `${p[0].toFixed(2)}:${p[1].toFixed(2)}`)).size).toBe(1200);
   });
 });
 
