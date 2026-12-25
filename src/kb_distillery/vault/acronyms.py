@@ -58,16 +58,19 @@ def _in_brackets(acronym, sentence):
 
 
 def _marked(long, letters):
-    """Do capitals inside the words mark where the letters come from (`BIg Bench for LaRge-scale Database` -> bird)?"""
+    """Do capitals inside the words mark where the letters come from (`BIg Bench for LaRge-scale Database` -> bird)?
+    The start of a word counts too (`Yet another RoPE extensioN method` -> yarn)."""
     long = re.sub(rf"\b{re.escape(letters)}s?\b", "", long, flags=re.I).strip()        # the acronym itself explains nothing
     if not re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]", long):
         return False
-    caps = iter(c.lower() for c in long if c.isupper())
+    caps = iter(m.group().lower() for m in re.finditer(r"[A-Z]|\b[a-z]", long))
     return long[0].lower() == letters[0] and all(c in caps for c in letters)
 
 
 def _spells_loosely(words, letters):
-    """Are the letters in these words in order, at least half of them at the start of a word?"""
+    """Are the letters in these words in order, at least half of them at the start of a word, or with every word but the
+    small ones giving its start (`Molecular Sets` -> moses)?"""
+    full = len([w for w in words if w not in _SKIP])
     best = {(0, 0)}                                    # (letters found, of them at a word's start)
     for w in words:
         new = set(best)
@@ -80,7 +83,7 @@ def _spells_loosely(words, letters):
                 n, at = n + 1, k + 1
                 new.add((n, s))
         best = new
-    return any(n == len(letters) and s * 2 >= len(letters) for n, s in best)
+    return any(n == len(letters) and (s * 2 >= len(letters) or s >= full) for n, s in best)
 
 
 def first_sentence(text):
@@ -95,6 +98,8 @@ def unexplained(title, text):
     if _NAMES_IT.search(sentence):
         return []
     acr = acronyms(title)
+    if (m := re.search(r"\s*\([^()]*\)$", title or "")) and not acronyms(m.group()):
+        sentence = sentence.replace(f"{title} (", f"{title[:m.start()]} (", 1)      # `HiPPO-LegS (scaled memory) (High-order ...)`
     own = {a.lower() for a in acr} | {a.lower() + "s" for a in acr}
     words = [w.lower() for w in _CAPS.findall(sentence)]
     words = [w for w in words if w not in own]
