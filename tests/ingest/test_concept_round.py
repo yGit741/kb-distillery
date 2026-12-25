@@ -226,6 +226,15 @@ def test_an_example_that_no_paper_holds_is_left_out(lab):
     assert "## An example" not in lab.page("bench")
 
 
+@pytest.mark.parametrize("text, template", [
+    ("Your code should pass these tests: `{tests}`", True), ("Tell me a bio of <entity>", True), ("[TITLE] text [METHOD] text", True),
+    ("Who is the author of [X]?", True), ("Answer in curly brackets e.g., {10}.", False), ("Let $\\frac{abc}{def} = 2^{n}$.", False),
+    ("Is it (A) yes or [B] no, with x < y and y > z?", False), ("std::vector<int> x; #include <vector>", False), ("<div><span>Hi</span>", False),
+    ('print(f"{name}")', False), ("Paris is the [MASK] of France.", False), ("<image> What is on the table?", False), ("I am a [NOUN PHRASE].", True)])
+def test_a_template_is_no_example_item(text, template):
+    assert bool(concept_write.TEMPLATE.search(text)) is template
+
+
 # ---------- links ----------
 
 def _web(pages):
@@ -417,6 +426,38 @@ def test_links_stay_when_the_network_fails_but_not_when_the_page_is_gone(code, s
     got = concept_links.find({"type": "resource"}, names, concept_round.name_pattern(names), [[PAPER]], get=get,
                              records=lambda _c: {}, was=old)
     assert got == (old if stays else [])
+
+
+def test_a_busy_site_is_asked_once_more_and_other_uploads_are_not_opened(monkeypatch):
+    waited, asked = [], []
+    monkeypatch.setattr(concept_links.time, "sleep", waited.append)
+    monkeypatch.setattr(concept_links, "_gave_up", set())
+    pages = {"https://arxiv.org/abs/2110.14168": ("Training Verifiers", "We introduce GSM8K, a dataset."),
+             "https://huggingface.co/datasets/octocat/gsm8k": ("octocat/gsm8k", "")}
+
+    def get(url):
+        asked.append(url)
+        if "huggingface" in url and asked.count(url) == 1:
+            raise urllib.error.HTTPError(url, 429, "busy", {"Retry-After": "7"}, None)
+        return _web(pages)(url)
+    names = ["GSM8K"]
+    got = concept_links.find({"type": "resource", "name": "GSM8K"}, names, concept_round.name_pattern(names), [[PAPER]], get=get,
+                             records=lambda _c: {"datasets": [f"octocat/other-{i}" for i in range(40)] + ["octocat/gsm8k"]})
+    assert waited == [7] and not any("other" in u for u in asked)
+    assert [x["label"] for x in got] == ["Original paper", "Dataset"]
+
+
+def test_a_site_that_keeps_refusing_is_left_alone_for_the_run(monkeypatch):
+    waited, asked, failed = [], [], set()
+    monkeypatch.setattr(concept_links.time, "sleep", waited.append)
+    monkeypatch.setattr(concept_links, "_gave_up", set())
+
+    def get(url):
+        asked.append(url)
+        raise urllib.error.HTTPError(url, 429, "busy", {}, None)
+    for n in range(3):
+        assert concept_links.open_page(f"https://huggingface.co/octocat/m{n}", get, failed) is None
+    assert waited == [concept_links.BUSY_S] and len(asked) == 2 and len(failed) == 3
 
 
 def test_a_kept_merge_turns_round_when_the_other_name_got_the_page(lab):

@@ -24,6 +24,9 @@ MAX_PAPERS = 8                                          # papers whose passages 
 MAX_FIGURES = 16
 MAX_EXAMPLES, EXAMPLE_CHARS = 3, 1200                # stretches of a paper that may print an item of a dataset
 EXAMPLE = re.compile(r"\b(?:example|sample|question|problem|prompt|input|instance)s?\b\s*(?:\d+|item|from|of)?\s*[:.\]]", re.I)
+# a prompt's or a file's template, not an item: `{question}`, <entity>, [TITLE] text, [NOUN PHRASE]. Code, HTML and [MASK] are items
+TEMPLATE = re.compile(r"`\{[A-Za-z_ ]{3,}\}`|<(?:entity|question|answer|name|topic|subject|context|passage|document)>"
+                      r"|\[X\]|\[[A-Z]{3,}(?: [A-Z]+)+\]|\[[A-Z]{3,}\] text\b")
 MIN_SENTENCES, MAX_SENTENCES = 4, 5
 LONG_SENTENCE, LONG_OPENING = 45, 170              # words; the prompt asks for 30 and 130
 GENERAL = "(general knowledge)"
@@ -41,7 +44,8 @@ BLOCK = {
 - `figure`: when `visual` is "figure": the `ref` of one figure below; else "".""",
     "question": """- `figure`: the `ref` of a figure below that shows one of the answers; "" when none does.""",
     "resource": """- `example`: for a benchmark or dataset: one real example item, copied EXACTLY from a passage below; "" when no
-  passage holds one. Never make one up.
+  passage holds one. Never make one up, and never give a prompt template, a placeholder or a general instruction ("Look
+  at the image and answer the question").
 - `scoring`: for a benchmark or dataset: how an item is scored, in one or two sentences; "" when the sources do not say.
 - `used_for`: for a model: what the reviewed papers use it for, one or two sentences; "" for a benchmark or dataset.""",
     "math-tool": """- `formula`: {"latex": "...", "symbols": {"<symbol>": "<meaning>"}, "from": "<review id>"}, as that review's paper
@@ -149,7 +153,7 @@ def prompt(led, slug, titles, mat):
                           for r, x in mat.items() if x["passages"])
     if t in ("idea", "question"):
         sources += "\n\nFigures:\n" + ("\n".join(figs) or "(none)")
-    known = {k: c[k] for k in ("formula", "example", "scoring") if c.get(k)}
+    known = {k: c[k] for k in ("formula", "example", "scoring") if c.get(k) and not (k == "example" and TEMPLATE.search(c[k]))}
     return PROMPT.format(name=c.get("name") or slug, type=t, also=", ".join(c.get("also") or []) or "-", definition=c.get("definition") or "",
                          known=f"Already known: {json.dumps(known, ensure_ascii=False)}\n" if known else "",
                          ask=ASK[t], block=BLOCK[t], references=refs, sources=sources or "(none)")
@@ -196,7 +200,7 @@ def check(got, led, slug, titles, mat):
             out["formula"] = {"latex": str(f["latex"]).strip().strip("$").strip(), "symbols": symbols, "review": source}
     if t == "resource":
         example = " ".join(str(got.get("example") or "").split())
-        if example and any(review.find_page(example, x["pages"]) for x in mat.values()):
+        if example and not TEMPLATE.search(example) and any(review.find_page(example, x["pages"]) for x in mat.values()):
             out["example"] = example
         out.update({k: v for k in ("scoring", "used_for") if (v := " ".join(str(got.get(k) or "").split()))})
     return out, wrong
@@ -253,6 +257,8 @@ def write(slugs=(), backend=None, model="standard", limit=None, force=False, lin
             print(f"concepts: {s} or its references changed meanwhile, run write again for it", file=sys.stderr)
             continue
         c = led.concepts[s]
+        if TEMPLATE.search(c.get("example") or ""):
+            c.pop("example")
         c.update(done[s])
         if "figure" not in done[s]:
             c.pop("figure", None)
