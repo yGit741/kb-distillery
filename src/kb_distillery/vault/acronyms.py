@@ -59,6 +59,7 @@ def _in_brackets(acronym, sentence):
 
 def _marked(long, letters):
     """Do capitals inside the words mark where the letters come from (`BIg Bench for LaRge-scale Database` -> bird)?"""
+    long = re.sub(rf"\b{re.escape(letters)}s?\b", "", long, flags=re.I).strip()        # the acronym itself explains nothing
     if not re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]", long):
         return False
     caps = iter(c.lower() for c in long if c.isupper())

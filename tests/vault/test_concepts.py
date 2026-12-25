@@ -77,6 +77,7 @@ def test_merge_moves_names_and_mentions():
     ("BIRD", "BIRD (BIg Bench for LaRge-scale Database Grounded Text-to-SQL Evaluation) is a benchmark.", []),
     ("SONAR", "SONAR (Sentence-level multimOdal and laNguage-Agnostic Representations) is a model.", []),
     ("BIRD", "BIRD (a BenchMark from a large lab) is a benchmark.", ["BIRD"]),
+    ("LLM", "LLM (LLMs are big) is a model.", ["LLM"]),
 ])
 def test_acronyms_a_first_sentence_leaves_unexplained(title, text, missing):
     assert acronyms.unexplained(title, text) == missing

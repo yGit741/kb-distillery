@@ -22,7 +22,8 @@ MAX_OPEN = 15                       # candidates opened per concept
 PAGE_BYTES = 600_000
 NEAR = 260                          # characters between the name and an address printed with it
 TIMEOUT_S = 20
-BUSY_S = 60                         # the longest wait for a site that answers "too many requests", then one more try
+BUSY_S = 300                        # the longest wait for a site that answers "too many requests", then one more try
+_gave_up = set()                    # the sites that still refused after it: not asked again in this run
 URL = re.compile(r"(?:https?://|(?<![\w./@])(?=(?:www\.)?(?:github\.com|huggingface\.co)/))[^\s<>\"'{}|\\^`\])]+", re.I)
 ARXIV = re.compile(r"(?:arxiv[:.\s]*(?:org/(?:abs|pdf)/)?|abs/)\s*(\d{4}\.\d{4,5})", re.I)
 # "we introduce GSM8K, a dataset": the verb, at most five words, the name, and then no further noun. "We present X, a
@@ -103,7 +104,11 @@ def kind_of(url):
 
 def open_page(url, get=None, failed=None):
     """{title, about} of a page that answered, None when it did not (in `failed` unless it is gone for good). `get(url)` → (bytes, type, final url)."""
-    get = get or (lambda u: net.public_get(u, PAGE_BYTES, timeout=TIMEOUT_S, cut=True))
+    get, host = get or (lambda u: net.public_get(u, PAGE_BYTES, timeout=TIMEOUT_S, cut=True)), urlparse(url).hostname
+    if host in _gave_up:
+        if failed is not None:
+            failed.add(url)
+        return None
     try:
         try:
             data, ctype, final = get(url)
@@ -111,8 +116,13 @@ def open_page(url, get=None, failed=None):
             if e.code != 429:
                 raise
             after = str((e.headers or {}).get("Retry-After") or "")
-            time.sleep(min(int(after) if after.isdigit() else BUSY_S, BUSY_S))
+            wait = int(after) if after.isdigit() else BUSY_S
+            _gave_up.add(host)
+            if wait > BUSY_S:
+                raise
+            time.sleep(wait)
             data, ctype, final = get(url)
+            _gave_up.discard(host)
     except (net.FetchRefused, urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         if failed is not None and getattr(e, "code", getattr(e, "status", None)) not in (404, 410):
             failed.add(url)
@@ -202,9 +212,9 @@ def find(concept, names, pattern, papers, own=(), get=None, records=None, was=()
         kind = kind_of(url)
         if not kind or url in seen or opened >= MAX_OPEN:
             return None
-        seen.add(url)
         if not given and kind in ("dataset", "model", "code") and not _named_in(pattern_own, names, url, None, kind, resource):
             return None                                     # its address decides: a paper's record can list dozens of others
+        seen.add(url)
         opened += 1
         page = open_page(url, get, failed)
         if page is None or not (given or _named_in(pattern_own, names, url, page, kind, resource)

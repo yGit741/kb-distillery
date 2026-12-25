@@ -24,8 +24,9 @@ MAX_PAPERS = 8                                          # papers whose passages 
 MAX_FIGURES = 16
 MAX_EXAMPLES, EXAMPLE_CHARS = 3, 1200                # stretches of a paper that may print an item of a dataset
 EXAMPLE = re.compile(r"\b(?:example|sample|question|problem|prompt|input|instance)s?\b\s*(?:\d+|item|from|of)?\s*[:.\]]", re.I)
-# a prompt's or a file's template, not an item: `{question}`, `<entity>`, `[TITLE] text`
-TEMPLATE = re.compile(r"(?<![\w\\}^_])\{[A-Za-z][A-Za-z_ ]{2,}\}|<[a-z][a-z_ ]{2,}>|\[(?:X|[A-Z]{3,}(?: [A-Z]+)*)\]")
+# a prompt's or a file's template, not an item: `{question}`, <entity>, [TITLE] text, [NOUN PHRASE]. Code, HTML and [MASK] are items
+TEMPLATE = re.compile(r"`\{[A-Za-z_ ]{3,}\}`|<(?:entity|question|answer|name|topic|subject|context|passage|document)>"
+                      r"|\[X\]|\[[A-Z]{3,}(?: [A-Z]+)+\]|\[[A-Z]{3,}\] text\b")
 MIN_SENTENCES, MAX_SENTENCES = 4, 5
 LONG_SENTENCE, LONG_OPENING = 45, 170              # words; the prompt asks for 30 and 130
 GENERAL = "(general knowledge)"
