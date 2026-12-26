@@ -177,6 +177,8 @@ export function suggestViews(text: string, kinds: readonly string[] = []): ViewS
   if (!t || t.startsWith(">") || t.startsWith("/")) return none;
   const out: ViewSuggestion[] = [];
   const words = t.split(/[^a-z']+/).filter(Boolean);
+  // a line with no word in it (a number, such as a review's) names no view
+  if (!words.length) return none;
   // a sentence (two words or more; one word is covered by the ready lines) the rules read as a view change
   const read = words.length > 1 ? fromSentence(t) : null;
   // the words of the language only, not a quoted page name ("about "community detection"" is no community view)

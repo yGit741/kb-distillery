@@ -4,7 +4,7 @@
  * that explain the picture. The canvas pins the pages there and draws the guides under them; the links, the marks,
  * the colours, the labels and every interaction stay as they are.
  */
-export const ARRANGE_IDS = ["web", "islands", "shelves", "timeline", "wheel", "orbit"] as const;
+export const ARRANGE_IDS = ["web", "islands", "hubs", "shelves", "timeline", "spiral", "wheel", "orbit"] as const;
 export type Arrange = (typeof ARRANGE_IDS)[number];
 export const isArrange = (v: unknown): v is Arrange => typeof v === "string" && (ARRANGE_IDS as readonly string[]).includes(v);
 
@@ -24,13 +24,22 @@ export interface ArrangeOption {
 }
 
 export const ARRANGE_OPTIONS: readonly ArrangeOption[] = [
-  { id: "web", label: "Web", hint: "Pages pulled together by their links: what is connected to what." },
-  { id: "islands", label: "Islands", hint: "One island per theme, its most important pages in the middle: how big each theme is." },
-  { id: "shelves", label: "Shelves", hint: "A shelf per theme, a block of dots per page type: what the library holds, counted." },
-  { id: "timeline", label: "Timeline", hint: "Left to right by date, one lane per theme: when each theme was read and each idea first came up." },
-  { id: "wheel", label: "Wheel", hint: "A slice per theme, a ring per page type: themes and types in one round picture." },
-  { id: "orbit", label: "Orbit", hint: "One page in the middle, its links on the first ring, their links on the second: select a page first to put it there." },
+  { id: "web", label: "Web", hint: "What is connected to what." },
+  { id: "islands", label: "Islands", hint: "One island per theme: how big each is." },
+  { id: "hubs", label: "Hubs", hint: "Each big idea, with the pages around it." },
+  { id: "shelves", label: "Shelves", hint: "A shelf per theme, counted by page type." },
+  { id: "timeline", label: "Timeline", hint: "Left to right by date, a lane per theme." },
+  { id: "spiral", label: "Spiral", hint: "The reading order, winding outwards." },
+  { id: "wheel", label: "Wheel", hint: "A slice per theme, a ring per page type." },
+  { id: "orbit", label: "Orbit", hint: "One page, its links in rings around it." },
 ];
+
+/** The arrangements that place pages by date: offered only to a library whose sources carry dates (./when). */
+export const ARRANGE_DATED: ReadonlySet<Arrange> = new Set<Arrange>(["timeline", "spiral"]);
+
+/** The arrangement a number key chooses: 1 for the first in the list, 8 for the last. */
+export const arrangeKey = (id: Arrange): string => String(ARRANGE_IDS.indexOf(id) + 1);
+export const arrangeOfKey = (key: string): Arrange | null => (/^[1-9]$/.test(key) ? ARRANGE_IDS[Number(key) - 1] ?? null : null);
 
 /** What an arrangement needs to know about a page; the canvas supplies it from the drawn node. */
 export interface ArrangeNode {
@@ -57,12 +66,16 @@ export interface ArrangeInput {
   neighbors: (id: string) => readonly string[];
   /** Orbit's centre: a drawn page id, or null for the most important page */
   centre?: string | null;
+  /** a page's name, for a hub's caption */
+  title?: (id: string) => string;
 }
 
 export type Guide =
   /** a name: `size` region (a theme), axis (a year, a ring) or small (a section) */
-  | { kind: "label"; x: number; y: number; text: string; sub?: string; align: "center" | "left" | "right"; size: "region" | "axis" | "small"; color?: string; baseline?: "top" | "middle" | "bottom" }
+  | { kind: "label"; x: number; y: number; text: string; sub?: string; align: "center" | "left" | "right"; size: "region" | "axis" | "small"; color?: string; baseline?: "top" | "middle" | "bottom"; /** turned about (x, y), in radians: a word written along a curve */ angle?: number }
   | { kind: "line"; x0: number; y0: number; x1: number; y1: number }
+  /** a thread the pages are strung on, as x, y pairs */
+  | { kind: "path"; points: readonly number[] }
   | { kind: "ring"; x: number; y: number; r: number }
   /** a soft ground under a group of pages, in the group's colour */
   | { kind: "blob"; x: number; y: number; r: number; color: string }
@@ -172,19 +185,24 @@ const ISLAND_VIEW = { w: 1100, h: 640 } as const;
 const nameWidth = (text: string, count: number) => text.length * 7.3 + String(count).length * 7 + 18;
 const NAME_H = 22;
 
-/** Islands: one sunflower disc per group on a soft ground of the group's colour, the largest in the middle. */
-export function islands(input: ArrangeInput): ArrangeResult {
+/** One disc of a picture of discs: its caption, its ground's colour and its pages (the first sits in the middle). */
+interface Disc {
+  name: string;
+  color: string;
+  nodes: readonly ArrangeNode[];
+}
+
+/** Discs packed round the first, each a sunflower on a soft ground with its counted name on top. */
+function discs(list: readonly Disc[]): ArrangeResult {
   const pos = new Map<string, readonly [number, number]>();
   const guides: Guide[] = [];
-  // the largest group first, so it takes the middle whatever the legend's order
-  const groups = grouped(input.nodes, input.groupOrder).sort((a, b) => b.nodes.length - a.nodes.length);
-  const discs = groups.map((g) => sunflower(g.nodes));
+  const flowers = list.map((d) => sunflower(d.nodes));
   const pad = 14;
   // the names' room depends on the zoom the picture is framed at, which depends on the packing: two rounds settle it
   let scale = 0.6;
   let centres: [number, number][] = [];
   for (let round = 0; round < 3; round++) {
-    const slots = groups.map((g, i) => ({ r: discs[i]!.r + pad, w: nameWidth(g.group, g.nodes.length) / scale, h: NAME_H / scale }));
+    const slots = list.map((d, i) => ({ r: flowers[i]!.r + pad, w: nameWidth(d.name, d.nodes.length) / scale, h: NAME_H / scale }));
     centres = packSlots(slots, 26);
     let x0 = Infinity;
     let x1 = -Infinity;
@@ -201,14 +219,115 @@ export function islands(input: ArrangeInput): ArrangeResult {
     if (Math.abs(next - scale) < 0.03) break;
     scale = next;
   }
-  groups.forEach((g, i) => {
+  list.forEach((d, i) => {
     const [cx, cy] = centres[i]!;
-    const d = discs[i]!;
-    g.nodes.forEach((n, j) => pos.set(n.id, [cx + d.at[j]![0], cy + d.at[j]![1]]));
-    guides.push({ kind: "blob", x: cx, y: cy, r: d.r + pad, color: input.groupColor(g.group) });
-    guides.push({ kind: "label", x: cx, y: cy - d.r - pad - 5, text: g.group, sub: String(g.nodes.length), align: "center", size: "region", baseline: "bottom" });
+    const f = flowers[i]!;
+    d.nodes.forEach((n, j) => pos.set(n.id, [cx + f.at[j]![0], cy + f.at[j]![1]]));
+    guides.push({ kind: "blob", x: cx, y: cy, r: f.r + pad, color: d.color });
+    guides.push({ kind: "label", x: cx, y: cy - f.r - pad - 5, text: d.name, sub: String(d.nodes.length), align: "center", size: "region", baseline: "bottom" });
   });
   return { pos, guides };
+}
+
+/** Islands: one sunflower disc per group on a soft ground of the group's colour, the largest in the middle. */
+export function islands(input: ArrangeInput): ArrangeResult {
+  // the largest group first, so it takes the middle whatever the legend's order
+  const groups = grouped(input.nodes, input.groupOrder).sort((a, b) => b.nodes.length - a.nodes.length);
+  return discs(groups.map((g) => ({ name: g.group, color: input.groupColor(g.group), nodes: g.nodes })));
+}
+
+/** The caption of the pages no hub gathers. */
+export const NO_HUB = "Not near a hub";
+const shorten = (text: string, max = 30) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}\u2026` : text);
+
+/**
+ * Hubs: the most linked pages, each in the middle of the pages that gather round it. The hubs are chosen one by one,
+ * each the page that links to the most pages no earlier hub reaches, so two hubs do not tell the same story. A page
+ * joins the hub it links to (of several, the one it shares the most links with); a page two links away follows its
+ * neighbours; the rest wait in a disc of their own. Only the links between a page and its hub stay strong.
+ */
+export function hubs(input: ArrangeInput): ArrangeResult {
+  const byId = new Map(input.nodes.map((n) => [n.id, n] as const));
+  const near = new Map(input.nodes.map((n) => [n.id, new Set(input.neighbors(n.id).filter((j) => j !== n.id && byId.has(j)))] as const));
+  const want = Math.max(3, Math.min(18, Math.round(Math.sqrt(input.nodes.length) / 1.8)));
+  const reached = new Set<string>();
+  const chosen: ArrangeNode[] = [];
+  while (chosen.length < want) {
+    let best: ArrangeNode | null = null;
+    let gain = 0;
+    for (const n of input.nodes) {
+      if (chosen.includes(n)) continue;
+      let g = 0;
+      for (const j of near.get(n.id)!) if (!reached.has(j)) g++;
+      if (g > gain || (g === gain && g > 0 && best && byScore(n, best) < 0)) {
+        best = n;
+        gain = g;
+      }
+    }
+    // a hub that would gather two pages is a pair, not a hub
+    if (!best || gain < 3) break;
+    chosen.push(best);
+    reached.add(best.id);
+    for (const j of near.get(best.id)!) reached.add(j);
+  }
+  const hubIds = new Set(chosen.map((h) => h.id));
+  const hubOf = new Map<string, string>();
+  const shared = (a: string, b: string) => {
+    let k = 0;
+    for (const j of near.get(a)!) if (near.get(b)!.has(j)) k++;
+    return k;
+  };
+  for (const n of input.nodes) {
+    if (hubIds.has(n.id)) continue;
+    let best: string | null = null;
+    let most = -1;
+    for (const j of near.get(n.id)!) {
+      if (!hubIds.has(j)) continue;
+      const k = shared(n.id, j);
+      if (k > most || (k === most && byScore(byId.get(j)!, byId.get(best!)!) < 0)) {
+        best = j;
+        most = k;
+      }
+    }
+    if (best) hubOf.set(n.id, best);
+  }
+  // a page two (or three) links from a hub goes where most of its neighbours went
+  for (let round = 0; round < 2; round++) {
+    const next = new Map<string, string>();
+    for (const n of input.nodes) {
+      if (hubIds.has(n.id) || hubOf.has(n.id)) continue;
+      const votes = new Map<string, number>();
+      for (const j of near.get(n.id)!) {
+        const h = hubOf.get(j);
+        if (h) votes.set(h, (votes.get(h) ?? 0) + 1);
+      }
+      const top = [...votes].sort((a, b) => b[1] - a[1] || byScore(byId.get(a[0])!, byId.get(b[0])!))[0];
+      if (top) next.set(n.id, top[0]);
+    }
+    if (!next.size) break;
+    for (const [id, h] of next) hubOf.set(id, h);
+  }
+  const members = new Map<string, ArrangeNode[]>(chosen.map((h) => [h.id, []]));
+  const loose: ArrangeNode[] = [];
+  for (const n of input.nodes) {
+    if (hubIds.has(n.id)) continue;
+    const h = hubOf.get(n.id);
+    if (h) members.get(h)!.push(n);
+    else loose.push(n);
+  }
+  const title = input.title ?? ((id: string) => id);
+  const list: Disc[] = chosen
+    .map((h) => ({ name: shorten(title(h.id)), color: input.groupColor(h.group), nodes: [h, ...members.get(h.id)!.sort(byScore)] }))
+    .sort((a, b) => b.nodes.length - a.nodes.length);
+  if (loose.length) list.push({ name: NO_HUB, color: input.groupColor(""), nodes: loose.sort(byScore) });
+  const out = discs(list);
+  // the hub itself is ringed: the disc is named after it, so its own name is not written a second time
+  for (const h of chosen) {
+    const at = out.pos.get(h.id);
+    if (at) out.guides.push({ kind: "ring", x: at[0], y: at[1], r: h.r + 3.5 });
+  }
+  const edge = (a: string, b: string) => (hubOf.get(a) === b || hubOf.get(b) === a ? 1.6 : 0.12);
+  return { ...out, edge };
 }
 
 /** The types present, in reading order (an unlisted type last). */
@@ -391,6 +510,78 @@ export function timeline(input: ArrangeInput): ArrangeResult {
   return { pos: out.pos, guides: out.guides };
 }
 
+/** The screen a spiral is laid out for (px): the words along it keep their size on screen, so their room depends on the zoom. */
+const SPIRAL_VIEW = 620;
+
+/**
+ * Spiral: every page in the order it happened, winding clockwise out of the middle from the top, a page a step. The
+ * years (or months: ./timeTicks) are written along the track where each begins, in a gap left for the word. Pages
+ * without a date fill the middle, the most important first; a library without any date is that disc alone.
+ */
+export function spiral(input: ArrangeInput): ArrangeResult {
+  const dated = input.nodes.filter((n) => n.when != null).sort((a, b) => a.when! - b.when! || byScore(a, b));
+  const undated = input.nodes.filter((n) => n.when == null).sort(byScore);
+  const core = sunflower(undated);
+  const cell = cellOf(input.nodes, 3);
+  const lay = (scale: number) => {
+    const pos = new Map<string, readonly [number, number]>();
+    const guides: Guide[] = [];
+    undated.forEach((n, i) => pos.set(n.id, core.at[i]!));
+    if (!dated.length) return { pos, guides, reach: core.r };
+    // a turn is far enough from the last to read as a turn, and for a word between the pages
+    const pitch = Math.max(cell * 1.5, 17 / scale);
+    const b = pitch / (2 * Math.PI);
+    const from = Math.max(2.5 * cell, undated.length ? core.r + 2.4 * cell : 0);
+    const first = dated[0]!.when!;
+    const ticks = timeTicks(first, dated[dated.length - 1]!.when!).filter((t) => t.end !== "last" && t.t <= dated[dated.length - 1]!.when!);
+    // the track opens with a word: the first page's month, when no mark falls on it
+    if (!ticks.length || ticks[0]!.t > first) ticks.unshift({ t: first, text: `${MONTHS[new Date(first).getUTCMonth()]} ${new Date(first).getUTCFullYear()}` });
+    let theta = 0;
+    let next = 0;
+    const at = (th: number): [number, number, number] => {
+      const r = from + b * th;
+      const a = -Math.PI / 2 + th;
+      return [r * Math.cos(a), r * Math.sin(a), r];
+    };
+    for (const n of dated) {
+      // the last mark this page has passed: a library that starts in March says its first month once
+      let word: string | null = null;
+      while (next < ticks.length && ticks[next]!.t <= n.when!) word = ticks[next++]!.text;
+      if (word) {
+        const room = (word.length * 7.4 + 14) / scale;
+        const r = from + b * theta;
+        const mid = theta + room / 2 / r;
+        const [x, y] = at(mid);
+        // along the track, turned so that it is never upside down
+        let turn = mid % (2 * Math.PI);
+        if (turn > Math.PI / 2 && turn < (3 * Math.PI) / 2) turn += Math.PI;
+        guides.push({ kind: "label", x, y, text: word, align: "center", size: "axis", baseline: "middle", angle: turn });
+        theta += room / r;
+      }
+      const [x, y, r] = at(theta);
+      pos.set(n.id, [x, y]);
+      theta += cell / r;
+    }
+    // the thread the pages are strung on, so the order reads even where two turns run close
+    const thread: number[] = [];
+    for (let th = 0; th < theta; th += 0.07) thread.push(...at(th).slice(0, 2));
+    thread.push(...at(Math.max(0, theta - cell / (from + b * theta))).slice(0, 2));
+    guides.unshift({ kind: "path", points: thread });
+    if (undated.length) guides.push({ kind: "label", x: 0, y: -core.r - 0.5 * cell, text: "No date", align: "center", size: "small", baseline: "bottom" });
+    return { pos, guides, reach: from + b * theta };
+  };
+  // the words' room depends on the zoom the picture is framed at, which depends on their room: two rounds settle it
+  let scale = 1;
+  let out = lay(scale);
+  for (let round = 0; round < 2; round++) {
+    const fit = Math.min(1.4, SPIRAL_VIEW / Math.max(1, 2 * out.reach));
+    if (Math.abs(fit - scale) < 0.03) break;
+    scale = fit;
+    out = lay(scale);
+  }
+  return { pos: out.pos, guides: out.guides };
+}
+
 /** One slice of a ring band: rows of pages from radius `from` outwards, each row centred in the slice, a cell apart along the arc. */
 function sliceFill(list: readonly ArrangeNode[], a0: number, a: number, from: number, cell: number, pad: number, pos: Map<string, readonly [number, number]>): number {
   let i = 0;
@@ -561,10 +752,14 @@ export function arrange(mode: Arrange, input: ArrangeInput): ArrangeResult | nul
   switch (mode) {
     case "islands":
       return islands(input);
+    case "hubs":
+      return hubs(input);
     case "shelves":
       return shelves(input);
     case "timeline":
       return timeline(input);
+    case "spiral":
+      return spiral(input);
     case "wheel":
       return wheel(input);
     case "orbit":

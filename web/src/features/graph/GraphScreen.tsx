@@ -17,6 +17,14 @@ import { HostContext, type ToolHost } from "./hostContext";
 import { useLayer } from "./layerStore";
 import { neighboursOf } from "./selection";
 import { ArrangeControl } from "./arrange/ArrangeControl";
+import { chooseArrange } from "./arrange/choose";
+import { useGrow } from "./arrange/grow";
+import { GrowBar } from "./arrange/GrowBar";
+import { ARRANGE_DATED, ARRANGE_OPTIONS, arrangeKey, arrangeOfKey } from "./arrange/layouts";
+import { pictureName, savePicture } from "./arrange/picture";
+import { surprisePick } from "./arrange/surprise";
+import { shortTitle } from "./encoding/label";
+import { BUTTON, EDGE } from "./shell/corners/geometry";
 import { applyLook, currentLook, lookText, parseLook } from "./arrange/look";
 import { libraryHasDates } from "./arrange/when";
 import { useShellStore } from "./shell/shellStore";
@@ -645,6 +653,55 @@ function Loaded({
     useShellStore.getState().say(`Added ${hiddenNear.length} linked page${hiddenNear.length === 1 ? "" : "s"}.`);
   }, [hiddenNear]);
   const lookLink = useCallback(() => new URL(host.href("/graph", { look: lookText(currentLook()) }), window.location.origin).toString(), [host]);
+  // ---- three things to do with the graph as it stands (the Arrange menu, the slash commands)
+  // Surprise me: a page picked at random goes in the middle, its links in rings around it (Orbit)
+  const surprise = useCallback(() => {
+    const st = useGraphUi.getState();
+    const id = surprisePick([...visible].filter((v) => byId.get(v)?.layer !== "artifact"), (v) => (neighbors.get(v) ?? []).filter((m) => visible.has(m)).length, st.arrangeCentre);
+    if (!id) return useShellStore.getState().say("No page here has links to orbit.");
+    useKb.getState().setSelection([id]);
+    st.set({ arrange: "orbit", arrangeCentre: id });
+    // a view that places the pages itself (the meaning map, Citations) keeps them: the page is found and framed
+    if (st.arrangeRest) focus(id);
+    const page = byId.get(id);
+    useShellStore.getState().say(`Orbiting ${page ? shortTitle(page, "short") : id}.`);
+  }, [visible, byId, neighbors, focus]);
+  const grow = useCallback(() => useGrow.getState().start(), []);
+  const growOn = useGrow((g) => g.on);
+  const picture = useCallback(() => {
+    const st = useGraphUi.getState();
+    const name = ARRANGE_OPTIONS.find((o) => o.id === st.arrange)?.label ?? "Web";
+    // a replay's picture says where the replay stands
+    const g = useGrow.getState();
+    const pages = g.on ? g.shown : visible.size;
+    const made = canvas.current?.picture([name, g.on && !g.done && g.moment, `${pages} page${pages === 1 ? "" : "s"}`].filter(Boolean).join(", "));
+    const tell = (ok: boolean) => useShellStore.getState().say(ok ? "Picture saved to your downloads." : "Could not save a picture of the graph.");
+    if (!made) return tell(false);
+    void savePicture(made, pictureName(st.arrange)).then(tell);
+  }, [visible]);
+  // a number key chooses an arrangement, in the order the Arrange menu lists them
+  const arrangeByKey = useCallback(
+    (key: string) => {
+      const id = arrangeOfKey(key);
+      if (!id || (ARRANGE_DATED.has(id) && !datedLibrary)) return false;
+      chooseArrange(id);
+      return true;
+    },
+    [datedLibrary],
+  );
+  // the same, as slash commands
+  const arrangeChoices = useMemo(
+    () => ARRANGE_OPTIONS.filter((o) => !ARRANGE_DATED.has(o.id) || datedLibrary).map((o) => ({ id: o.id, name: o.label, key: arrangeKey(o.id), run: () => chooseArrange(o.id) })),
+    [datedLibrary],
+  );
+  const graphExtras = useMemo(
+    () => [
+      { id: "surprise", label: "Surprise me", icon: "surprise" as const, keywords: "random lucky orbit page", run: surprise },
+      ...(datedLibrary ? [{ id: "grow", label: "Watch it grow", icon: "play" as const, keywords: "replay play history time order animation", run: grow }] : []),
+      { id: "picture", label: "Save a picture", icon: "picture" as const, keywords: "image png screenshot download export", run: picture },
+    ],
+    [surprise, grow, picture, datedLibrary],
+  );
   // ---- the artifact layer: a double click steps inside an artifact (or opens its code), a page opens as ever
   const isArtifact = useCallback((id: string) => byId.get(id)?.layer === "artifact", [byId]);
   const sceneView = scene && art?.code ? art.ix.views.find((v) => v.id === art.code) : undefined;
@@ -726,7 +783,9 @@ function Loaded({
       const st = useGraphUi.getState();
       if (e.key === "Escape") {
         if (isTyping(e.target)) return;
-        if (st.readerSlug) st.set({ readerSlug: null });
+        // a replay closes first, and that press closes nothing else
+        if (useGrow.getState().on) useGrow.getState().stop();
+        else if (st.readerSlug) st.set({ readerSlug: null });
         else if (st.detailsOpen) st.set({ detailsOpen: false });
         else if (st.flyout) st.set({ flyout: null });
         else if (useKb.getState().selection.size) useKb.getState().clearSelection();
@@ -753,6 +812,9 @@ function Loaded({
       } else if (e.key === "-") {
         e.preventDefault();
         canvas.current?.zoomBy(1 / 1.25);
+      } else if (!e.shiftKey && arrangeByKey(e.key)) {
+        // (also with a button in focus, where a digit means nothing else: the Arrange button after a choice)
+        e.preventDefault();
       } else if ((e.key === "e" || e.key === "E") && useKb.getState().selection.size === 1) {
         host.openPage([...useKb.getState().selection][0] as string);
       } else if (e.key === "Backspace" && art?.scene && art.scene.crumbs.length > 2) {
@@ -764,7 +826,7 @@ function Loaded({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [host, art]);
+  }, [host, art, arrangeByKey]);
 
   const toolContext = useMemo<GraphToolContext>(
     () => ({
@@ -895,10 +957,18 @@ function Loaded({
           top={shellTop}
           views={calmViews}
           onPickView={pickView}
+          arranges={arrangeChoices}
+          extras={graphExtras}
         />
         <EmbeddingLayer nodes={model.nodes} neighbors={neighbors} />
         <Corners nodes={model.nodes} relationKinds={relationKinds} relationCounts={relationCounts} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} host={host} applyView={applyView} showPicked={showPicked} />
-        <ArrangeControl timeline={datedLibrary} link={lookLink} />
+        <ArrangeControl dated={datedLibrary} link={lookLink} onSurprise={surprise} onGrow={grow} onPicture={picture} />
+        {/* the replay's bar, bottom centre like a player's, above the page-type strip and the corner buttons */}
+        {growOn && (
+          <div className="pointer-events-none absolute inset-x-0 z-20 flex justify-center" style={{ bottom: EDGE + BUTTON + 8 }}>
+            <GrowBar />
+          </div>
+        )}
         <RimList byId={byId} colorBy={ui.colorBy} />
         {healthView && <HealthLayer nodes={model.nodes} neighbors={neighbors} byId={byId} />}
       </div>

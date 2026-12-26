@@ -1,11 +1,11 @@
-import { Link2 } from "lucide-react";
+import { Dices, ImageDown, Link2, Play, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { CornerButton } from "../shell/corners/CornerButton";
 import { BUTTON, EDGE } from "../shell/corners/geometry";
 import { useGraphUi } from "../store";
 import { chooseArrange } from "./choose";
-import { ARRANGE_OPTIONS, ARRANGE_REST, type Arrange } from "./layouts";
+import { ARRANGE_DATED, ARRANGE_OPTIONS, ARRANGE_REST, arrangeKey, arrangeOfKey, type Arrange } from "./layouts";
 
 /** One small picture per arrangement, drawn in the line weight of the other corner icons. */
 const GLYPH: Readonly<Record<Arrange, ReactNode>> = {
@@ -25,6 +25,13 @@ const GLYPH: Readonly<Record<Arrange, ReactNode>> = {
       <circle cx="15.5" cy="5" r="1.9" />
     </>
   ),
+  hubs: (
+    <>
+      <path d="M10 10V3M10 10l6.7-2.2M10 10l4.1 5.7M10 10l-4.1 5.7M10 10l-6.7-2.2" />
+      <path d="M10 3h.01M16.7 7.8h.01M14.1 15.7h.01M5.9 15.7h.01M3.3 7.8h.01" strokeWidth="2.4" />
+      <circle cx="10" cy="10" r="2.4" fill="currentColor" stroke="none" />
+    </>
+  ),
   shelves: (
     <>
       <path d="M3 7.5h14M3 12.5h14M3 17.5h14" />
@@ -35,6 +42,12 @@ const GLYPH: Readonly<Record<Arrange, ReactNode>> = {
     <>
       <path d="M2.5 13.5h15M6 12v3M12 12v3" />
       <path d="M4 9.5h.01M8 9.5h.01M9.5 6.5h.01M11 9.5h.01M14 9.5h.01M15.5 6.5h.01M16.5 9.5h.01" strokeWidth="2.2" />
+    </>
+  ),
+  spiral: (
+    <>
+      <path d="M10 10a1.5 1.5 0 0 1 3 0a4 4 0 0 1-8 0a6.5 6.5 0 0 1 13 0a7.5 7.5 0 0 1-15 0" />
+      <path d="M10 10h.01" strokeWidth="2.4" />
     </>
   ),
   wheel: (
@@ -63,20 +76,43 @@ export function ArrangeGlyph({ id, className }: { id: Arrange; className?: strin
   );
 }
 
+/** One thing to do with the graph as it is arranged now, listed under the arrangements. */
+interface Action {
+  id: string;
+  label: string;
+  Icon: LucideIcon;
+  run: () => void;
+  /** stays open to say how it went */
+  stay?: boolean;
+}
+
+const ITEM = "rounded-lg text-left transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
+
 /**
  * The arrangement switch, in the canvas's bottom-right corner: a button showing the current arrangement and, on a
- * click, the list of them (a picture, a name and what each one answers). Choosing one is a layout command: the pages
- * glide to their new places. Orbit takes the selected page as its centre at the moment it is chosen (./choose).
- * The list is a menu: the arrow keys, Home and End move through it, and Escape closes it and nothing else.
+ * click, the arrangements (a picture, a name, what each one answers and its number key) and, under them, what else
+ * the graph can do as it stands: orbit a page picked at random, replay the library in the order it was read, save a
+ * picture, copy a link to this look. Choosing an arrangement is a layout command: the pages glide to their new
+ * places. Orbit takes the selected page as its centre at the moment it is chosen (./choose).
+ * The list is a menu in two columns: the arrow keys, Home and End move through it, and Escape closes it and nothing else.
  */
 export function ArrangeControl({
-  timeline,
+  dated,
   link,
+  onSurprise,
+  onGrow,
+  onPicture,
 }: {
-  /** whether enough pages carry a date for a timeline */
-  timeline: boolean;
+  /** whether enough pages carry a date: for the timeline, the spiral and the replay */
+  dated: boolean;
   /** a link to the graph as it looks now (arrangement, icon set, look, colours, theme), to send to someone */
   link?: () => string;
+  /** put a page picked at random in the middle (Orbit) */
+  onSurprise?: () => void;
+  /** replay the library page by page, in the order it was read */
+  onGrow?: () => void;
+  /** save the graph as it is drawn now as a picture */
+  onPicture?: () => void;
 }) {
   const arrange = useGraphUi((s) => s.arrange);
   const rest = useGraphUi((s) => s.arrangeRest);
@@ -122,22 +158,36 @@ export function ArrangeControl({
       document.removeEventListener("keydown", esc, true);
     };
   }, [open]);
+  const options = ARRANGE_OPTIONS.filter((o) => !ARRANGE_DATED.has(o.id) || dated || arrange === o.id);
+  const choose = (id: Arrange) => {
+    chooseArrange(id);
+    close(true);
+  };
   const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    // an entry's number chooses it, as a click does
+    const byKey = e.shiftKey || e.metaKey || e.ctrlKey || e.altKey ? null : arrangeOfKey(e.key);
+    if (byKey && options.some((o) => o.id === byKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return choose(byKey);
+    }
+    // two columns: left and right step by one, up and down by a row
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? 2 : e.key === "ArrowUp" ? -2 : 0;
     if (!step && e.key !== "Home" && e.key !== "End") return;
     const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
     if (!items.length) return;
     e.preventDefault();
     e.stopPropagation();
     const at = items.indexOf(document.activeElement as HTMLElement);
-    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : at < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, at + step));
     items[next]!.focus();
   };
-  const options = ARRANGE_OPTIONS.filter((o) => o.id !== "timeline" || timeline || arrange === "timeline");
-  const choose = (id: Arrange) => {
-    chooseArrange(id);
-    close(true);
-  };
+  const actions: Action[] = [
+    ...(onSurprise ? [{ id: "surprise", label: "Surprise me", Icon: Dices, run: onSurprise }] : []),
+    ...(onGrow && dated ? [{ id: "grow", label: "Watch it grow", Icon: Play, run: onGrow }] : []),
+    ...(onPicture ? [{ id: "picture", label: "Save a picture", Icon: ImageDown, run: onPicture }] : []),
+    ...(link ? [{ id: "link", label: copied === "yes" ? "Link copied" : copied === "no" ? "Could not copy" : "Copy a link", Icon: Link2, run: () => void copy(), stay: true }] : []),
+  ];
   const name = ARRANGE_OPTIONS.find((o) => o.id === arrange)?.label ?? "Web";
   return (
     <div ref={root} className="pointer-events-none absolute z-20" style={{ right: EDGE, bottom: EDGE }} data-tour="graph-arrange">
@@ -147,7 +197,7 @@ export function ArrangeControl({
           role="menu"
           aria-label="Arrange the pages"
           onKeyDown={onMenuKey}
-          className="pointer-events-auto absolute right-0 w-[19rem] rounded-xl border bg-card p-1.5 shadow-[var(--shadow)]"
+          className="pointer-events-auto absolute right-0 max-h-[calc(100dvh-7rem)] w-[min(30rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border bg-card p-1.5 shadow-[var(--shadow)]"
           style={{ bottom: BUTTON + 6 }}
         >
           <p className="px-2.5 pb-1 pt-1.5 text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">Arrange</p>
@@ -156,44 +206,55 @@ export function ArrangeControl({
               {ARRANGE_REST[rest]}
             </p>
           )}
-          {options.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={arrange === o.id}
-              onClick={() => choose(o.id)}
-              className={cn(
-                "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-                arrange === o.id && "bg-foreground/[0.07]",
-              )}
-            >
-              <ArrangeGlyph id={o.id} className="mt-0.5" />
-              <span className="min-w-0">
-                <span className="block text-sm font-medium leading-5">{o.label}</span>
-                <span className="block text-xs leading-4 text-muted-foreground">{o.hint}</span>
-              </span>
-            </button>
-          ))}
-          {link && (
-            <>
-              <hr className="mx-2.5 my-1" />
+          <div className="grid grid-cols-2 gap-0.5">
+            {options.map((o) => (
               <button
+                key={o.id}
                 type="button"
-                role="menuitem"
-                onClick={copy}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                role="menuitemradio"
+                aria-checked={arrange === o.id}
+                aria-keyshortcuts={arrangeKey(o.id)}
+                onClick={() => choose(o.id)}
+                className={cn("flex w-full items-start gap-2.5 px-2.5 py-2", ITEM, arrange === o.id && "bg-foreground/[0.07]")}
               >
-                <Link2 aria-hidden className="size-5 shrink-0 p-0.5" strokeWidth={1.6} />
-                <span className="min-w-0">
-                  <span className="block font-medium leading-5" aria-live="polite">
-                    {copied === "yes" ? "Link copied" : copied === "no" ? "Could not copy the link" : "Copy a link to this look"}
-                  </span>
-                  <span className="block text-xs leading-4 text-muted-foreground">
-                    {copied === "no" ? "This browser did not allow it. Copy the address bar after choosing a look." : "Opens the graph arranged, coloured and themed as it is now."}
-                  </span>
+                <ArrangeGlyph id={o.id} className="mt-0.5" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium leading-5">{o.label}</span>
+                  <span className="block text-xs leading-4 text-muted-foreground">{o.hint}</span>
                 </span>
+                <kbd aria-hidden className="mt-0.5 hidden min-w-4 rounded border px-1 text-center font-sans text-[0.65rem] leading-4 text-muted-foreground sm:block">
+                  {arrangeKey(o.id)}
+                </kbd>
               </button>
+            ))}
+          </div>
+          {actions.length > 0 && (
+            <>
+              <hr className="mx-2.5 my-1.5" />
+              <div className="grid grid-cols-2 gap-0.5">
+                {actions.map(({ id, label, Icon, run, stay }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      if (!stay) close(true);
+                      run();
+                    }}
+                    className={cn("flex w-full items-center gap-2.5 px-2.5 py-2 text-sm font-medium", ITEM)}
+                  >
+                    <Icon aria-hidden className="size-5 shrink-0 p-0.5" strokeWidth={1.6} />
+                    <span className="min-w-0 truncate" aria-live={stay ? "polite" : undefined}>
+                      {label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {copied === "no" && (
+                <p role="status" className="mx-1 mt-1 rounded-lg bg-foreground/[0.05] px-2.5 py-2 text-xs leading-4 text-muted-foreground">
+                  This browser did not allow the copy. Copy the address bar after choosing a look.
+                </p>
+              )}
             </>
           )}
         </div>

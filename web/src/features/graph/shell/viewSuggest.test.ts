@@ -37,6 +37,13 @@ describe("suggestViews", () => {
     expect(first("edge computing", KINDS)).toBe(false);
   });
 
+  it("a line with no word in it offers nothing: a review's number is a search", () => {
+    for (const typed of ["3", "356", "#61", "2024-03", " 12 "]) {
+      expect(lines(typed, KINDS)).toEqual([]);
+      expect(first(typed, KINDS)).toBe(false);
+    }
+  });
+
   it("an ordinary search offers nothing, and nothing first", () => {
     for (const t of ["papers", "learning theory", "lin", "linear algebra", "hubble", "nod", "graph link prediction", "size of the universe", "degree of separation", "hub and spoke", "color theory of art", "node js runtime", "rel", "relativity", "iso", "isolation", "col", "", "> only orphans", "/views"]) {
       expect(lines(t, KINDS), t).toEqual([]);

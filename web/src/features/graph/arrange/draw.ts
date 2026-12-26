@@ -9,15 +9,17 @@ const WEIGHT = { region: 700, axis: 600, small: 500 } as const;
  * How much of the usual opacity the links rest at in each arrangement: where position already says what belongs
  * together (a column, a lane, a slice) the links are a faint trace, and a hovered or selected page still lights its own.
  */
-export const ARRANGE_EDGE: Readonly<Record<Arrange, number>> = { web: 1, islands: 0.45, shelves: 0.03, timeline: 0.05, wheel: 0.12, orbit: 0.75 };
+export const ARRANGE_EDGE: Readonly<Record<Arrange, number>> = { web: 1, islands: 0.45, hubs: 0.5, shelves: 0.03, timeline: 0.05, spiral: 0.04, wheel: 0.12, orbit: 0.75 };
 
 /** Arrangements whose places already say everything: no standing page names (a hovered or selected page still names itself and its neighbours). */
-export const ARRANGE_QUIET: ReadonlySet<Arrange> = new Set<Arrange>(["shelves", "timeline", "wheel"]);
+export const ARRANGE_QUIET: ReadonlySet<Arrange> = new Set<Arrange>(["hubs", "shelves", "timeline", "spiral", "wheel"]);
 
 /** Room (screen px) the guides need round the pages when the camera frames an arrangement: left, top, right, bottom. */
 export const ARRANGE_AIR: Readonly<Record<Arrange, readonly [number, number, number, number]>> = {
   web: [0, 0, 0, 0],
   islands: [24, 30, 24, 16],
+  hubs: [24, 30, 24, 16],
+  spiral: [24, 24, 24, 16],
   shelves: [290, 34, 24, 16],
   timeline: [300, 40, 24, 16],
   wheel: [270, 36, 270, 36],
@@ -55,6 +57,15 @@ export function drawGuides(ctx: CanvasRenderingContext2D, guides: readonly Guide
       ctx.strokeStyle = withAlpha(colors.muted, 0.28);
       ctx.lineWidth = hair;
       ctx.stroke();
+    } else if (g.kind === "path") {
+      ctx.beginPath();
+      for (let i = 0; i + 1 < g.points.length; i += 2) {
+        if (i) ctx.lineTo(g.points[i]!, g.points[i + 1]!);
+        else ctx.moveTo(g.points[i]!, g.points[i + 1]!);
+      }
+      ctx.strokeStyle = withAlpha(colors.muted, 0.3);
+      ctx.lineWidth = hair;
+      ctx.stroke();
     } else if (g.kind === "ring") {
       ctx.beginPath();
       ctx.arc(g.x, g.y, g.r, 0, 2 * Math.PI);
@@ -81,10 +92,19 @@ export function drawGuides(ctx: CanvasRenderingContext2D, guides: readonly Guide
       subW = ctx.measureText(g.sub).width + gap;
     }
     const total = dotW + w + subW;
-    const left = g.align === "center" ? g.x - total / 2 : g.align === "right" ? g.x - total : g.x;
+    // a word along a curve is drawn about its own place
+    const turned = !!g.angle;
+    if (turned) {
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.rotate(g.angle!);
+    }
+    const gx = turned ? 0 : g.x;
+    const gy = turned ? 0 : g.y;
+    const left = g.align === "center" ? gx - total / 2 : g.align === "right" ? gx - total : gx;
     ctx.textAlign = "left";
     ctx.textBaseline = g.baseline === "top" ? "top" : g.baseline === "bottom" ? "alphabetic" : "middle";
-    const y = g.baseline === "bottom" ? g.y - px * 0.2 : g.y;
+    const y = g.baseline === "bottom" ? gy - px * 0.2 : gy;
     const midY = g.baseline === "top" ? y + px * 0.5 : g.baseline === "bottom" ? y - px * 0.32 : y;
     if (g.color) {
       ctx.beginPath();
@@ -105,6 +125,7 @@ export function drawGuides(ctx: CanvasRenderingContext2D, guides: readonly Guide
       ctx.fillStyle = colors.muted;
       ctx.fillText(g.sub, left + dotW + w + gap, y);
     }
+    if (turned) ctx.restore();
   }
   ctx.restore();
 }
