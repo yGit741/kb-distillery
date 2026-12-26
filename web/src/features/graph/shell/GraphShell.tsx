@@ -4,16 +4,19 @@ import {
   ArrowRightLeft,
   CircleHelp,
   CornerDownRight,
+  Dices,
   Feather,
   History,
+  ImageDown,
   Layers,
   LayoutGrid,
+  Lightbulb,
   ListFilter,
   Maximize,
   MessageSquare,
   Network,
-  Lightbulb,
   Pin,
+  Play,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -57,7 +60,7 @@ import { NodeMenu } from "../NodeMenu";
 import { exportPages } from "../export/runExport";
 import { planSentence, type Plan } from "../layers/sentenceRun";
 import { suggestViews } from "./viewSuggest";
-import { buildCommands, closestCommands, filterCommands, GROUP_ORDER, MIN_CLOSEST, type Command, type CommandIcon } from "./commands";
+import { buildCommands, closestCommands, filterCommands, GROUP_ORDER, MIN_CLOSEST, type Command, type CommandCtx, type CommandIcon } from "./commands";
 import type { LineRoute } from "./lineRoute";
 import { useLineRoute } from "./useLineRoute";
 import { LINE_COPY, type LineMode } from "./copy";
@@ -97,6 +100,10 @@ const ICONS: Record<CommandIcon, ReactNode> = {
   go: <CornerDownRight aria-hidden className="size-4" strokeWidth={1.6} />,
   think: <Feather aria-hidden className="size-4" strokeWidth={1.6} />,
   favorite: <Star aria-hidden className="size-4" strokeWidth={1.6} />,
+  arrange: <LayoutGrid aria-hidden className="size-4" strokeWidth={1.6} />,
+  surprise: <Dices aria-hidden className="size-4" strokeWidth={1.6} />,
+  play: <Play aria-hidden className="size-4" strokeWidth={1.6} />,
+  picture: <ImageDown aria-hidden className="size-4" strokeWidth={1.6} />,
 };
 
 const NOTICE_MS = 3200;
@@ -138,6 +145,9 @@ interface Props {
   /** The views that fit this kb (the cards of the pinned panel) and what picking one does. */
   views?: readonly ViewCard[];
   onPickView?: (card: ViewCard) => void;
+  /** The arrangements on offer and what else the graph does as it stands, as commands (./commands). */
+  arranges?: CommandCtx["arranges"];
+  extras?: CommandCtx["extras"];
 }
 
 /**
@@ -145,7 +155,7 @@ interface Props {
  * centre unfolds, on focus or Cmd/Ctrl+K, into recent steps and pinned views at rest, live page results while
  * typing, commands after a slash, and two free-text rows (ask the agent, shape the graph).
  */
-export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onShowExact, drawnBase, onScreen, shownTypes, onSubject, healthWord, onFit, onZoom, onReheat, onRefresh, setParams, top = SHELL_TOP, views, onPickView }: Props) {
+export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onShowExact, drawnBase, onScreen, shownTypes, onSubject, healthWord, onFit, onZoom, onReheat, onRefresh, setParams, top = SHELL_TOP, views, onPickView, arranges, extras }: Props) {
   const ds = useDataSource();
   const qc = useQueryClient();
   const host = useToolHost();
@@ -319,8 +329,10 @@ export function GraphShell({ nodes, links, byId, colorBy, onFocus, onRead, onSho
         kbs: kbViewOn ? (kbListQ.data?.kbs ?? []).map((k) => ({ id: k.id, name: k.name, active: k.active, error: k.error })) : [],
         share: !caps.saveViews,
         views: viewChoices,
+        arranges,
+        extras,
       }),
-    [onFit, onZoom, onReheat, onRefresh, tools, host, setParams, kbViewOn, kbListQ.data, viewChoices],
+    [onFit, onZoom, onReheat, onRefresh, tools, host, setParams, kbViewOn, kbListQ.data, viewChoices, arranges, extras],
   );
 
   const index = useMemo(

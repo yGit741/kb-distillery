@@ -12,10 +12,12 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - Review profile: one page for a paper that was reviewed twice (a series row with the paper and both posts).
 - `[types] labels` in `kb.toml` gives a type of the kit another display name.
 - Graph: five arrangements for a dense graph beside the web (islands, shelves, timeline, wheel, orbit), chosen at the bottom right or in the Layout panel; icon sets and looks under System, Variants (`graph-marks`, `graph-look`); a `look` link parameter that opens the graph arranged, coloured and themed a given way (`docs/guides/graph-shell.md`).
+- Graph: two more arrangements, Hubs (the most linked pages, each with what gathers round it) and Spiral (every page in the order it was read); number keys 1 to 8 and `/arrange` commands choose an arrangement. The Arrange menu also has Surprise me (orbit a page picked at random), Watch it grow (the library replayed in the order it was read) and Save a picture (a PNG of the graph with its legend).
 - Graph: a selection offers `Zoom` and `Show N hidden`; the legend's dot shows one colour alone; filters by organization, author and number in a series; a sign while a large graph is laid out.
 
 ### Fixed
 
+- Graph: a number typed into the search line (a review's number, a year) crashed the graph screen; it is a search like any other.
 - Review profile: the paper of a version of an idea (focal self-attention) is no longer linked as the original paper of the idea (self-attention), nor said to introduce it. An X that stands for "cross" counts when a page's first sentence spells out an acronym.
 
 ### Changed

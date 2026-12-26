@@ -36,6 +36,8 @@ export interface ForceGraphProps {
   /** Citations by meaning (flag citations-meaning): cites links bend a little and carry smaller arrowheads */
   citeArc?: boolean;
   nodeRadius: (n: SimNode) => number;
+  /** a page the pointer passes through (a replay has not brought it on screen yet): no hover, click or drag */
+  inert?: (n: SimNode) => boolean;
   drawNode: (n: SimNode, ctx: CanvasRenderingContext2D, scale: number) => void;
   drawFramePost: (ctx: CanvasRenderingContext2D, scale: number) => void;
   /** Drawn under the nodes and links (region hulls). */
@@ -173,6 +175,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       .nodeCanvasObject((n, ctx, s) => latest.current.drawNode(n as SimNode, ctx, s))
       .nodePointerAreaPaint((n, color, ctx) => {
         const node = n as SimNode;
+        if (latest.current.inert?.(node)) return;
         ctx.fillStyle = color;
         ctx.beginPath();
         ctx.arc(node.x ?? 0, node.y ?? 0, latest.current.nodeRadius(node), 0, 2 * Math.PI);

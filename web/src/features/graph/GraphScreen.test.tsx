@@ -9,6 +9,7 @@ import { mockDataSource } from "@/test/datasource";
 import { sampleSnapshot } from "./fixtures";
 import { registerTypeMarks } from "./encoding/spec";
 import { GraphScreen, type GraphHost } from "./GraphScreen";
+import { useShellStore } from "./shell/shellStore";
 import { DEFAULT_PREFS, useGraphUi } from "./store";
 
 // jsdom has no canvas: stand in for force-graph with a chainable no-op instance.
@@ -211,6 +212,53 @@ describe("selection, details, reader, menu", () => {
     await screen.findByTestId("graph-stats");
     expect(useGraphUi.getState().arrange).toBe("shelves");
     expect(clearParams).toHaveBeenCalledTimes(1);
+  });
+
+  it("a number key chooses an arrangement, unless the reader is typing or the library has no dates for it", async () => {
+    render(wrap(withGraph(), <GraphScreen search={{}} host={host} />));
+    await screen.findByTestId("graph-stats");
+    await userEvent.keyboard("2");
+    expect(useGraphUi.getState().arrange).toBe("islands");
+    await userEvent.keyboard("8");
+    expect(useGraphUi.getState().arrange).toBe("orbit");
+    // the sample library carries no dates: the spiral's key does nothing, and neither does a key past the list
+    await userEvent.keyboard("6");
+    await userEvent.keyboard("9");
+    expect(useGraphUi.getState().arrange).toBe("orbit");
+    // typed into the search line, a digit is text
+    await userEvent.click(screen.getByRole("combobox", { name: /search the graph/i }));
+    await userEvent.keyboard("3");
+    expect(useGraphUi.getState().arrange).toBe("orbit");
+  });
+
+  it("Surprise me puts a linked page in the middle and selects it; a second press moves on", async () => {
+    render(wrap(withGraph(), <GraphScreen search={{}} host={host} />));
+    await screen.findByTestId("graph-stats");
+    const press = async () => {
+      await userEvent.click(screen.getByRole("button", { name: /^Arrange: / }));
+      await userEvent.click(within(screen.getByRole("menu", { name: "Arrange the pages" })).getByRole("menuitem", { name: "Surprise me" }));
+      return useGraphUi.getState().arrangeCentre;
+    };
+    const first = await press();
+    expect(first).toBeTruthy();
+    expect(useGraphUi.getState().arrange).toBe("orbit");
+    expect([...useKb.getState().selection]).toEqual([first]);
+    expect(useShellStore.getState().notice?.text).toMatch(/^Orbiting .+\.$/);
+    const second = await press();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+    expect([...useKb.getState().selection]).toEqual([second]);
+  });
+
+  it("a library without dates is not offered the replay, and a picture that cannot be made says so", async () => {
+    render(wrap(withGraph(), <GraphScreen search={{}} host={host} />));
+    await screen.findByTestId("graph-stats");
+    await userEvent.click(screen.getByRole("button", { name: /^Arrange: / }));
+    const menu = screen.getByRole("menu", { name: "Arrange the pages" });
+    expect(within(menu).queryByRole("menuitem", { name: "Watch it grow" })).toBeNull();
+    // jsdom draws no canvas, so there is nothing to save
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Save a picture" }));
+    expect(useShellStore.getState().notice?.text).toBe("Could not save a picture of the graph.");
   });
 
   it("Read opens the side reader with the page text; Esc closes it", async () => {

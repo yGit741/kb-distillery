@@ -1,14 +1,20 @@
 import {
   arrange,
+  ARRANGE_DATED,
   ARRANGE_IDS,
   ARRANGE_OPTIONS,
+  arrangeKey,
+  arrangeOfKey,
   cellOf,
   grouped,
+  hubs,
   isArrange,
   islands,
+  NO_HUB,
   orbit,
   packSlots,
   shelves,
+  spiral,
   sunflower,
   timeline,
   timeTicks,
@@ -79,8 +85,16 @@ describe("arrangements", () => {
     expect(ARRANGE_OPTIONS.map((o) => o.id)).toEqual([...ARRANGE_IDS]);
     expect(arrange("web", input(nodes))).toBeNull();
     expect(isArrange("wheel")).toBe(true);
-    expect(isArrange("spiral")).toBe(false);
+    expect(isArrange("spiral")).toBe(true);
+    expect(isArrange("stack")).toBe(false);
     expect(isArrange(undefined)).toBe(false);
+  });
+
+  it("gives every arrangement a number key in the list's order, and knows which ones need dates", () => {
+    expect(ARRANGE_IDS.map(arrangeKey)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    expect(ARRANGE_IDS.map((id) => arrangeOfKey(arrangeKey(id)))).toEqual([...ARRANGE_IDS]);
+    for (const key of ["0", "9", "a", "12", ""]) expect(arrangeOfKey(key)).toBeNull();
+    expect([...ARRANGE_DATED]).toEqual(["timeline", "spiral"]);
   });
 
   it.each(drawn)("%s gives every page one place, and no two pages the same one", (mode) => {
@@ -307,5 +321,113 @@ describe("orbit", () => {
     expect(out.edge!("p5", "p0")).toBe(1.4);
     expect(out.edge!("p5", "p35")).toBe(0.7);
     expect(out.edge!("p100", "p200")).toBe(0.05);
+  });
+});
+
+describe("hubs", () => {
+  const nodes = library();
+  const blobs = (guides: readonly Guide[]) => guides.filter((g): g is Extract<Guide, { kind: "blob" }> => g.kind === "blob");
+  const out = hubs(input(nodes, { title: (id) => `Page ${id}` }));
+  const discOf = (id: string) => blobs(out.guides).find((b) => dist([b.x, b.y], out.pos.get(id)!) <= b.r)!;
+
+  it("names a disc after its hub, counted, and puts the hub in the middle with a ring round it", () => {
+    const names = labels(out.guides).filter((l) => l.size === "region");
+    expect(names[0]!.text).toBe("Page p0");
+    // p0 is linked to twelve pages; eight of them are hubs themselves, four stay with it, and so do those four's own
+    expect(names[0]!.sub).toBe("17");
+    const disc = discOf("p0");
+    expect(out.pos.get("p0")).toEqual([disc.x, disc.y]);
+    const rings = out.guides.filter((g): g is Extract<Guide, { kind: "ring" }> => g.kind === "ring");
+    expect(rings).toHaveLength(names.length - 1);
+    expect(rings.some((r) => r.x === disc.x && r.y === disc.y && r.r > nodes[0]!.r)).toBe(true);
+  });
+
+  it("gathers a page with the hub it is linked to, a page two links away with its neighbour's hub", () => {
+    for (const id of ["p9", "p10", "p11", "p12"]) expect(discOf(id)).toBe(discOf("p0"));
+    // p9 is no hub, so the three pages only it links to follow it to p0
+    for (const id of ["p47", "p48", "p49"]) expect(discOf(id)).toBe(discOf("p0"));
+    // p1 is a hub: its own three pages are with it, not with p0
+    expect(discOf("p1")).not.toBe(discOf("p0"));
+    for (const id of ["p23", "p24", "p25"]) expect(discOf(id)).toBe(discOf("p1"));
+  });
+
+  it("keeps the pages no hub reaches together, named as such, in the neutral colour", () => {
+    const loose = labels(out.guides).find((l) => l.text === NO_HUB)!;
+    expect(loose).toBeDefined();
+    const disc = discOf("p200");
+    expect(disc.color).toBe("colour of ");
+    expect(discOf("p239")).toBe(disc);
+    expect(Number(loose.sub)).toBe(nodes.length - blobs(out.guides).filter((b) => b !== disc).length - 12 * 3 - 4);
+  });
+
+  it("lights the links between a hub and its own pages and quietens the rest", () => {
+    expect(out.edge!("p0", "p9")).toBe(1.6);
+    expect(out.edge!("p24", "p1")).toBe(1.6);
+    expect(out.edge!("p0", "p1")).toBe(0.12);
+    expect(out.edge!("p100", "p200")).toBe(0.12);
+  });
+
+  it("without links there is no hub: one disc holds every page", () => {
+    const alone = hubs(input(nodes, { neighbors: () => [] }));
+    expect(labels(alone.guides).map((l) => l.text)).toEqual([NO_HUB]);
+    expect(blobs(alone.guides)).toHaveLength(1);
+    expect(alone.pos.size).toBe(nodes.length);
+  });
+
+  it("cuts a long hub name short", () => {
+    const long = hubs(input(nodes, { title: () => "A very long page title that would cover its neighbours' names" }));
+    const name = labels(long.guides).find((l) => l.size === "region" && l.text !== NO_HUB)!.text;
+    expect(name.length).toBeLessThanOrEqual(30);
+    expect(name.endsWith("\u2026")).toBe(true);
+  });
+});
+
+describe("spiral", () => {
+  const nodes = library();
+  const far = (out: ReturnType<typeof spiral>, id: string) => Math.hypot(...out.pos.get(id)!);
+  const out = spiral(input(nodes));
+  const dated = nodes.filter((n) => n.when != null).sort((a, b) => a.when! - b.when!);
+  const undated = nodes.filter((n) => n.when == null);
+
+  it("winds the dated pages outwards in the order they happened", () => {
+    for (let i = 1; i < dated.length; i++) expect(far(out, dated[i]!.id)).toBeGreaterThan(far(out, dated[i - 1]!.id));
+    // clockwise from the top: the first page is above the middle
+    const first = out.pos.get(dated[0]!.id)!;
+    expect(first[1]).toBeLessThan(0);
+  });
+
+  it("keeps the pages without a date together in the middle, and says what they are", () => {
+    expect(Math.max(...undated.map((n) => far(out, n.id)))).toBeLessThan(far(out, dated[0]!.id));
+    expect(labels(out.guides).filter((l) => l.size === "small").map((l) => l.text)).toEqual(["No date"]);
+  });
+
+  it("strings the pages on one thread and writes the years along it, never upside down", () => {
+    const threads = out.guides.filter((g): g is Extract<Guide, { kind: "path" }> => g.kind === "path");
+    expect(threads).toHaveLength(1);
+    expect(threads[0]!.points.length).toBeGreaterThan(40);
+    const words = labels(out.guides).filter((l) => l.size === "axis");
+    expect(words.map((l) => l.text)).toEqual(["2023", "2024"]);
+    for (const w of words) {
+      const turn = (((w.angle ?? 0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      expect(turn <= Math.PI / 2 + 1e-9 || turn >= (3 * Math.PI) / 2 - 1e-9).toBe(true);
+    }
+  });
+
+  it("opens with the first page's month when no year starts there", () => {
+    const later = nodes.map((n) => (n.when == null ? n : { ...n, when: n.when + 70 * DAY }));
+    expect(labels(spiral(input(later)).guides).filter((l) => l.size === "axis").map((l) => l.text)).toEqual(["Mar 2023", "2024", "2025"]);
+  });
+
+  it("without a date on any page it is one disc, with no thread", () => {
+    const none = spiral(input(nodes.map((n) => ({ ...n, when: null }))));
+    expect(none.pos.size).toBe(nodes.length);
+    expect(none.guides).toEqual([]);
+  });
+
+  it("leaves no hole in the middle when every page has a date", () => {
+    const all = nodes.filter((n) => n.when != null);
+    const tight = spiral(input(all));
+    expect(far(tight, dated[0]!.id)).toBeLessThan(far(out, dated[0]!.id));
+    expect(labels(tight.guides).some((l) => l.text === "No date")).toBe(false);
   });
 });

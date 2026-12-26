@@ -18,7 +18,7 @@ export type CommandGroup = "View" | "Panels" | "Knowledge bases" | "Go to";
 export const GROUP_ORDER: readonly CommandGroup[] = ["View", "Panels", "Knowledge bases", "Go to"];
 
 /** The name of an icon in the panel's small icon set (SearchPanel maps it to a drawing). */
-export type CommandIcon = "fit" | "zoom-in" | "zoom-out" | "reheat" | "refresh" | "labels" | "filters" | "layout" | "help" | "tool" | "kb" | "go" | "think" | "favorite";
+export type CommandIcon = "fit" | "zoom-in" | "zoom-out" | "reheat" | "refresh" | "labels" | "filters" | "layout" | "help" | "tool" | "kb" | "go" | "think" | "favorite" | "arrange" | "surprise" | "play" | "picture";
 
 export interface Command {
   id: string;
@@ -59,6 +59,10 @@ export interface CommandCtx {
   share: boolean;
   /** The switcher's views (the same cards as the pinned panel), each a `/view` command. */
   views?: readonly { id: string; name: string; run: () => void }[];
+  /** The arrangements on offer (the Arrange menu's list), each an `/arrange` command with its number key. */
+  arranges?: readonly { id: string; name: string; key: string; run: () => void }[];
+  /** What else the graph does as it stands (the Arrange menu's actions: a surprise, the replay, a picture). */
+  extras?: readonly { id: string; label: string; icon: CommandIcon; keywords?: string; run: () => void }[];
 }
 
 const openPanel = (id: string) => useGraphUi.setState({ railOpen: false, flyout: id });
@@ -105,6 +109,8 @@ export function buildCommands(c: CommandCtx): Command[] {
     { id: "reheat", label: "Reheat layout", group: "View", icon: "reheat", keywords: "settle force simulation spread", run: c.onReheat },
     { id: "refresh", label: "Refresh graph", group: "View", icon: "refresh", keywords: "reload update", run: c.onRefresh },
     ...(c.views ?? []).map<Command>((v) => ({ id: `view:${v.id}`, label: `View: ${v.name}`, group: "View", icon: "labels", keywords: "switch show", run: v.run })),
+    ...(c.arranges ?? []).map<Command>((a) => ({ id: `arrange:${a.id}`, label: `Arrange: ${a.name}`, group: "View", icon: "arrange", hint: a.key, keywords: "layout arrangement place dense", run: a.run })),
+    ...(c.extras ?? []).map<Command>((x) => ({ id: x.id, label: x.label, group: "View", icon: x.icon, keywords: x.keywords, run: x.run })),
     {
       id: "labels",
       label: "Labels and views",

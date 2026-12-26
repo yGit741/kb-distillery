@@ -32,6 +32,8 @@ import { MAX_K } from "./fitFrame";
 import { arrange as arrangePages, type ArrangeRest, type ArrangeResult } from "./arrange/layouts";
 import { adoptPin, pinAt, releasePins, type Pins } from "./arrange/pins";
 import { ARRANGE_AIR, ARRANGE_EDGE, ARRANGE_QUIET, drawGuides } from "./arrange/draw";
+import { growAt, growOrder, growShown, useGrow, type GrowOrder } from "./arrange/grow";
+import { composePicture, pictureKey } from "./arrange/picture";
 import { pageWhens } from "./arrange/when";
 import { pluralize } from "./shell/corners/typeGroups";
 import type { TypeInfo } from "./schema";
@@ -54,12 +56,13 @@ import { clickEdge as applyEdgeClick, directed, edgeKey, edgeWord, endsOf, light
 import { useEmbedView } from "./embedding/store";
 import { useCorners } from "./shell/corners/cornersStore";
 import { drawNode as drawNodeMark } from "./encoding/canvas";
+import { shortTitle } from "./encoding/label";
 import { LOOK_VARIANT, LOOKS, MARK_SET_VARIANT, MARK_SETS } from "./encoding/markSets";
 import { useVariant } from "@/components/variants";
 import { markOf } from "./encoding/spec";
 import { drawReplayMark, drawReplayPath, LIT_DIM } from "./shell/replayDraw";
 import { linkKey, popSources } from "./shell/thinking";
-import { drawCiteBadge, drawGlow, drawHotRing, drawWebSource, popScale, THINK_DIM, webSpot } from "./shell/thinkingDraw";
+import { drawCiteBadge, drawGlow, drawHotRing, drawWebSource, POP_MS, popScale, THINK_DIM, webSpot } from "./shell/thinkingDraw";
 import { ThinkingLegend } from "./shell/ThinkingLegend";
 import { useThinking } from "./shell/thinkingStore";
 import { outerRadius, personInitials, SOURCE_GLYPH_PX } from "./encoding/spec";
@@ -77,6 +80,8 @@ export interface CanvasHandle {
   spreadAt: (clientX: number, clientY: number) => void;
   /** glide to these pages and the drawn pages they link to, framed in what the panels leave free */
   frameAround: (ids: readonly string[], ms?: number) => void;
+  /** the graph as it is drawn now, on its ground, with the colours' names and a caption (./arrange/picture) */
+  picture: (caption: string) => HTMLCanvasElement | null;
 }
 
 interface Props {
@@ -959,7 +964,72 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   // place (an island per theme, shelves, a timeline, a wheel, an orbit round one page). Choosing one is a layout
   // command, so the pages glide there; the links, marks, colours and every interaction stay as they are.
   const arrangePins = useRef<Pins>(new Map());
-  const whens = useMemo(() => (ui.arrange === "timeline" ? pageWhens(model.nodes, byId, neighbors) : null), [ui.arrange, model, byId, neighbors]);
+  // when each page happened: for the arrangements that run on time, and for the replay (./arrange/grow)
+  const growOn = useGrow((g) => g.on);
+  const timed = ui.arrange === "timeline" || ui.arrange === "spiral" || growOn;
+  const whens = useMemo(() => (timed ? pageWhens(model.nodes, byId, neighbors) : null), [timed, model, byId, neighbors]);
+  // ---- the replay (./arrange/grow): the drawn pages appear in the order they happened, in whatever arrangement is
+  // on screen. A page that has not happened yet is not drawn, named, hovered or clicked, and neither are its links.
+  const growPlaying = useGrow((g) => g.playing);
+  const growRun = useGrow((g) => g.run);
+  const growing = useMemo(
+    () => (growOn && whens ? growOrder((data.nodes as SimNode[]).filter((n) => !isPile(n)).map((n) => n.id), whens) : null),
+    [growOn, whens, data],
+  );
+  const grow = useRef<{ order: GrowOrder | null; shown: number; elapsed: number }>({ order: null, shown: Infinity, elapsed: 0 });
+  grow.current.order = growing;
+  const unborn = useCallback((id: string) => {
+    const g = grow.current;
+    return !!g.order && (g.order.rank.get(id) ?? 0) >= g.shown;
+  }, []);
+  const inert = useCallback((n: SimNode) => unborn(n.id), [unborn]);
+  // a new replay (or the same one again) starts with no page on screen
+  useEffect(() => {
+    const g = grow.current;
+    g.elapsed = 0;
+    g.shown = growing ? 0 : Infinity;
+    if (growing) {
+      growing.bornAt.length = 0;
+      useGrow.getState().report(growAt(growing, 0));
+    }
+    fg.current?.refresh();
+  }, [growing, growRun]);
+  useEffect(() => {
+    if (!growing || !growPlaying) return;
+    // reduced motion: the pages arrive in ten jumps, without the pop
+    const calm = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0;
+    let last = performance.now();
+    let told = 0;
+    const tick = (now: number) => {
+      const g = grow.current;
+      g.elapsed += Math.min(100, now - last);
+      last = now;
+      const shown = growShown(growing, g.elapsed, calm ? 10 : 0);
+      const done = shown >= growing.total;
+      if (!calm) for (let k = Math.min(g.shown, growing.dated + 1); k < Math.min(shown, growing.dated + 1); k++) growing.bornAt[k] = now;
+      g.shown = shown;
+      fg.current?.refresh();
+      if (done || now - told > 120) {
+        told = now;
+        useGrow.getState().report({ ...growAt(growing, shown), done });
+      }
+      if (!done) raf = requestAnimationFrame(tick);
+      // the last pages finish their pop
+      else if (!calm) {
+        const until = now + POP_MS + 40;
+        const settle = (t: number) => {
+          fg.current?.refresh();
+          if (t < until) raf = requestAnimationFrame(settle);
+        };
+        raf = requestAnimationFrame(settle);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [growing, growPlaying, growRun]);
+  // the replay belongs to the graph on screen
+  useEffect(() => () => useGrow.getState().stop(), []);
   const arranged = useMemo<ArrangeResult | null>(() => {
     const nodes = (data.nodes as SimNode[]).filter((n) => !isPile(n));
     if (!arrangeOn) {
@@ -991,6 +1061,10 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       typeLabel: (t) => pluralize(info.get(t)?.label ?? t.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase())),
       neighbors: (id) => neighbors.get(id) ?? [],
       centre: ui.arrangeCentre,
+      title: (id) => {
+        const n = byId.get(id);
+        return n ? shortTitle(n, "short") : id;
+      },
     });
     if (!res) return null;
     // a page never drawn yet starts in its place; a page already on screen is held where it is until the glide below
@@ -1291,6 +1365,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const scale = g.zoom();
     const list: ScreenNode[] = [];
     for (const n of g.nodes()) {
+      if (unborn(n.id)) continue;
       const s = g.screenOf(n);
       if (s) list.push({ id: n.id, x: s.x, y: s.y, r: drawnRadius(n, scale) * scale });
     }
@@ -1462,8 +1537,42 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         for (const id of ids) for (const j of live.current.neighbors.get(id) ?? []) if (live.current.visible.has(j)) near.add(j);
         fg.current?.fitIn((n) => near.has(n.id), Math.max(chatLeft(), detailsLeft()), ms, 96, shellTopRef.current + SEARCH_LINE_H + FRAME_TOP_AIR, 120, legendRight());
       },
+      picture: (caption) => {
+        // force-graph's own canvas is the first one in here; the overlay (names, guides' words) lies over it
+        const base = wrap.current?.querySelector("canvas");
+        const g = fg.current;
+        if (!base || !g) return null;
+        const colors = rs.current.colors;
+        // the picture names its colours when they are the themes; any other colouring keeps its on-screen legend only
+        const groups = new Map<string, { color: string; count: number }>();
+        if (effectiveColorBy(live.current.ui.colorBy) === "area")
+          for (const n of g.nodes()) {
+            if (isPile(n) || unborn(n.id)) continue;
+            const k = colorKey(n, "area");
+            const had = groups.get(k);
+            if (had) had.count++;
+            else groups.set(k, { color: colorOf(n, "area", undefined, live.current.theme), count: 1 });
+          }
+        // where the on-screen legend stands the graph has left room, so the picture's legend goes there; with the
+        // legend folded it gets a strip of its own beside the graph
+        const card = useCorners.getState().order.includes("legend") ? document.querySelector('[data-corners="legend"]')?.getBoundingClientRect() : undefined;
+        const area = wrap.current?.getBoundingClientRect();
+        return composePicture({
+          layers: overlay.current ? [base, overlay.current] : [base],
+          width: base.width,
+          height: base.height,
+          ratio: base.width / Math.max(1, base.clientWidth),
+          ground: colors.ground ?? colors.background,
+          text: colors.text,
+          muted: colors.muted,
+          font: colors.font,
+          key: pictureKey(groups, [OTHER_AREAS, NO_AREA]),
+          keyAt: card && area && card.width ? { left: Math.max(0, card.left - area.left), top: Math.max(0, card.top - area.top) } : null,
+          caption,
+        });
+      },
     }),
-    [],
+    [unborn],
   );
   // read-only probe for the e2e motion tests (tests/e2e): every drawn page's id and screen position
   useEffect(() => {
@@ -1517,7 +1626,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     [],
   );
 
-  const onNodeClick = useCallback((n: SimNode, ev: MouseEvent) => clickNode(n.id, ev), [clickNode]);
+  const onNodeClick = useCallback((n: SimNode, ev: MouseEvent) => void (unborn(n.id) || clickNode(n.id, ev)), [clickNode, unborn]);
   // a click on an edge keeps it, Cmd- or Shift-click adds or removes it (./edgeSelect). True when
   // the click was the edge's; with the magnet on, the pulled page takes it instead
   const clickEdge = useCallback(
@@ -1569,9 +1678,12 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         drawPile(n, ctx, scale, colors, hover === n.id);
         return;
       }
+      if (unborn(n.id)) return;
       // a spotlit type (legend hover) is drawn a third larger as well as lit; semantic zoom (./style)
       const tk = live.current.think;
-      const r = drawnRadius(n, scale, tk?.pop.has(n.id) ? popScale(popAt.current.get(n.id), performance.now()) : 1);
+      // a page the replay has just brought in arrives with the same pop as a page of an answer
+      const born = grow.current.order ? grow.current.order.bornAt[grow.current.order.rank.get(n.id) ?? 0] : undefined;
+      const r = drawnRadius(n, scale, tk?.pop.has(n.id) ? popScale(popAt.current.get(n.id), performance.now()) : born !== undefined ? Math.max(0.05, popScale(born, performance.now())) : 1);
       const ghost = live.current.ghosts.has(n.id);
       const alpha = fadedNodeOpacity(n.id, focus, rs.current.prevFocus, rs.current.fadeT) * (rimRef.current?.pins.has(n.id) ? 0.7 : 1) * (rimOpenFade(n.id)) * litFade(n.id) * (ghost ? GHOST_ALPHA : 1);
       const isSel = selected.has(n.id);
@@ -1752,6 +1864,8 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         forced,
         // an arrangement whose places say it all (shelves, a timeline, a wheel) names only the pages the user is on
         forcedOnly: tidy,
+        // a replay: a page that has not happened yet has no name
+        skip: grow.current.order ? unborn : undefined,
         hops,
         dim: (id) => lit().links.length > 0 || nodeOpacity(id, focus) < 0.5,
         radius,
@@ -1820,6 +1934,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const a = l.source as SimNode;
     const b = l.target as SimNode;
     if (typeof a === "string" || typeof b === "string" || a.x == null || b.x == null || a.y == null || b.y == null) return;
+    if (unborn(a.id) || unborn(b.id)) return;
     ctx.save();
     ctx.font = `${Math.max(2.5, 9 / scale)}px ${rs.current.colors.font}`;
     ctx.fillStyle = rs.current.colors.muted;
@@ -1835,6 +1950,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const b = endId(l.target);
     // the meaning map: position carries the meaning, so links stay a faint trace (not the force layout's web)
     const fade = useDecor.getState().linkFade?.(a, b) ?? 1;
+    if (unborn(a) || unborn(b)) return withAlpha(colors.link, 0);
     const mapEdge = useEmbedView.getState().view === "map" ? MAP_EDGE : arrangedRef.current ? ARRANGE_EDGE[live.current.ui.arrange] * (arrangedRef.current.edge?.(a, b) ?? 1) : 1;
     // a hidden kind keeps its place in the layout and is simply not drawn
     if (live.current.ui.hiddenLinkKinds.has(l.kind)) return withAlpha(colors.link, 0);
@@ -1844,7 +1960,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const hot = lit().links;
     const base = (rimRef.current && l.kind === "cites" ? RIM_EDGE : live.current.ui.linkOpacity * calmEdge(k.current) * mapEdge) * (hot.length && !hot.includes(l) ? 0.25 : 1);
     return withAlpha(colors.link, fade * fadedLinkOpacity(a, b, focus, prevFocus, fadeT, base, l.kind));
-  }, [lit]);
+  }, [lit, unborn]);
   // read per frame, so a link's weight follows the zoom (./edgeWeight)
   const linkWidth = useCallback((l: SimLink) => edgeWidth(l.kind, l.shared, k.current), []);
   const linkLabel = useCallback(
@@ -1866,9 +1982,9 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   const onNodeHover = useCallback(
     (n: SimNode | null) => {
       if (live.current.ui.magnet) return;
-      setHover(n ? n.id : null);
+      setHover(n && !unborn(n.id) ? n.id : null);
     },
-    [setHover],
+    [setHover, unborn],
   );
 
   return (
@@ -1899,6 +2015,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         arrows={ui.arrows}
         citeArc={!!rim}
         nodeRadius={drawnRadius}
+        inert={growing ? inert : undefined}
         drawNode={drawNode}
         drawFramePost={drawFramePost}
         drawFramePre={drawFramePre}

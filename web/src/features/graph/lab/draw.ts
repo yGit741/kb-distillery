@@ -31,6 +31,9 @@ export interface LabelLayerInput {
   forced: ReadonlyMap<string, number>;
   /** name only the forced pages (the hovered, the selected, their neighbours): an arrangement whose places say the rest */
   forcedOnly?: boolean;
+  /** pages that take no name though they are part of the layout (a replay has not reached them): they still count
+   *  for the fit, so the marks keep one size while the others arrive */
+  skip?: (id: string) => boolean;
   hops: ReadonlyMap<string, number> | null;
   /** nodes drawn faint (outside the highlight): their labels fade too */
   dim: (id: string) => boolean;
@@ -170,7 +173,7 @@ export function drawLabelLayer(i: LabelLayerInput): LabelLayerResult {
 
   const items = [];
   for (const n of i.nodes) {
-    if (n.x == null || n.y == null || !Number.isFinite(n.x) || !i.imp.score.has(n.id) || (i.forcedOnly && !i.forced.has(n.id))) continue;
+    if (n.x == null || n.y == null || !Number.isFinite(n.x) || !i.imp.score.has(n.id) || (i.forcedOnly && !i.forced.has(n.id)) || i.skip?.(n.id)) continue;
     const [sx, sy] = toScreen(m, pr, n.x, n.y);
     items.push({ n, sx, sy, r: semanticRadius(i.radius(n), k, zr) * k });
   }

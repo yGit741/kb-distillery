@@ -85,6 +85,8 @@ describe("preferences", () => {
     localStorage.setItem("kb-graph-prefs-v2", JSON.stringify({ arrange: "islands" }));
     expect(loadPrefs().arrange).toBe("islands");
     localStorage.setItem("kb-graph-prefs-v2", JSON.stringify({ arrange: "spiral" }));
+    expect(loadPrefs().arrange).toBe("spiral");
+    localStorage.setItem("kb-graph-prefs-v2", JSON.stringify({ arrange: "stack" }));
     expect(loadPrefs().arrange).toBe("web");
     localStorage.setItem("kb-graph-prefs-v2", JSON.stringify({ nodeSize: 8 }));
     expect(loadPrefs().arrange).toBe("web");

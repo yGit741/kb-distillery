@@ -18,6 +18,7 @@ const HELP: readonly [string, string][] = [
   ["Pan", "drag the background, or Shift+scroll"],
   ["Zoom", "scroll or pinch (toward the cursor), + and −"],
   ["Fit to view", "F"],
+  ["Arrange the pages", "1 to 8, in the Arrange menu's order"],
   ["Labels", "hover a page; a click labels its neighbours"],
   ["Move a page", "drag it"],
   ["Read the page here", "double-click"],

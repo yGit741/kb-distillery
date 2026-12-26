@@ -19,7 +19,7 @@ const openMenu = async () => {
 
 describe("ArrangeControl", () => {
   it("names the arrangement on screen and lists every one with what it answers", async () => {
-    render(<ArrangeControl timeline />);
+    render(<ArrangeControl dated />);
     expect(opener()).toHaveAccessibleName("Arrange: Web");
     expect(screen.queryByRole("menu")).toBeNull();
     const menu = await openMenu();
@@ -31,7 +31,7 @@ describe("ArrangeControl", () => {
 
   it("choosing one arranges the pages, closes the list and hands the focus back to the button", async () => {
     useKb.getState().setSelection(["idea-margin"]);
-    render(<ArrangeControl timeline />);
+    render(<ArrangeControl dated />);
     await userEvent.click(within(await openMenu()).getByRole("menuitemradio", { name: /^Islands/ }));
     expect(useGraphUi.getState().arrange).toBe("islands");
     // only Orbit has a centre
@@ -43,7 +43,7 @@ describe("ArrangeControl", () => {
 
   it("Orbit takes the one selected page as its centre, and the most linked page when none or several are selected", async () => {
     useKb.getState().setSelection(["idea-margin"]);
-    render(<ArrangeControl timeline />);
+    render(<ArrangeControl dated />);
     await userEvent.click(within(await openMenu()).getByRole("menuitemradio", { name: /^Orbit/ }));
     expect(useGraphUi.getState()).toMatchObject({ arrange: "orbit", arrangeCentre: "idea-margin" });
     useKb.getState().setSelection(["idea-margin", "paper-attention"]);
@@ -65,7 +65,7 @@ describe("ArrangeControl", () => {
 
   it("says why a chosen arrangement is not on screen, in the list, on the button and in the Layout panel", async () => {
     useGraphUi.setState({ arrange: "islands", arrangeRest: "map" });
-    render(<ArrangeControl timeline />);
+    render(<ArrangeControl dated />);
     expect(opener()).toHaveAccessibleName("Arrange: Islands, resting in this view");
     expect(within(await openMenu()).getByRole("note")).toHaveTextContent(ARRANGE_REST.map);
     render(<LayoutPanel onReheat={() => {}} onRefresh={() => {}} refreshing={false} stats="" />);
@@ -73,15 +73,15 @@ describe("ArrangeControl", () => {
   });
 
   it("offers the timeline only to a library with dates, and keeps it listed while it is on screen", async () => {
-    const { rerender } = render(<ArrangeControl timeline={false} />);
+    const { rerender } = render(<ArrangeControl dated={false} />);
     expect(within(await openMenu()).queryByRole("menuitemradio", { name: /^Timeline/ })).toBeNull();
     act(() => useGraphUi.setState({ arrange: "timeline" }));
-    rerender(<ArrangeControl timeline={false} />);
+    rerender(<ArrangeControl dated={false} />);
     expect(within(screen.getByRole("menu")).getByRole("menuitemradio", { name: /^Timeline/ })).toHaveAttribute("aria-checked", "true");
   });
 
   it("closes on Escape and on a press outside it", async () => {
-    render(<ArrangeControl timeline />);
+    render(<ArrangeControl dated />);
     await openMenu();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
@@ -94,7 +94,7 @@ describe("ArrangeControl", () => {
   it("keeps its Escape to itself: the screen behind does not also close Details or drop the selection", async () => {
     const behind = vi.fn();
     window.addEventListener("keydown", behind);
-    render(<ArrangeControl timeline />);
+    render(<ArrangeControl dated />);
     await openMenu();
     await userEvent.keyboard("{Escape}");
     expect(behind).not.toHaveBeenCalled();
@@ -104,47 +104,88 @@ describe("ArrangeControl", () => {
     window.removeEventListener("keydown", behind);
   });
 
-  it("opens on the arrangement in use and moves through the list with the arrow keys, Home and End", async () => {
+  it("opens on the arrangement in use and moves through its two columns with the arrow keys, Home and End", async () => {
     useGraphUi.setState({ arrange: "shelves" });
-    render(<ArrangeControl timeline link={() => "https://kb.example/app/graph"} />);
+    render(<ArrangeControl dated link={() => "https://kb.example/app/graph"} />);
     const menu = await openMenu();
     const items = within(menu).getAllByRole("menuitemradio");
     expect(within(menu).getByRole("menuitemradio", { name: /^Shelves/ })).toHaveFocus();
+    // down and up move by a row, right and left by one
     await userEvent.keyboard("{ArrowDown}");
-    expect(within(menu).getByRole("menuitemradio", { name: /^Timeline/ })).toHaveFocus();
+    expect(within(menu).getByRole("menuitemradio", { name: /^Spiral/ })).toHaveFocus();
     await userEvent.keyboard("{ArrowUp}{ArrowUp}");
     expect(within(menu).getByRole("menuitemradio", { name: /^Islands/ })).toHaveFocus();
-    await userEvent.keyboard("{Home}");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(within(menu).getByRole("menuitemradio", { name: /^Hubs/ })).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
     expect(items[0]).toHaveFocus();
-    // round the end: the link row is the last item, and one more step is the first again
+    // the list has two ends: a step past one stays on it
     await userEvent.keyboard("{ArrowUp}");
-    expect(within(menu).getByRole("menuitem")).toHaveFocus();
-    await userEvent.keyboard("{ArrowDown}");
     expect(items[0]).toHaveFocus();
     await userEvent.keyboard("{End}");
-    expect(within(menu).getByRole("menuitem")).toHaveFocus();
+    expect(within(menu).getByRole("menuitem", { name: "Copy a link" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(within(menu).getByRole("menuitem", { name: "Copy a link" })).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(items[0]).toHaveFocus();
+  });
+
+  it("says which number key chooses each arrangement", async () => {
+    render(<ArrangeControl dated />);
+    const menu = await openMenu();
+    expect(within(menu).getAllByRole("menuitemradio").map((b) => b.getAttribute("aria-keyshortcuts"))).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+  });
+
+  it("offers the spiral and the replay only to a library with dates", async () => {
+    const { rerender } = render(<ArrangeControl dated={false} onGrow={() => {}} onSurprise={() => {}} />);
+    let menu = await openMenu();
+    expect(within(menu).queryByRole("menuitemradio", { name: /^Spiral/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Watch it grow" })).toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: "Surprise me" })).toBeInTheDocument();
+    rerender(<ArrangeControl dated onGrow={() => {}} onSurprise={() => {}} />);
+    menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitemradio", { name: /^Spiral/ })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Watch it grow" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Surprise me", "onSurprise"],
+    ["Watch it grow", "onGrow"],
+    ["Save a picture", "onPicture"],
+  ] as const)("%s runs, closes the list and hands the focus back to the button", async (name, prop) => {
+    const run = vi.fn();
+    render(<ArrangeControl dated {...{ [prop]: run }} />);
+    await userEvent.click(within(await openMenu()).getByRole("menuitem", { name }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(opener()).toHaveFocus();
+    // it is not a layout command: the arrangement on screen stays
+    expect(useGraphUi.getState().arrange).toBe("web");
   });
 
   it("copies a link to the look on screen, and says so", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    render(<ArrangeControl timeline link={() => "https://kb.example/app/graph?look=islands.dark"} />);
+    render(<ArrangeControl dated link={() => "https://kb.example/app/graph?look=islands.dark"} />);
     const menu = await openMenu();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /copy a link to this look/i }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy a link" }));
     await waitFor(() => expect(within(menu).getByRole("menuitem")).toHaveTextContent("Link copied"));
     expect(writeText).toHaveBeenCalledWith("https://kb.example/app/graph?look=islands.dark");
+    // the list stays open to say so
+    expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 
-  it("says so when the browser does not let it copy", async () => {
+  it("says so when the browser does not let it copy, and what to do instead", async () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) }, configurable: true });
-    render(<ArrangeControl timeline link={() => "https://kb.example/app/graph?look=islands.dark"} />);
+    render(<ArrangeControl dated link={() => "https://kb.example/app/graph?look=islands.dark"} />);
     const menu = await openMenu();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /copy a link to this look/i }));
-    await waitFor(() => expect(within(menu).getByRole("menuitem")).toHaveTextContent("Could not copy the link"));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy a link" }));
+    await waitFor(() => expect(within(menu).getByRole("menuitem")).toHaveTextContent("Could not copy"));
+    expect(within(menu).getByRole("status")).toHaveTextContent("Copy the address bar after choosing a look.");
   });
 
-  it("has no link row where no link can be made", async () => {
-    render(<ArrangeControl timeline />);
+  it("lists nothing under the arrangements where there is nothing else to do", async () => {
+    render(<ArrangeControl dated />);
     expect(within(await openMenu()).queryByRole("menuitem")).toBeNull();
   });
 });
