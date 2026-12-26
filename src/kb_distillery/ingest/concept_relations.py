@@ -31,6 +31,7 @@ SHARED = 2                   # reviews two concepts share before they are a pair
 TRIES = 3                    # quotes looked for before a relation counts as unproven
 CLOSE, CLOSE_QUESTION, CLOSE_MIN = 3, 5, 0.2       # the nearest definitions looked at, and how near they must be
 AROUND, PASSAGES, REVIEWS = 450, 8, 30             # characters around a name; passages shown; reviews searched for them
+TELLING = 12                 # passages about one concept that fit the claim best, shown when its quote is looked for
 EFFORT, MAX_TOKENS = "low", 4096
 
 PROMPT = """A library of paper reviews keeps one page per concept. Decide whether one of three relations holds between the two
@@ -90,11 +91,14 @@ Concept "{y}": {dy}
 Read it as a fair reader does. The quote need not use the claim's words: no paper writes "cannot work without" or "is a variant of".
 Ask what the quote shows:
 - `is a variant of`: the first is a kind, a case, a member or a changed form of the second. "X quantizes the model and then applies Y"
-  and "X is a method for Y learning" show it.
+  and "X is a method for Y learning" show it, and so does a list of Ys that has X in it ("baseline Ys: X, Z").
 - `does not work without`: the first is built on the second: it is a part, a step, a term of its formula, what it runs on or what it
   is trained with. Saying that the method has it or uses it that way is enough. A setting in one experiment, or something that
   the first often runs with but is not made of, is not.
 - `helps answer the question`: a result, a reason or a proposed method about the thing that the question asks. It may answer only a part.
+
+Use the descriptions to see that other words mean the same concept: "turns a language model into a text encoder" is a text embedding
+from a language model.
 
 It does not prove the claim when one side is missing: neither named, nor said in other words, nor shown by a formula ("we", "our method"
 and a paper's own name for its method stand for what the paper proposes; a cut-off definition of symbols shows neither side). For a question,
@@ -259,6 +263,33 @@ class Library:
         rows = sorted(self.main(slug).values(), key=lambda m: (not m.get("about"), m.get("kind") != "introduces"))[:most]
         return [self._show(m["review"], *hits[0]) for m in rows if (hits := self.hits(slug, m["review"]))]
 
+    def telling(self, x, y, whys, most=TELLING, each=3):
+        """The passages about `x` that share the most words with the claim: `y`, its definition and the reasons. A question is
+        never named in a paper, and the first places that name a concept seldom say what it does. The first page of a paper that
+        proposes `x` counts too: it says "we"."""
+        own = set(_words(" ".join(names_of(x, self.led.concepts[x]))))
+        c = self.led.concepts[y]
+        want = set(_words(" ".join([*(names_of(y, c)), c.get("definition") or "", *whys]))) - own
+        spots = []
+        for r, m in self.main(x).items():
+            last = None
+            for i, start, end in self.hits(x, r):
+                if last is None or last[0] != i or start > last[1] + AROUND:
+                    spots.append((r, i, start, end))
+                    last = (i, end)
+            if m.get("kind") == "introduces" and self.pages(r):
+                spots += [(r, 0, at, at) for at in range(AROUND, min(len(self._bare[r][0]), 8 * AROUND), 2 * AROUND)]
+        words = [want & set(_words(self._bare[r][i][max(0, start - AROUND):end + AROUND])) for r, i, start, end in spots]
+        seen = collections.Counter(w for ws in words for w in ws)
+        ranked = sorted(range(len(spots)), key=lambda n: -sum(math.log(1 + len(spots) / seen[w]) for w in words[n]))
+        out, used = [], collections.Counter()
+        for n in ranked:
+            r, i, start, end = spots[n]
+            if used[r] < each and len(out) < most:
+                out.append(self._show(r, i, start, end))
+                used[r] += 1
+        return out
+
     def said(self, slug, n, other):
         shared = self.main(other)
         rows = sorted(self.main(slug).values(), key=lambda m: m["review"] not in shared)[:6]
@@ -270,7 +301,7 @@ class Library:
 
     def quote_prompt(self, rel, whys, quotes):
         x, y = rel["from"], rel["to"]
-        text = [*self.together(x, y, 2 * PASSAGES, 3), *self.alone(x), *self.alone(y, 2)]
+        text = [*self.together(x, y, 2 * PASSAGES, 3), *self.telling(x, y, whys), *self.alone(y, 2)]
         proposed = [f"- {q.get('review')}: {q['quote']}" for q in quotes if q.get("quote")]
         name = {s: self.led.concepts[s].get("name") or s for s in (x, y)}
         return QUOTE.format(x=name[x], y=name[y], relation=SAYS[rel["kind"]], a=self.about(x), b=self.about(y), why=" / ".join(whys),

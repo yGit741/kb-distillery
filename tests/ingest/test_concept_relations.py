@@ -316,3 +316,15 @@ def test_a_kind_declared_later_reaches_the_pages(two, monkeypatch):
     monkeypatch.setattr(concept_relations.review, "edge_kinds", lambda: {"introduces", "uses"})
     concept_relations.relate()
     assert "to: base\n    kind: uses" in two.page("newer")
+
+
+def test_the_passages_that_fit_the_claim_come_first(two):
+    filler = "Newer was run on a table of numbers here. " + "Other words fill this page. " * 60
+    two.texts[_raw(2)] = filler * 9 + "Newer halves the cost of attention. " + filler * 9
+    led = two.ledger()
+    led.concepts["q-cost"] = {"name": "How can attention cost less?", "type": "question", "definition": "The cost of attention grows fast."}
+    lib = concept_relations.Library(led, concept_round.reviews_of(str(two.root)))
+    got = lib.telling("newer", "q-cost", ["Newer makes it cheaper."])
+    assert "halves the cost of attention" in got[0] and sum(two.review(2) in g for g in got) <= 3
+    asked = lib.quote_prompt({"kind": "addresses", "from": "newer", "to": "q-cost"}, ["W."], [])
+    assert "halves the cost of attention" in asked
