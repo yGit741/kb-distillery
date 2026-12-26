@@ -1,5 +1,5 @@
 import { sampleNodes, node } from "./fixtures";
-import { computeVisible, matchRule, passesText, type Rule, type VisibilityOptions } from "./rules";
+import { computeVisible, entryNumber, matchRule, passesText, type Rule, type VisibilityOptions } from "./rules";
 
 const rule = (o: Partial<Rule>): Rule => ({ mode: "include", field: "type", op: "is", value: "", ...o });
 const opts = (o: Partial<VisibilityOptions> = {}): VisibilityOptions => ({
@@ -29,6 +29,28 @@ describe("matchRule", () => {
     expect(matchRule(n, rule({ field: "inDegree", op: "gte", value: "5" }))).toBe(false);
     expect(matchRule(n, rule({ field: "year", op: "lte", value: "2018" }))).toBe(false);
     expect(matchRule(n, rule({ field: "outDegree", op: "gte", value: "" }))).toBe(true);
+  });
+  it("searches a source's organizations and authors", () => {
+    const review = node("review-411", { type: "paper", properties: { organizations: "OpenAI, Example University", authors: "Ada Lovelace, Alan Turing" } });
+    expect(matchRule(review, rule({ field: "organization", op: "contains", value: "openai" }))).toBe(true);
+    expect(matchRule(review, rule({ field: "organization", op: "not-contains", value: "example" }))).toBe(false);
+    expect(matchRule(review, rule({ field: "author", op: "contains", value: "turing" }))).toBe(true);
+    // a page that names nobody matches no organization or author
+    expect(matchRule(n, rule({ field: "organization", op: "contains", value: "openai" }))).toBe(false);
+    expect(matchRule(n, rule({ field: "author", op: "not-contains", value: "turing" }))).toBe(true);
+  });
+  it("compares an entry's number in its series: its own field, else the #N of its title", () => {
+    const own = node("review-411", { title: "An empirical model", properties: { review: "411" } });
+    const titled = node("review-61", { title: "Daily #61 – PonderNet" });
+    expect(entryNumber(own)).toBe(411);
+    expect(entryNumber(titled)).toBe(61);
+    expect(entryNumber(n)).toBeUndefined();
+    expect(matchRule(own, rule({ field: "number", op: "gte", value: "400" }))).toBe(true);
+    expect(matchRule(titled, rule({ field: "number", op: "gte", value: "400" }))).toBe(false);
+    expect(matchRule(titled, rule({ field: "number", op: "is", value: "61" }))).toBe(true);
+    // a page with no number is neither above nor below a bound
+    expect(matchRule(n, rule({ field: "number", op: "lte", value: "400" }))).toBe(false);
+    expect(matchRule(n, rule({ field: "number", op: "gte", value: "0" }))).toBe(false);
   });
   it("an empty text value matches everything; exclude inverts a real match", () => {
     expect(matchRule(n, rule({ value: "" }))).toBe(true);

@@ -16,6 +16,9 @@ import { FINDER_ID } from "./Finder";
 import { HostContext, type ToolHost } from "./hostContext";
 import { useLayer } from "./layerStore";
 import { neighboursOf } from "./selection";
+import { ArrangeControl } from "./arrange/ArrangeControl";
+import { applyLook, currentLook, lookText, parseLook } from "./arrange/look";
+import { libraryHasDates } from "./arrange/when";
 import { useShellStore } from "./shell/shellStore";
 import "./tools/register";
 import { askAbout, useChatDock } from "./tools/chatDockStore";
@@ -322,6 +325,9 @@ function useWide(): boolean {
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && t.matches("input, textarea, select, [contenteditable=true]");
 
+/** px right of the docked Details card that a selected page needs, so the name centred on its dot stays readable */
+const DETAILS_NAME_AIR = 130;
+
 function Loaded({
   model,
   schema,
@@ -615,6 +621,30 @@ function Loaded({
     useGraphUi.setState({ readerSlug: null, detailsOpen: false });
   }, []);
   const selected = useMemo(() => [...selection].map((id) => byId.get(id)).filter((n): n is GNode => !!n), [selection, byId]);
+  // a timeline is offered only to a library whose sources carry dates (./arrange)
+  const datedLibrary = useMemo(() => libraryHasDates(model.nodes), [model]);
+  // a link's `look` (arrangement, icon set, look, colours, theme) is put on screen once, when the link opens; it then
+  // leaves the address, so a reload keeps whatever the reader has chosen since
+  const lookParam = search.look;
+  const lookApplied = useRef<string | null>(null);
+  useEffect(() => {
+    if (!lookParam || lookApplied.current === lookParam) {
+      if (!lookParam) lookApplied.current = null;
+      return;
+    }
+    lookApplied.current = lookParam;
+    applyLook(parseLook(lookParam));
+    host.clearParams(["look"]);
+  }, [lookParam, host]);
+  // linked pages that are not drawn (their type is switched off, a filter hides them): the selection says how many
+  const hiddenNear = useMemo(() => (selection.size ? neighboursOf(selection, neighbors, (m) => byId.has(m) && !visible.has(m)) : []), [selection, neighbors, byId, visible]);
+  const showHiddenNear = useCallback(() => {
+    if (!hiddenNear.length) return;
+    useGraphUi.setState((s) => ({ revealed: new Set([...s.revealed, ...hiddenNear]) }));
+    useLayer.getState().pushExpansion(hiddenNear);
+    useShellStore.getState().say(`Added ${hiddenNear.length} linked page${hiddenNear.length === 1 ? "" : "s"}.`);
+  }, [hiddenNear]);
+  const lookLink = useCallback(() => new URL(host.href("/graph", { look: lookText(currentLook()) }), window.location.origin).toString(), [host]);
   // ---- the artifact layer: a double click steps inside an artifact (or opens its code), a page opens as ever
   const isArtifact = useCallback((id: string) => byId.get(id)?.layer === "artifact", [byId]);
   const sceneView = scene && art?.code ? art.ix.views.find((v) => v.id === art.code) : undefined;
@@ -775,6 +805,27 @@ function Loaded({
   const menuNode = menu ? byId.get(menu.id) : undefined;
   const reader = ui.readerSlug ? byId.get(ui.readerSlug) : undefined;
   const showDetails = ui.detailsOpen && selected.length > 0 && !oneArtifact;
+  // Details docks to the left edge, clear of the legend, the type strip and the page it describes; a panel already on
+  // that side (the chat, the label rail, a tool's panel) keeps it in its old corner, and so does a phone, where a card
+  // at the left edge would cover the whole graph (there it stays the sheet at the bottom)
+  const detailsDock = wide && !sparkOpen && !fullChat && !ui.railOpen && !ui.flyout;
+  const selectedKey = selected.map((n) => n.id).join("|");
+  useEffect(() => {
+    if (!showDetails || !detailsDock) return;
+    // a selected page the card now covers (its dot, or the name centred on it) glides out from under it, with its
+    // neighbourhood
+    const t = window.setTimeout(() => {
+      const card = document.querySelector('[data-dock="details"]')?.getBoundingClientRect();
+      if (!card?.width) return;
+      const ids = selectedKey.split("|").filter(Boolean);
+      const covered = ids.some((id) => {
+        const at = canvas.current?.screenOf(id);
+        return !!at && at.x < card.right + DETAILS_NAME_AIR && at.y > card.top - 28 && at.y < card.bottom + 28;
+      });
+      if (covered) canvas.current?.frameAround(ids);
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [showDetails, detailsDock, selectedKey]);
 
   return (
     <HostContext.Provider value={host}>
@@ -789,6 +840,7 @@ function Loaded({
         visible={visible}
         sourcesView={subjectOf(schema, shownTypes) === "sources"}
         imp={imp}
+        types={schema.types}
         className="absolute inset-0"
         onOpenMenu={(id, x, y) => (isArtifact(id) ? undefined : setMenu({ id, x, y }))}
         onBackgroundContext={(x, y) => {
@@ -846,6 +898,7 @@ function Loaded({
         />
         <EmbeddingLayer nodes={model.nodes} neighbors={neighbors} />
         <Corners nodes={model.nodes} relationKinds={relationKinds} relationCounts={relationCounts} visible={visible} schema={schema} shownTypes={shownTypes} stats={stats} host={host} applyView={applyView} showPicked={showPicked} />
+        <ArrangeControl timeline={datedLibrary} link={lookLink} />
         <RimList byId={byId} colorBy={ui.colorBy} />
         {healthView && <HealthLayer nodes={model.nodes} neighbors={neighbors} byId={byId} />}
       </div>
@@ -930,6 +983,14 @@ function Loaded({
             {selected.length === 1 ? (selected[0]?.title || selected[0]?.id) : `${selected.length} selected`}
             {keptLinks > 0 && ` · ${keptLinks} link${keptLinks === 1 ? "" : "s"}`}
           </span>
+          {hiddenNear.length > 0 && (
+            <Button size="sm" variant="ghost" title="Pages it links to that are not drawn now: their type is switched off, or a filter hides them" onClick={showHiddenNear}>
+              Show {hiddenNear.length} hidden
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" title="Glide to this page and the pages it links to" onClick={() => canvas.current?.frameAround(selected.map((n) => n.id))}>
+            Zoom
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => ui.set({ detailsOpen: true })}>
             Details
           </Button>
@@ -973,6 +1034,7 @@ function Loaded({
           relations={relations}
           clearOfEdge
           clearOfCorner
+          dock={detailsDock ? "left" : undefined}
         />
       )}
       {reader && !fullChat && <SideReader slug={reader.slug ?? reader.id} kb={host.foreignKb?.(reader.id)} title={reader.title || reader.id} pageHref={host.pageHref(reader.id)} onClose={() => ui.set({ readerSlug: null, readerSet: [] })} step={readerStep} />}

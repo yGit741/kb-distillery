@@ -52,6 +52,8 @@ export interface ForceGraphProps {
   onBackgroundClick: (ev: MouseEvent) => void;
   onZoom: (k: number) => void;
   onEngineStop: () => void;
+  /** A page was dropped after a drag (its holds are settled by now). */
+  onNodeDragEnd?: (n: SimNode) => void;
 }
 
 export interface ForceGraphHandle {
@@ -66,6 +68,8 @@ export interface ForceGraphHandle {
   fit(include?: (n: SimNode) => boolean, ms?: number): void;
   /** Frame the given pages inside the canvas minus `left` px on its left side (a panel lies over that strip) and `top` px on its top (the search line). False when they have no place yet. */
   fitIn(include: (n: SimNode) => boolean, left: number, ms?: number, pad?: number, top?: number, bottom?: number, right?: number): boolean;
+  /** Put the graph point (x, y) in the middle of the canvas at zoom k. */
+  lookAt(x: number, y: number, k: number, ms?: number): void;
   screenOf(n: { x?: number; y?: number }): { x: number; y: number } | null;
   /** The graph point under a client (viewport) point, or null before the graph is up. */
   graphAt(clientX: number, clientY: number): { x: number; y: number } | null;
@@ -191,7 +195,10 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       // on every drag step), which set every other page drifting. So the first step of a drag holds every other
       // page where it is, with the same holds a data change uses; the engine's stop releases them.
       .onNodeDrag((n) => drag.step(g.graphData().nodes as SimNode[], n as SimNode))
-      .onNodeDragEnd((n) => drag.end(n as SimNode))
+      .onNodeDragEnd((n) => {
+        drag.end(n as SimNode);
+        latest.current.onNodeDragEnd?.(n as SimNode);
+      })
       .onEngineStop(() => {
         drag.engineStop();
         latest.current.onEngineStop();
@@ -379,8 +386,9 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
       h.n.fx = h.x;
       h.n.fy = h.y;
     }
-    // nothing new to place: no warm-up; the engine ticks out over held nodes and nothing moves
-    g.warmupTicks(held.current.length === nodes.length ? 0 : WARMUP_TICKS);
+    // nothing new to place (every page is held, or pinned by an arrangement): no warm-up; the engine ticks out over
+    // held nodes and nothing moves
+    g.warmupTicks(nodes.every((n) => n.fx != null && n.fy != null) ? 0 : WARMUP_TICKS);
     g.graphData(props.data as unknown as { nodes: NodeObject[]; links: LinkObject[] });
   }, [props.data]);
 
@@ -463,6 +471,12 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps & { class
           inst.centerAt(v.x, v.y, ms);
           inst.zoom(v.k, ms);
           return true;
+        },
+        lookAt: (x, y, k, ms = 600) => {
+          const inst = g();
+          if (!inst) return;
+          inst.centerAt(x, y, ms);
+          inst.zoom(k, ms);
         },
         screenOf: (n) => {
           const inst = g();

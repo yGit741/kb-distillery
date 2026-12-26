@@ -1,12 +1,84 @@
+import { ON_MARK } from "@/theme/palette";
 import { withAlpha } from "./theme";
+import { graphLook, markArt, markSet, type MarkArt } from "./markSets";
 import { GEOMETRY as G, gitBranchPath, GLYPH_SVG, glyphOf, hexPath, isConceptSymbol, markOf, STATE, symbolPath, type NodeMark, type NodeState, type SourceGlyph } from "./spec";
 
+const PATHS = new Map<string, Path2D>();
+const pathOf = (d: string): Path2D => {
+  let p = PATHS.get(d);
+  if (!p) PATHS.set(d, (p = new Path2D(d)));
+  return p;
+};
+
+/** A mark of an icon set (./markSets) at (x, y), radius r: its silhouette, then its picture. */
+function drawArt(ctx: CanvasRenderingContext2D, art: MarkArt, x: number, y: number, r: number, col: string, bg: string, detail: boolean): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const body = pathOf(art.body);
+  if (art.solid) {
+    ctx.fillStyle = col;
+    ctx.fill(body);
+    if (art.round) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = art.round;
+      ctx.stroke(body);
+    }
+  } else {
+    ctx.fillStyle = bg;
+    ctx.fill(body);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = G.ringStroke;
+    ctx.stroke(body);
+  }
+  if (art.inner && (detail || !art.inner.detail)) {
+    const ink = art.solid ? ON_MARK : col;
+    const p = pathOf(art.inner.d);
+    if (art.inner.fill) {
+      ctx.fillStyle = ink;
+      ctx.fill(p);
+    } else {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = art.inner.stroke ?? 0.14;
+      ctx.stroke(p);
+    }
+  }
+  ctx.restore();
+}
+
+/** The soft light under a mark in the glow look: one small picture per colour, stretched under each node. */
+const GLOWS = new Map<string, HTMLCanvasElement | null>();
+function glowOf(col: string): HTMLCanvasElement | null {
+  const hit = GLOWS.get(col);
+  if (hit !== undefined) return hit;
+  let sprite: HTMLCanvasElement | null = null;
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    if (g) {
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, withAlpha(col, 0.5));
+      grad.addColorStop(0.35, withAlpha(col, 0.22));
+      grad.addColorStop(1, withAlpha(col, 0));
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      sprite = c;
+    }
+  }
+  if (GLOWS.size > 400) GLOWS.clear();
+  GLOWS.set(col, sprite);
+  return sprite;
+}
+
 /** A source glyph (`glyphOf(type)`) of a dot of radius r at (x, y), in `color` (white inside a coloured dot). */
-export function drawSourceGlyph(ctx: CanvasRenderingContext2D, type: string, x: number, y: number, r: number, color = "#fff"): void {
+export function drawSourceGlyph(ctx: CanvasRenderingContext2D, type: string, x: number, y: number, r: number, color = ON_MARK): void {
   drawGlyph(ctx, glyphOf(type), x, y, r, color);
 }
 
-export function drawGlyph(ctx: CanvasRenderingContext2D, glyph: SourceGlyph, x: number, y: number, r: number, color = "#fff"): void {
+export function drawGlyph(ctx: CanvasRenderingContext2D, glyph: SourceGlyph, x: number, y: number, r: number, color = ON_MARK): void {
   ctx.save();
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
@@ -78,7 +150,10 @@ export function drawGlyph(ctx: CanvasRenderingContext2D, glyph: SourceGlyph, x: 
 }
 
 /** Draw a node's mark of radius r at (x, y) in `col`; `bg` fills the hollow ones, `text` is a person's initials. */
-export function drawMark(ctx: CanvasRenderingContext2D, mark: NodeMark, x: number, y: number, r: number, col: string, bg: string, font: string, text = ""): void {
+export function drawMark(ctx: CanvasRenderingContext2D, mark: NodeMark, x: number, y: number, r: number, col: string, bg: string, font: string, text = "", type = "", detail = true): void {
+  // an icon set (./markSets) redraws the mark from its own paths; where it has none, the classic drawing below
+  const art = markArt(markSet(), mark, type);
+  if (art) return drawArt(ctx, art, x, y, r, col, bg, detail);
   const sw = r * G.ringStroke;
   const ring = (rr: number) => {
     ctx.beginPath();
@@ -161,7 +236,7 @@ export function drawMark(ctx: CanvasRenderingContext2D, mark: NodeMark, x: numbe
     ctx.arc(x, y, r, 0, 2 * Math.PI);
     ctx.fillStyle = col;
     ctx.fill();
-    if (mark === "person" && text) label(text, r * (text.length > 2 ? G.initials3 : G.initials2), "#fff");
+    if (mark === "person" && text) label(text, r * (text.length > 2 ? G.initials3 : G.initials2), ON_MARK);
   }
 }
 
@@ -225,7 +300,21 @@ export function drawNode(ctx: CanvasRenderingContext2D, type: string, d: NodeDra
   }
   ctx.globalAlpha = d.alpha ?? 1;
   const mark = markOf(type);
-  drawMark(ctx, mark, d.x, d.y, d.r, d.color, d.background, d.font, d.initials);
+  const look = graphLook();
+  const scale = d.scale ?? 1;
+  if (look === "glow") {
+    // a light of the mark's own colour under it; it fades with the mark
+    const sprite = glowOf(d.color);
+    const reach = d.r * 1.6 + 9 / scale;
+    if (sprite) ctx.drawImage(sprite, d.x - reach, d.y - reach, 2 * reach, 2 * reach);
+  } else if (look === "outlined") {
+    // a rim of the ground round the mark: touching pages stay apart, links stop short of them
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.r * (markArt(markSet(), mark, type)?.reach ?? 1.1) + 1.6 / scale, 0, 2 * Math.PI);
+    ctx.fillStyle = d.ground ?? d.background;
+    ctx.fill();
+  }
+  drawMark(ctx, mark, d.x, d.y, d.r, d.color, d.background, d.font, d.initials, type, d.glyph ?? true);
   if (mark === "source" && d.glyph) drawSourceGlyph(ctx, type, d.x, d.y, d.r);
   ctx.globalAlpha = 1;
 }

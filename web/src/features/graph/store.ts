@@ -8,6 +8,7 @@ import type { Predicate } from "./publicPredicate";
 import { QUICK_OFF, type QuickFilters } from "./quickFilters";
 import { newRule, type Rule } from "./rules";
 import type { ColorBy, SizeBy } from "./style";
+import { isArrange, type Arrange, type ArrangeRest } from "./arrange/layouts";
 
 /** "filter" | "layout" | "help", or the id of a registered tool (./tools). */
 export type Flyout = string;
@@ -26,6 +27,8 @@ export interface GraphPrefs {
   /** The view (user story) the settings came from; "" once a knob was changed by hand. */
   story: string;
   layoutMode: LayoutMode;
+  /** How the drawn pages are arranged (./arrange): the force web, or a computed picture for a dense graph. */
+  arrange: Arrange;
   /** How strongly pages are pulled toward their theme's anchor in the anchored layout. */
   areaPull: number;
   railOpen: boolean;
@@ -48,6 +51,7 @@ export const DEFAULT_PREFS: GraphPrefs = {
   lab: ORIENT ? storyLab(ORIENT) : DEFAULT_LAB,
   story: DEFAULT_STORY,
   layoutMode: "anchored",
+  arrange: "web",
   areaPull: 0.06,
   railOpen: false,
   charge: -120,
@@ -94,6 +98,10 @@ export interface GraphUiState extends GraphPrefs {
   focusRequest: FocusRequest | null;
   /** Bump to ask the canvas to fit the view. */
   fitTick: number;
+  /** The page Orbit is drawn round (the selection when Orbit was chosen); null = the most important page. */
+  arrangeCentre: string | null;
+  /** Set by the canvas while a view that places the pages itself keeps the chosen arrangement from applying. */
+  arrangeRest: ArrangeRest | null;
 
   set: (patch: Partial<GraphUiState>) => void;
   /** Chips only add to or take from the set they show; the view's predicate stays until its own chip (or Show all) drops it, so two clicks undo each other. */
@@ -129,6 +137,7 @@ export function loadPrefs(): GraphPrefs {
     for (const k of Object.keys(DEFAULT_PREFS) as (keyof GraphPrefs)[]) {
       const v = parsed[k];
       if (k === "lab") out[k] = sanitizeLab(v);
+      else if (k === "arrange") out[k] = isArrange(v) ? v : DEFAULT_PREFS.arrange;
       else if (v !== undefined && typeof v === typeof DEFAULT_PREFS[k]) out[k] = v;
     }
     return out as unknown as GraphPrefs;
@@ -187,6 +196,8 @@ export const useGraphUi = create<GraphUiState>((set, get) => ({
   readerSet: [],
   focusRequest: null,
   fitTick: 0,
+  arrangeCentre: null,
+  arrangeRest: null,
 
   set: (patch) => set(patch),
   toggleType: (type, all, defaults) => {

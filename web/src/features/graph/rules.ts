@@ -1,7 +1,7 @@
 import type { GNode } from "./types";
 
 export type RuleOp = "is" | "is-not" | "contains" | "not-contains" | "gte" | "lte";
-export type RuleField = "type" | "layer" | "depth" | "status" | "area" | "year" | "slug" | "title" | "inDegree" | "outDegree";
+export type RuleField = "type" | "layer" | "depth" | "status" | "area" | "year" | "organization" | "author" | "number" | "slug" | "title" | "inDegree" | "outDegree";
 
 export interface Rule {
   mode: "include" | "exclude";
@@ -17,13 +17,32 @@ export const RULE_FIELDS: readonly { id: RuleField; label: string; ops: readonly
   { id: "status", label: "Status", ops: ["is", "is-not"] },
   { id: "area", label: "Area", ops: ["contains", "not-contains"] },
   { id: "year", label: "Year", ops: ["is", "gte", "lte"] },
+  { id: "organization", label: "Organization", ops: ["contains", "not-contains"] },
+  { id: "author", label: "Author", ops: ["contains", "not-contains"] },
+  { id: "number", label: "Number in its series", ops: ["is", "gte", "lte"] },
   { id: "slug", label: "Slug", ops: ["contains", "not-contains"] },
   { id: "title", label: "Title", ops: ["contains", "not-contains"] },
   { id: "inDegree", label: "In-links", ops: ["gte", "lte"] },
   { id: "outDegree", label: "Out-links", ops: ["gte", "lte"] },
 ];
 
-const NUMERIC: readonly RuleField[] = ["inDegree", "outDegree", "year"];
+const NUMERIC: readonly RuleField[] = ["inDegree", "outDegree", "year", "number"];
+
+/** A frontmatter value of the page (the first of `keys` it carries), "" when it has none. */
+function prop(node: GNode, ...keys: string[]): string {
+  for (const k of keys) {
+    const v = node.properties?.[k];
+    if (v) return String(v);
+  }
+  return "";
+}
+
+/** A numbered entry's number (a review of a daily series, an episode): its `review` or `number` field, else the "#61" of its title. */
+export function entryNumber(node: GNode): number | undefined {
+  const text = prop(node, "review", "number") || /(?:^|\s)#(\d+)\b/.exec(node.title || "")?.[1];
+  const n = text ? Number(text) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+}
 
 export const fieldOps = (field: RuleField): readonly RuleOp[] => RULE_FIELDS.find((f) => f.id === field)?.ops ?? ["is"];
 
@@ -39,9 +58,21 @@ function actualOf(node: GNode, field: RuleField): unknown {
       return node.title || "";
     case "year":
       return node.year;
+    case "organization":
+      return prop(node, "organizations", "organization");
+    case "author":
+      return prop(node, "authors", "author");
+    case "number":
+      return entryNumber(node);
     default:
       return node[field];
   }
+}
+
+/** The field as a number; a page with no number in a series is NaN, so it is neither above nor below a bound. */
+function numberOf(node: GNode, field: RuleField): number {
+  const actual = actualOf(node, field);
+  return actual == null && field === "number" ? NaN : Number(actual ?? 0);
 }
 
 /** One filter row against one node. An empty value matches everything (except the numeric fields). */
@@ -65,10 +96,10 @@ export function matchRule(node: GNode, rule: Rule): boolean {
       ok = !actual.includes(val);
       break;
     case "gte":
-      ok = Number(actualOf(node, field) ?? 0) >= Number(value);
+      ok = numberOf(node, field) >= Number(value);
       break;
     case "lte":
-      ok = Number(actualOf(node, field) ?? 0) <= Number(value);
+      ok = numberOf(node, field) <= Number(value);
       break;
     default:
       ok = true;

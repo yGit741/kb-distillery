@@ -81,6 +81,14 @@ describe("preferences", () => {
     expect(lab.fade).toBe(DEFAULT_PREFS.lab.fade);
     expect("bogus" in lab).toBe(false);
   });
+  it("keeps a saved arrangement it knows and falls back to the web for one it does not", () => {
+    localStorage.setItem("kb-graph-prefs-v2", JSON.stringify({ arrange: "islands" }));
+    expect(loadPrefs().arrange).toBe("islands");
+    localStorage.setItem("kb-graph-prefs-v2", JSON.stringify({ arrange: "spiral" }));
+    expect(loadPrefs().arrange).toBe("web");
+    localStorage.setItem("kb-graph-prefs-v2", JSON.stringify({ nodeSize: 8 }));
+    expect(loadPrefs().arrange).toBe("web");
+  });
   it("survives broken storage", () => {
     localStorage.setItem("kb-graph-prefs-v2", "{nope");
     expect(loadPrefs()).toEqual(DEFAULT_PREFS);

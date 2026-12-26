@@ -29,6 +29,8 @@ export interface LabelLayerInput {
   cfg: LabConfig;
   imp: Importance;
   forced: ReadonlyMap<string, number>;
+  /** name only the forced pages (the hovered, the selected, their neighbours): an arrangement whose places say the rest */
+  forcedOnly?: boolean;
   hops: ReadonlyMap<string, number> | null;
   /** nodes drawn faint (outside the highlight): their labels fade too */
   dim: (id: string) => boolean;
@@ -168,7 +170,7 @@ export function drawLabelLayer(i: LabelLayerInput): LabelLayerResult {
 
   const items = [];
   for (const n of i.nodes) {
-    if (n.x == null || n.y == null || !Number.isFinite(n.x) || !i.imp.score.has(n.id)) continue;
+    if (n.x == null || n.y == null || !Number.isFinite(n.x) || !i.imp.score.has(n.id) || (i.forcedOnly && !i.forced.has(n.id))) continue;
     const [sx, sy] = toScreen(m, pr, n.x, n.y);
     items.push({ n, sx, sy, r: semanticRadius(i.radius(n), k, zr) * k });
   }
@@ -246,7 +248,8 @@ export function drawLabelLayer(i: LabelLayerInput): LabelLayerResult {
     const cy = it.sy + f.dy;
     const hw = (p.box[2] - p.box[0]) / 2;
     const hh = (p.box[3] - p.box[1]) / 2;
-    const alpha = f.a * (i.dim(id) ? 0.35 : 1);
+    // a dimmed page's name steps well back (a big hub name at a third still read as the loudest word on screen)
+    const alpha = f.a * (i.dim(id) ? 0.2 : 1);
     ctx.globalAlpha = alpha;
     ctx.font = `${p.weight} ${p.px}px ${font}`;
     // a squeezed-out forced label: a thin line from the node to the nearest point of its box

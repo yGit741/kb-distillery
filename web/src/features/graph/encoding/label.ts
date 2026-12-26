@@ -6,6 +6,11 @@ export type TextField = "short" | "title" | "slug";
 
 const STOP = new Set(["the", "a", "an", "of", "on", "and", "for", "in", "to", "with", "via", "from", "by", "at"]);
 const QUESTION_LEAD = /^(does|do|is|are|can|could|what|why|how|which|when|where|should|will)\s+((is|are|do|does|there)\s+)?((the|a|an)\s+)?/i;
+/** A numbered entry of a series, "Daily #61 – PonderNet: Learning to Ponder": the number names the entry, the rest is its subject. */
+const NUMBERED_ENTRY = /^.{1,40}?\s#\d+\s+[—–-]\s+(?=\S)/;
+
+/** The subject of a numbered series entry (its title without the "Name #12 –" lead), or the title as it is. */
+export const entrySubject = (title: string): string => title.replace(NUMBERED_ENTRY, "");
 
 /** Trailing stop words go before the ellipsis ("bias of the…" -> "bias…"). */
 const trimStop = (s: string): string => {
@@ -34,6 +39,8 @@ export function shortTitle(n: GNode, field: TextField, full = false): string {
   if (full || field !== "short") return s;
   const picked = pageDisplay(n);
   if (picked) return picked;
+  // a numbered entry is named by its subject: "Daily #61" says nothing on a graph of 500 reviews, "PonderNet" does
+  s = entrySubject(s);
   if (n.type === "question") {
     s = s.replace(QUESTION_LEAD, "").replace(/\?$/, "");
     s = s.charAt(0).toUpperCase() + s.slice(1);

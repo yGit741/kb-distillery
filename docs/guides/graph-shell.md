@@ -12,12 +12,34 @@ The chevron at the top edge brings the app bar back; the bar keeps the one theme
 | Top left | The pin. It opens a loop of cards: the graph's own views (Concepts, Sources, Citations when the graph has cites links), then your pinned views. Pin the graph as it looks now with `/pin` in the line. |
 | Top right | The brain: a line that writes a thought, with your newest notes under it. |
 | Bottom left | The spark: a line that starts a chat, with your newest chats above it. |
-| Right edge | The colour legend: dots that open into names. Pressing a name hides that colour. |
-| Bottom centre | The page types: one mark per type. Hover to light a type up, click to hide or show it, press the bar to read the names. |
+| Right edge | The colour legend: dots that open into names. Pressing a name hides that colour; pressing its dot shows that colour alone (press it again for all of them). |
+| Bottom centre | The page types: one mark per type. Hover to light a type up, click to hide or show it, press the bar to read the names. A hidden type's name is struck through. |
+| Bottom right | The arrangement switch: the web, or the pages laid out as islands, shelves, a timeline, a wheel or an orbit (see below). |
 
 A first visit offers a short tour of these. Replay it from the Tours menu while the graph is open, or open `/graph?tour=graph-shell`.
 
-Pinned views, Think and Agent need the local app. A published snapshot has the search line, the colour legend and the page types only.
+Pinned views, Think and Agent need the local app. A published snapshot has the search line, the colour legend, the page types and the arrangement switch only.
+
+## Arranging a dense graph
+
+A web of several hundred pages is hard to read. The switch at the bottom right (also `Arrange` in `/layout`) puts every drawn page in a computed place instead; the links, colours, filters and every click stay as they are, and the pages glide when you choose.
+
+| Arrangement | What it shows |
+|---|---|
+| Web | The force layout: pages pulled together by their links. |
+| Islands | One island per theme, the largest in the middle, each theme's most linked pages at its centre. |
+| Shelves | One row per theme, one block per page type, so the same type starts at the same place on every row. |
+| Timeline | Time from left to right, one lane per theme. Offered when the sources carry dates; pages without a date wait in a block at the left. |
+| Wheel | One slice per theme, one ring per page type. |
+| Orbit | One page in the middle (the selected one, else the most linked), its links on the first ring, their links on the second. |
+
+The meaning map, the Citations view and several open knowledge bases place the pages themselves; a chosen arrangement rests there and returns when you leave.
+
+When pages are selected, the bar under them offers `Zoom` (frame the selection with its neighbours) and, if some linked pages are not drawn, `Show N hidden`. `Details` opens at the left edge, clear of the legend and of the page it describes.
+
+**Icon sets and looks.** System, Variants has two choices for the graph, kept per browser: `graph-marks` (rings, pictograms, shapes, badges) and `graph-look` (flat, outlined, glow), beside the colour sets of `area-colours`.
+
+**A link that carries the look.** `Copy a link to this look` in the arrangement list copies the address of the graph with a `look` parameter, for example `/graph?look=islands.pictograms.glow.dark`: the arrangement, icon set, look, colour set and theme, in any order, any of them left out. Whoever opens the link sees the graph that way; the parameter is applied once and then leaves the address, so their own later choices are kept.
 
 ## Where the old options went
 

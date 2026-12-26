@@ -304,6 +304,9 @@ describe("legends", () => {
     moveAway();
     const person = screen.getByRole("button", { name: /^Person/ });
     expect(person).toHaveAttribute("aria-pressed", "false"); // hidden by default: dimmed
+    // off is said twice, by the grey and by a line through the name
+    expect(person.querySelector(".line-through")).toHaveTextContent("Person");
+    expect(screen.getByRole("button", { name: /^Topic/ }).querySelector(".line-through")).toBeNull();
     await userEvent.click(person);
     expect(useGraphUi.getState().shownTypes?.has("person")).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: /^Topic/ }));
@@ -336,7 +339,7 @@ describe("legends", () => {
     fireEvent.mouseMove(row);
     await new Promise((r) => setTimeout(r, 200));
     expect(useGraphUi.getState().spotIds).toBeNull();
-    expect(row.className).not.toMatch(/hover:bg-accent/);
+    expect(row.className).not.toMatch(/hover(\/row)?:bg-accent/);
     moveAway();
     fireEvent.mouseMove(row);
     await waitFor(() => expect(useGraphUi.getState().spotIds).not.toBeNull());
@@ -359,6 +362,42 @@ describe("legends", () => {
     fireEvent.mouseMove(row);
     await new Promise((r) => setTimeout(r, 200));
     expect(useGraphUi.getState().spotIds).toBeNull();
+  });
+
+  it("a name's dot shows that colour alone; pressed again it brings the rest back", async () => {
+    const legend = await openLegend();
+    const label = colorKey(themed.find((n) => n.areas[0] === "theme-3")!, effectiveColorBy(useGraphUi.getState().colorBy));
+    const chip = () => legend.querySelector<HTMLElement>(`button[data-only="${label}"]`)!;
+    expect(legend.querySelectorAll("button[data-only]")).toHaveLength(8);
+    expect(chip()).toHaveAccessibleName(`Show only ${label}`);
+    moveAway();
+    await userEvent.click(chip());
+    const hidden = useGraphUi.getState().hiddenKeys;
+    expect(hidden.size).toBe(7);
+    expect(hidden.has(label)).toBe(false);
+    expect(within(legend).getAllByRole("button", { pressed: true })).toHaveLength(1);
+    // the colour that stands alone offers the way back; the others still offer themselves alone
+    expect(chip()).toHaveAccessibleName("Show every colour again");
+    expect([...legend.querySelectorAll("button[data-only]")].filter((b) => /^Show only /.test(b.getAttribute("aria-label") ?? ""))).toHaveLength(7);
+    // the dot is a control of its own, there without a hover (design contract A1)
+    expect(chip().className).not.toMatch(/opacity-0/);
+    await userEvent.click(chip());
+    expect(useGraphUi.getState().hiddenKeys.size).toBe(0);
+  });
+
+  it("the dot of a hidden colour shows it and hides the rest; the folded legend has no such dots", async () => {
+    const legend = await openLegend();
+    const by = effectiveColorBy(useGraphUi.getState().colorBy);
+    const a = colorKey(themed.find((n) => n.areas[0] === "theme-1")!, by);
+    const b = colorKey(themed.find((n) => n.areas[0] === "theme-5")!, by);
+    act(() => useGraphUi.setState({ hiddenKeys: new Set([a]) }));
+    moveAway();
+    await userEvent.click(legend.querySelector<HTMLElement>(`button[data-only="${a}"]`)!);
+    expect(useGraphUi.getState().hiddenKeys.has(a)).toBe(false);
+    expect(useGraphUi.getState().hiddenKeys.has(b)).toBe(true);
+    moveAway();
+    await userEvent.click(screen.getByRole("button", { name: "Hide the colour legend" }));
+    expect(legend.querySelectorAll("button[data-only]")).toHaveLength(0);
   });
 
   it("folding the legend leaves a spotlight it did not set (the source-kind dial shares it)", async () => {

@@ -11,6 +11,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - Review profile: a digest may set aside up to 3 labels that would be useful for coloring or filtering the graph, in `meta/label-ideas.jsonl`; `distill ingest concepts labels` lists them with how many reviews have each. Nothing else reads them.
 - Review profile: one page for a paper that was reviewed twice (a series row with the paper and both posts).
 - `[types] labels` in `kb.toml` gives a type of the kit another display name.
+- Graph: five arrangements for a dense graph beside the web (islands, shelves, timeline, wheel, orbit), chosen at the bottom right or in the Layout panel; icon sets and looks under System, Variants (`graph-marks`, `graph-look`); a `look` link parameter that opens the graph arranged, coloured and themed a given way (`docs/guides/graph-shell.md`).
+- Graph: a selection offers `Zoom` and `Show N hidden`; the legend's dot shows one colour alone; filters by organization, author and number in a series; a sign while a large graph is laid out.
 
 ### Fixed
 
@@ -21,6 +23,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - Review profile: a shorter review page, and concept pages made of an opening paragraph, one block by type and references. Knowledge bases without the profile digest as before.
 - Review profile: the graph opens on reviews, ideas and questions together, and draws a line only for a main reference.
 - Figures whose record holds no caption take the one printed next to them in the transcript.
+- Graph: Details opens at the left edge (the bottom sheet on a phone), clear of the legend; a hidden page type is struck through; dimmed labels are fainter.
 
 ### Removed
 
