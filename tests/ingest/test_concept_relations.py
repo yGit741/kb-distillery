@@ -13,21 +13,27 @@ BASE = {"slug": "base", "name": "Base method", "type": "idea", "definition": "A 
 NEW = {"slug": "newer", "name": "Newer", "type": "idea", "definition": "Another way to train.", "area": "agents"}
 SHOWS = "Newer is the Base method with one more step."
 NONE = {"why": "They are separate.", "relation": "none", "from": "", "review": "", "quote": ""}
+WEAK = {"missing": "that one is a version of the other", "proves": False}
 
 
 @pytest.fixture
 def two(lab, monkeypatch):  # noqa: F811
-    """Two ideas with a page that share two reviews; `two.replies` answers the calls in turn."""
+    """Two ideas with a page that share two reviews; `two.replies` answers the calls in turn, `two.verdicts` the
+    checks of a quote (yes when it is empty)."""
     lab.digest(1, [_m("base", about=True), _m("newer", about=True)], [BASE, NEW])
     lab.digest(2, [_m("base"), _m("newer")])
     lab.texts.update({_raw(1): f"{SHOWS} And more.", _raw(2): "Newer is close to the Base method here."})
-    lab.replies, lab.calls = [], []
+    lab.replies, lab.calls, lab.verdicts, lab.checks = [], [], [], []
 
     def run(reqs, backend=None, **_k):
         out = []
         for r in reqs:
-            lab.calls.append(r.prompt)
-            got = lab.replies.pop(0) if lab.replies else NONE
+            if "shows one quote as its proof" in r.prompt:
+                lab.checks.append(r.prompt)
+                got = lab.verdicts.pop(0) if lab.verdicts else {"missing": "", "proves": True}
+            else:
+                lab.calls.append(r.prompt)
+                got = lab.replies.pop(0) if lab.replies else NONE
             out.append(got if isinstance(got, llm.Result) else llm.Result(id=r.id, text=got if isinstance(got, str) else json.dumps(got)))
             out[-1].id = r.id
         return out
@@ -103,6 +109,62 @@ def test_a_quote_the_paper_does_not_hold_is_asked_for_once_more_and_no_quote_mea
     two.replies += [_yes(two, 2, quote=wrong), _yes(two, 1, quote=wrong), _quote(two, "")]
     concept_relations.relate()
     assert _state(two)["base|newer"]["unproven"]["kind"] == "variant-of" and "Related" not in two.page("newer")
+
+
+def test_a_quote_that_does_not_prove_it_is_looked_for_again(two):
+    better = "Newer is close to the Base method here."
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two), {**_quote(two, better), "review": two.review(2)}]
+    two.verdicts += [WEAK]
+    concept_relations.relate()
+    row = _state(two)["base|newer"]
+    assert row["relation"]["quote"] == better and row["proved"] and len(two.checks) == 2 and "review" not in two.checks[0].split("Claim:")[1]
+    assert WEAK["missing"] in two.calls[-1] and SHOWS in two.calls[-1].split("Answer once")[1]
+
+
+def test_no_quote_that_proves_it_means_no_relation(two):
+    two.replies += [_yes(two, 2), _yes(two, 1), *[_quote(two)] * 3]
+    two.verdicts += [WEAK] * 3
+    assert concept_relations.relate() == 0
+    row = _state(two)["base|newer"]
+    assert row["relation"] is None and row["unproven"]["kind"] == "variant-of" and "Related" not in two.page("newer")
+    assert concept_relations.relate() == 0 and len(two.calls) == 5 and len(two.checks) == 3
+
+
+def test_a_check_that_fails_leaves_the_pair_open(two):
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two)]
+    two.verdicts += [llm.Result(id="", error="limit reached")]
+    assert concept_relations.relate() == 1 and _state(two) == {}
+
+
+def _unchecked(two):
+    """The answers as they were kept before quotes were checked."""
+    path, state = two.root / ".local/concepts/relations.json", _state(two)
+    for row in state.values():
+        row.pop("proved")
+    path.write_text(json.dumps(state))
+
+
+def test_quotes_recorded_before_the_check_are_checked_once(two):
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two)]
+    concept_relations.relate()
+    _unchecked(two)
+    page = two.page("newer")
+    assert concept_relations.relate() == 0 and len(two.calls) == 3 and len(two.checks) == 2 and two.page("newer") == page
+    assert concept_relations.relate() == 0 and len(two.checks) == 2
+    _unchecked(two)
+    two.verdicts += [llm.Result(id="", error="limit reached")]
+    assert concept_relations.relate() == 1 and "variant-of" in two.page("newer") and "proved" not in _state(two)["base|newer"]
+    two.verdicts += [WEAK]
+    two.replies += [_quote(two, "")]
+    assert concept_relations.relate() == 0 and "Related" not in two.page("newer") and len(two.calls) == 4
+
+
+def test_a_relation_without_a_quote_from_before_the_check_is_looked_for_again(two):
+    two.replies += [_yes(two, 2, quote=""), _yes(two, 1, quote=""), _quote(two, "")]
+    concept_relations.relate()
+    _unchecked(two)
+    two.replies += [_quote(two)]
+    assert concept_relations.relate() == 0 and "variant-of" in two.page("newer") and len(two.calls) == 4
 
 
 def test_judge_only_changes_no_page_and_the_next_run_records(two):
