@@ -1,4 +1,5 @@
 """The relation step of a review kb: which pairs are judged, how the answers are weighed and what reaches the pages."""
+import copy
 import json
 
 import pytest
@@ -331,10 +332,10 @@ def test_the_passages_that_fit_the_claim_come_first(two):
     assert "halves the cost of attention" in asked
 
 
-def _general(kb, tmp_path, *rows):  # noqa: F811
+def _general(kb, tmp_path, *rows, dry_run=False):  # noqa: F811
     path = tmp_path / "general.json"
     path.write_text(json.dumps([{"from": "newer", "to": "base", "kind": "variant-of", "why": "Newer is a Base method."}, *rows]))
-    return concept_relations.add_general(str(path))
+    return concept_relations.add_general(str(path), dry_run)
 
 
 def test_general_knowledge_is_marked_on_both_pages_and_in_the_graph(two, tmp_path):
@@ -376,3 +377,28 @@ def test_a_proven_relation_the_other_way_round_beats_general_knowledge(two, tmp_
     assert concept_relations.relate() == 0
     led = two.ledger()
     assert [r["to"] for r in led.links("base")] == ["newer"] and not led.links("newer")
+
+
+def test_a_dry_run_of_general_knowledge_writes_nothing(two, tmp_path, capsys):
+    before = {p: two.page(p) for p in two.pages()}
+    assert _general(two, tmp_path, dry_run=True) == 0 and "nothing was written" in capsys.readouterr().out
+    assert before == {p: two.page(p) for p in two.pages()} and not two.ledger().links("newer")
+
+
+def test_general_knowledge_never_pushes_out_a_proven_relation(two, monkeypatch):
+    """Two proven variants and one of general knowledge that would close the circle: the last one is left out."""
+    general = {"kind": "variant-of", "why": "W.", "general": True}
+    led = two.ledger()
+    led.add_concept("third", {"type": "idea", "name": "Third"})
+    led.judge("base", "newer", {"from": "base", "to": "newer", **general})
+    monkeypatch.setattr(concept_relations.ledger_mod, "load", lambda _root: copy.deepcopy(led))
+    monkeypatch.setattr(concept_relations.concept_round, "wiki_titles", lambda: {s: s for s in led.concepts})
+    saved = []
+    monkeypatch.setattr(concept_relations, "_save", lambda new, _before, _titles, refused: saved.append((new, refused)) or 0)
+
+    def row(a, b):
+        return {"mark": [concept_relations.mark(led.concepts[s]) for s in sorted((a, b))],
+                "relation": {"from": a, "to": b, "kind": "variant-of", "why": "W.", "review": "r", "quote": "q"}}
+    assert concept_relations.record({"newer|third": row("newer", "third"), "base|third": row("third", "base")}) == 0
+    new, refused = saved[0]
+    assert refused == ["base -> newer"] and new.links("newer") and new.links("third") and not new.links("base")

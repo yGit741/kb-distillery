@@ -103,3 +103,14 @@ def test_a_later_paper_did_not_introduce_what_an_earlier_one_deals_with():
     assert led.settle_introduced() == []                              # a revised paper may name later work
     led.add_mention("x", "old", {"role": "main", "kind": "uses", "source": "arxiv:2005.10242"})
     assert led.settle_introduced(["x"]) == ["new"] and led.mentions[("x", "new")]["kind"] == "uses"
+
+
+def test_merge_keeps_the_proven_relation_over_general_knowledge():
+    general, proven = {"kind": "uses", "why": "W.", "general": True}, {"kind": "uses", "why": "W.", "quote": "Q", "review": "r"}
+    for there, back in (([{"to": "c", **proven}], []), ([], [{"to": "old", **proven}])):
+        led = concepts.Ledger({"old": {"type": "idea", "name": "Old", "relations": there}, "c": {"type": "idea", "name": "C", "relations": back},
+                               "new": {"type": "idea", "name": "New", "relations": [{"to": "c", **general}, {"to": "d", **general}]},
+                               "d": {"type": "idea", "name": "D"}})
+        led.merge("old", "new")
+        both = led.links("new") + led.links("c")
+        assert [r["to"] for r in both if r.get("general")] == ["d"] and len([r for r in both if r.get("quote")]) == 1

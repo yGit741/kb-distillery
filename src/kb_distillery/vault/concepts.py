@@ -217,12 +217,19 @@ class Ledger:
             if c.get("variant_of") == old:
                 c["variant_of"] = new
             rows, seen = [], set()
-            for r in [*(c.get("relations") or []), *((gone.get("relations") or []) if s == new else [])]:
+            stated = [*(c.get("relations") or []), *((gone.get("relations") or []) if s == new else [])]
+            for r in sorted(stated, key=lambda r: bool(r.get("general"))):           # one with a quote goes first
                 r = {**r, "to": new} if r["to"] == old else r
                 if r["to"] != s and r["to"] not in seen:
                     seen.add(r["to"])
                     rows.append(r)
             self._set_relations(s, rows)
+        proven = {r["to"] for r in self.concepts[new].get("relations") or [] if not r.get("general")}
+        proven |= {s for s, r in self.linked_from(new) if not r.get("general")}
+        for s, c in self.concepts.items():                     # nor does general knowledge stay beside a quote the other way round
+            other = {new} if s in proven else proven if s == new else ()
+            if any(r.get("general") and r["to"] in other for r in c.get("relations") or []):
+                self._set_relations(s, [r for r in c["relations"] if not (r.get("general") and r["to"] in other)])
         if (self.concepts.get(new) or {}).get("variant_of") == new:
             del self.concepts[new]["variant_of"]
 

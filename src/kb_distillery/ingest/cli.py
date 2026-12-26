@@ -471,7 +471,9 @@ def main(argv=None):
         if args.cc_cmd == "relations":
             from . import concept_relations
             if args.add_general:
-                return concept_relations.add_general(args.add_general)
+                if args.judge_only:
+                    p.error("--add-general judges nothing: leave out --judge-only")
+                return concept_relations.add_general(args.add_general, args.dry_run)
             return concept_relations.relate(args.backend, args.model, args.limit, args.judge_only, args.dry_run)
         return concept_write.write(args.slugs, args.backend, args.model, args.limit, args.force, not args.no_links, args.dry_run)
     if args.cmd == "map":

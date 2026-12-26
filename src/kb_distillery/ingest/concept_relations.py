@@ -474,7 +474,7 @@ def record(judged):
     rows = [(a, b, row["relation"] and {**row["relation"], "review": now.get(row["relation"]["review"], row["relation"]["review"])})
             for a, b, row in current(judged, led, titles)]
     general = [{"from": s, **r} for s in before.concepts for r in before.links(s) if r.get("general")]
-    for a, b, _rel in rows:
+    for a, b in [(a, b) for a, b, _rel in rows] + [(r["from"], r["to"]) for r in general]:
         led.judge(a, b)
     refused = []
     for a, b, rel in rows:
@@ -484,7 +484,7 @@ def record(judged):
             led.judge(a, b, rel)
     for rel in general:
         if rel["to"] in led.neighbours(rel["from"]):
-            continue                                                    # a proven one took its place, or it was not judged again
+            continue                                                    # a proven one took its place
         if rel["kind"] == "variant-of" and loops(led, rel["from"], rel["to"]):
             refused.append(f"{rel['from']} -> {rel['to']}")
         else:
@@ -510,8 +510,9 @@ def _save(led, before, titles, refused=()):
     return 0
 
 
-def add_general(path):
-    """Add the relations of a JSON file, [{"from", "to", "kind", "why"}], as general knowledge -> exit code. All or none."""
+def add_general(path, dry_run=False):
+    """Add the relations of a JSON file, [{"from", "to", "kind", "why"}], as general knowledge -> exit code. All or none;
+    `dry_run` only checks them."""
     if not ledger_mod.review_kb():
         print('concepts: only for a kb with [digest] profile = "review"', file=sys.stderr)
         return 2
@@ -547,6 +548,9 @@ def add_general(path):
     if wrong:
         print("concepts: nothing was added:\n  " + "\n  ".join(wrong), file=sys.stderr)
         return 1
+    if dry_run:
+        print(f"concepts: {len(rows)} relation(s) of general knowledge can be added; nothing was written")
+        return 0
     return _save(led, before, titles)
 
 
@@ -616,7 +620,10 @@ def relate(backend=None, model="standard", limit=None, judge_only=False, dry_run
             print("concepts: stopped, no call of the last part worked; run it again to go on", file=sys.stderr)
             break
     unproven = [r["unproven"] for _a, _b, r in current(judged, led, titles) if r.get("unproven")]
+    known = {(s, r["to"]) for s in led.concepts for r in led.links(s) if r.get("general")}
     for r in unproven:
+        if (r["from"], r["to"]) in known:
+            continue
         print(f"  no quote found, not recorded: {r['from']} {r['kind']} {r['to']}: {r['why']}")
     if failed:
         print(f"concepts: {failed} pair(s) had no readable answer, run it again for those", file=sys.stderr)
