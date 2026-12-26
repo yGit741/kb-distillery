@@ -364,12 +364,21 @@ def judge(part, why, lib, ask):
 def prove(claims, lib, ask, have=None):
     """{pair: {"relation" or "unproven", "proved"}} for {pair: (relation, reasons, proposed quotes)}; a pair whose call failed is
     left out. `have`: {pair: a quote that was recorded before}, checked first."""
-    prompts = {p: lib.quote_prompt(*claim) for p, claim in claims.items()}
-    out, failed, notes, last = {}, set(), dict.fromkeys(claims, ""), {}
+    out, failed, notes, last, refused = {}, set(), dict.fromkeys(claims, ""), {}, {p: set() for p in claims}
+
+    def prompt(p):
+        rel, whys, quotes = claims[p]
+        return lib.quote_prompt(rel, whys, [q for q in quotes if review.norm(str(q.get("quote") or "")) not in refused[p]]) + notes[p]
+
+    def refuse(p, quote, reason):
+        quote = str(quote)
+        refused[p].add(review.norm(quote))
+        shown = quote.replace("</source", "‹/source")
+        notes[p] += f"\n\nNot this one, {reason}:\n<source>{shown}</source>\nAnswer again with another quote."
     for n in range(TRIES + bool(have)):
         todo = [p for p in claims if p not in out and p not in failed]
         got = {p: have[p] for p in todo if have and p in have} if n == 0 else {}
-        texts = ask({p: prompts[p] + notes[p] for p in todo if p not in got and (n or not have)})
+        texts = ask({p: prompt(p) for p in todo if p not in got and (n or not have)})
         for p, text in texts.items():
             reply = last_object(text, "quote")
             if reply is None:                                           # the call failed: the whole pair stays open
@@ -378,10 +387,12 @@ def prove(claims, lib, ask, have=None):
             last[p] = " ".join(str(reply.get("line") or claims[p][1][0]).split())
             if not reply["quote"]:
                 out[p] = {"relation": None, "unproven": {**claims[p][0], "why": last[p]}, "proved": False}
+            elif review.norm(str(reply["quote"])) in refused[p]:       # turned down once: it is not judged a second time
+                refuse(p, reply["quote"], "it was turned down before")
             elif quote := lib.checked(claims[p][0]["from"], reply):
                 got[p] = {"why": last[p], **quote}
             else:
-                notes[p] += f"\n\nNot this one, it is not in that paper word for word or does not name the concept: {reply['quote']}\nAnswer again."
+                refuse(p, reply["quote"], "it is not in that paper word for word or does not name the concept")
         for p, text in ask({p: lib.proof_prompt(claims[p][0], g) for p, g in got.items()}).items():
             verdict = last_object(text, "proves")
             if verdict is None or not isinstance(verdict["proves"], bool):
@@ -389,7 +400,7 @@ def prove(claims, lib, ask, have=None):
             elif verdict["proves"]:
                 out[p] = {"relation": {**claims[p][0], **got[p]}, "proved": True}
             else:
-                notes[p] += f"\n\nNot this one, it does not prove it ({verdict.get('missing') or 'too little'}): {got[p]['quote']}\nAnswer again."
+                refuse(p, got[p]["quote"], f"it does not prove it ({verdict.get('missing') or 'too little'})")
     for p, (rel, whys, _quotes) in claims.items():
         if p not in out and p not in failed:
             out[p] = {"relation": None, "unproven": {**rel, "why": last.get(p) or whys[0]}, "proved": False}
@@ -479,11 +490,13 @@ def relate(backend=None, model="standard", limit=None, judge_only=False, dry_run
         for e in sorted({r.error for r in got if r.error}):
             print(f"concepts: a call failed: {e}", file=sys.stderr)
         return {ids[r.id]: None if r.error else r.text for r in got}
+    renamed = ledger_mod.aliases(concept_round.ROOT)
     for i in range(0, len(old), PART):
         part, before = list(old)[i:i + PART], worked
         claims, have = {}, {}
         for p in part:
             rel = old[p].get("relation") or old[p]["unproven"]
+            rel = {**rel, "review": renamed.get(rel.get("review"), rel.get("review"))}
             claims[p] = ({k: rel[k] for k in ("kind", "from", "to")}, [rel["why"]], [rel])
             if rel.get("quote"):
                 have[p] = {k: rel[k] for k in ("why", "review", "quote", "page")}
@@ -496,7 +509,8 @@ def relate(backend=None, model="standard", limit=None, judge_only=False, dry_run
         print(f"concepts: quotes of {min(i + PART, len(old))} of {len(old)} relation(s), {calls} call(s), ${usd:.2f}", flush=True)
         if worked == before:
             print("concepts: stopped, no call of the last part worked; run it again to go on", file=sys.stderr)
-            return 1
+            todo = []
+            break
     for i in range(0, len(todo), PART):
         part = todo[i:i + PART]
         before = worked

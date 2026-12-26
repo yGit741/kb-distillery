@@ -123,11 +123,11 @@ def test_a_quote_that_does_not_prove_it_is_looked_for_again(two):
 
 def test_no_quote_that_proves_it_means_no_relation(two):
     two.replies += [_yes(two, 2), _yes(two, 1), *[_quote(two)] * 3]
-    two.verdicts += [WEAK] * 3
+    two.verdicts += [WEAK]                                           # the same quote again is not judged again: the next verdict is a yes
     assert concept_relations.relate() == 0
     row = _state(two)["base|newer"]
     assert row["relation"] is None and row["unproven"]["kind"] == "variant-of" and "Related" not in two.page("newer")
-    assert concept_relations.relate() == 0 and len(two.calls) == 5 and len(two.checks) == 3
+    assert concept_relations.relate() == 0 and len(two.calls) == 5 and len(two.checks) == 1
 
 
 def test_a_check_that_fails_leaves_the_pair_open(two):
@@ -157,6 +157,30 @@ def test_quotes_recorded_before_the_check_are_checked_once(two):
     two.verdicts += [WEAK]
     two.replies += [_quote(two, "")]
     assert concept_relations.relate() == 0 and "Related" not in two.page("newer") and len(two.calls) == 4
+
+
+def test_an_old_weak_quote_gives_way_to_a_better_one(two):
+    better = "Newer is close to the Base method here."
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two)]
+    concept_relations.relate()
+    _unchecked(two)
+    two.verdicts += [WEAK]
+    two.replies += [_quote(two), {**_quote(two, better), "review": two.review(2)}]
+    assert concept_relations.relate() == 0 and better in two.page("newer") and SHOWS not in two.page("newer")
+    assert SHOWS not in two.calls[-1].split("Quotes proposed so far:")[1].split("A good quote")[0] and len(two.checks) == 3
+
+
+def test_the_limit_covers_old_quotes_and_new_pairs(two):
+    third = {"slug": "third", "name": "Third", "type": "idea", "definition": "A third thing.", "area": "agents"}
+    two.digest(3, [_m("third", about=True), _m("base")], [third])
+    two.digest(4, [_m("third"), _m("base")])
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two)]
+    concept_relations.relate(limit=1)
+    _unchecked(two)
+    concept_relations.relate(limit=1)
+    assert list(_state(two)) == ["base|newer"] and len(two.checks) == 2 and len(two.calls) == 3
+    concept_relations.relate(limit=1)
+    assert len(_state(two)) == 2
 
 
 def test_a_relation_without_a_quote_from_before_the_check_is_looked_for_again(two):
