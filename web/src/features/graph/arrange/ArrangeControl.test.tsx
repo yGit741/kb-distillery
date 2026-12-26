@@ -91,6 +91,19 @@ describe("ArrangeControl", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("an entry's number chooses it and closes the list; the number of an entry that is not offered does nothing", async () => {
+    render(<ArrangeControl dated={false} />);
+    await openMenu();
+    // no dates: the Timeline (5) and the Spiral (6) are not in the list
+    await userEvent.keyboard("6");
+    expect(useGraphUi.getState().arrange).toBe("web");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await userEvent.keyboard("3");
+    expect(useGraphUi.getState().arrange).toBe("hubs");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(opener()).toHaveFocus();
+  });
+
   it("keeps its Escape to itself: the screen behind does not also close Details or drop the selection", async () => {
     const behind = vi.fn();
     window.addEventListener("keydown", behind);

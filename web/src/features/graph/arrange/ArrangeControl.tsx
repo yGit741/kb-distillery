@@ -5,7 +5,7 @@ import { CornerButton } from "../shell/corners/CornerButton";
 import { BUTTON, EDGE } from "../shell/corners/geometry";
 import { useGraphUi } from "../store";
 import { chooseArrange } from "./choose";
-import { ARRANGE_DATED, ARRANGE_OPTIONS, ARRANGE_REST, arrangeKey, type Arrange } from "./layouts";
+import { ARRANGE_DATED, ARRANGE_OPTIONS, ARRANGE_REST, arrangeKey, arrangeOfKey, type Arrange } from "./layouts";
 
 /** One small picture per arrangement, drawn in the line weight of the other corner icons. */
 const GLYPH: Readonly<Record<Arrange, ReactNode>> = {
@@ -158,7 +158,19 @@ export function ArrangeControl({
       document.removeEventListener("keydown", esc, true);
     };
   }, [open]);
+  const options = ARRANGE_OPTIONS.filter((o) => !ARRANGE_DATED.has(o.id) || dated || arrange === o.id);
+  const choose = (id: Arrange) => {
+    chooseArrange(id);
+    close(true);
+  };
   const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // an entry's number chooses it, as a click does
+    const byKey = e.shiftKey || e.metaKey || e.ctrlKey || e.altKey ? null : arrangeOfKey(e.key);
+    if (byKey && options.some((o) => o.id === byKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return choose(byKey);
+    }
     // two columns: left and right step by one, up and down by a row
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? 2 : e.key === "ArrowUp" ? -2 : 0;
     if (!step && e.key !== "Home" && e.key !== "End") return;
@@ -169,11 +181,6 @@ export function ArrangeControl({
     const at = items.indexOf(document.activeElement as HTMLElement);
     const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : at < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, at + step));
     items[next]!.focus();
-  };
-  const options = ARRANGE_OPTIONS.filter((o) => !ARRANGE_DATED.has(o.id) || dated || arrange === o.id);
-  const choose = (id: Arrange) => {
-    chooseArrange(id);
-    close(true);
   };
   const actions: Action[] = [
     ...(onSurprise ? [{ id: "surprise", label: "Surprise me", Icon: Dices, run: onSurprise }] : []),

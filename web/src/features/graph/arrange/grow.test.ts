@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { growAt, growDuration, growMoment, growOrder, growShown, useGrow } from "./grow";
+import { growAt, growCarry, growDuration, growMoment, growOrder, growShown, useGrow } from "./grow";
 
 const DAY = 86_400_000;
 const t = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d);
@@ -42,6 +42,22 @@ describe("the order pages appear in", () => {
     expect(growShown(many, all * 0.19, 10)).toBe(10);
     expect(growShown(many, all * 0.95, 10)).toBe(90);
     expect(growShown(many, all, 10)).toBe(100);
+  });
+
+  it("stays where it is when the drawn pages change under it: a filter never empties the graph", () => {
+    const dated = (n: number) => growOrder(Array.from({ length: n }, (_, i) => `p${i}`), new Map(Array.from({ length: n }, (_, i) => [`p${i}`, i * 86_400_000] as const)));
+    const all = dated(1000);
+    const fewer = dated(400);
+    // finished: every page left is on screen, whatever the clock says
+    expect(growCarry(fewer, { elapsed: growDuration(1000), span: growDuration(1000), done: true }).shown).toBe(400);
+    expect(growCarry(fewer, { elapsed: 0, span: growDuration(1000), done: true }).shown).toBe(400);
+    // paused or playing halfway: still halfway, on the shorter replay's clock
+    const half = growCarry(fewer, { elapsed: growDuration(1000) / 2, span: growDuration(1000), done: false });
+    expect(half.elapsed).toBeCloseTo(growDuration(400) / 2);
+    expect(half.shown).toBeGreaterThan(190);
+    expect(half.shown).toBeLessThan(210);
+    // and back again
+    expect(growCarry(all, { elapsed: half.elapsed, span: growDuration(400), done: false }).shown).toBeGreaterThan(490);
   });
 
   it("takes between six and sixteen seconds", () => {

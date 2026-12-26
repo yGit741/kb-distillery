@@ -29,10 +29,10 @@ import { ReplayLegend } from "./shell/ReplayLegend";
 import { drawSourceCount } from "./shell/countDraw";
 import { calmEdge, edgeWidth } from "./edgeWeight";
 import { MAX_K } from "./fitFrame";
-import { arrange as arrangePages, type ArrangeRest, type ArrangeResult } from "./arrange/layouts";
+import { ARRANGE_DATED, arrange as arrangePages, type ArrangeRest, type ArrangeResult } from "./arrange/layouts";
 import { adoptPin, pinAt, releasePins, type Pins } from "./arrange/pins";
 import { ARRANGE_AIR, ARRANGE_EDGE, ARRANGE_QUIET, drawGuides } from "./arrange/draw";
-import { growAt, growOrder, growShown, useGrow, type GrowOrder } from "./arrange/grow";
+import { calmMotion, GROW_STEPS, growAt, growCarry, growDuration, growOrder, growShown, useGrow, type GrowOrder } from "./arrange/grow";
 import { composePicture, pictureKey } from "./arrange/picture";
 import { pageWhens } from "./arrange/when";
 import { pluralize } from "./shell/corners/typeGroups";
@@ -832,8 +832,17 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     const l = lit();
     return !l.links.length || l.ends.has(id) ? 1 : 0.4;
   }, [lit]);
-  /** The links that can light up: every drawn edge of a kind that is shown. */
-  const lightable = useCallback((l: SimLink) => canLight(l, live.current.ui.hiddenLinkKinds), []);
+  // the replay (./arrange/grow, wired further down): a page that has not happened yet is not there, and neither is
+  // a link to it
+  const grow = useRef<{ order: GrowOrder | null; shown: number; elapsed: number; run: number; span: number }>({ order: null, shown: Infinity, elapsed: 0, run: -1, span: 0 });
+  const unborn = useCallback((id: string) => {
+    const g = grow.current;
+    return !!g.order && (g.order.rank.get(id) ?? 0) >= g.shown;
+  }, []);
+  const inert = useCallback((n: SimNode) => unborn(n.id), [unborn]);
+  const unbornLink = useCallback((l: SimLink) => !!grow.current.order && (unborn(endId(l.source)) || unborn(endId(l.target))), [unborn]);
+  /** The links that can light up: every drawn edge of a kind that is shown (and, in a replay, that has happened). */
+  const lightable = useCallback((l: SimLink) => canLight(l, live.current.ui.hiddenLinkKinds) && !unbornLink(l), [unbornLink]);
   // the magnifier over a hovered clump, placed at the clump's centre in the canvas box
   const [lens, setLens] = useState<{ name: string; ids: readonly string[]; left: number; top: number } | null>(null);
   const rimHover = useCallback((ev: React.MouseEvent) => {
@@ -845,8 +854,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     // the edge under the pointer, with hysteresis and a short dwell; a dot under the pointer wins; a pinned one stays
     const ct = cite.current;
     if (p && !ct.pinned) {
-      const hidden = live.current.ui.hiddenLinkKinds;
-      const next = rs.current.hover ? null : pickCite(dataRef.current.links as SimLink[], ct.link, p.x, p.y, g.zoom(), (l) => canLight(l, hidden));
+      const next = rs.current.hover ? null : pickCite(dataRef.current.links as SimLink[], ct.link, p.x, p.y, g.zoom(), lightable);
       if (next === ct.link) {
         window.clearTimeout(ct.timer);
         ct.pending = undefined;
@@ -966,8 +974,10 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   const arrangePins = useRef<Pins>(new Map());
   // when each page happened: for the arrangements that run on time, and for the replay (./arrange/grow)
   const growOn = useGrow((g) => g.on);
-  const timed = ui.arrange === "timeline" || ui.arrange === "spiral" || growOn;
+  const timed = ARRANGE_DATED.has(ui.arrange) || growOn;
   const whens = useMemo(() => (timed ? pageWhens(model.nodes, byId, neighbors) : null), [timed, model, byId, neighbors]);
+  // only the arrangements that run on time are given the dates: a replay starting or ending leaves the others as they are
+  const arrangeWhens = ARRANGE_DATED.has(ui.arrange) ? whens : null;
   // ---- the replay (./arrange/grow): the drawn pages appear in the order they happened, in whatever arrangement is
   // on screen. A page that has not happened yet is not drawn, named, hovered or clicked, and neither are its links.
   const growPlaying = useGrow((g) => g.playing);
@@ -976,28 +986,31 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     () => (growOn && whens ? growOrder((data.nodes as SimNode[]).filter((n) => !isPile(n)).map((n) => n.id), whens) : null),
     [growOn, whens, data],
   );
-  const grow = useRef<{ order: GrowOrder | null; shown: number; elapsed: number }>({ order: null, shown: Infinity, elapsed: 0 });
   grow.current.order = growing;
-  const unborn = useCallback((id: string) => {
-    const g = grow.current;
-    return !!g.order && (g.order.rank.get(id) ?? 0) >= g.shown;
-  }, []);
-  const inert = useCallback((n: SimNode) => unborn(n.id), [unborn]);
-  // a new replay (or the same one again) starts with no page on screen
+  // a new replay (or the same one again) starts with no page on screen; when only the drawn pages change under it
+  // (a filter, a page type switched off) it stays at the same point in time, and a finished one stays finished
   useEffect(() => {
     const g = grow.current;
-    g.elapsed = 0;
-    g.shown = growing ? 0 : Infinity;
-    if (growing) {
+    if (!growing) {
+      g.elapsed = 0;
+      g.shown = Infinity;
+      g.run = -1;
+    } else {
       growing.bornAt.length = 0;
-      useGrow.getState().report(growAt(growing, 0));
+      if (g.run !== growRun) {
+        g.run = growRun;
+        g.elapsed = 0;
+        g.shown = 0;
+      } else Object.assign(g, growCarry(growing, { elapsed: g.elapsed, span: g.span, done: useGrow.getState().done }, calmMotion() ? GROW_STEPS : 0));
+      g.span = growDuration(growing.dated);
+      useGrow.getState().report(growAt(growing, g.shown));
     }
     fg.current?.refresh();
   }, [growing, growRun]);
   useEffect(() => {
     if (!growing || !growPlaying) return;
     // reduced motion: the pages arrive in ten jumps, without the pop
-    const calm = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const calm = calmMotion();
     let raf = 0;
     let last = performance.now();
     let told = 0;
@@ -1005,7 +1018,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       const g = grow.current;
       g.elapsed += Math.min(100, now - last);
       last = now;
-      const shown = growShown(growing, g.elapsed, calm ? 10 : 0);
+      const shown = growShown(growing, g.elapsed, calm ? GROW_STEPS : 0);
       const done = shown >= growing.total;
       if (!calm) for (let k = Math.min(g.shown, growing.dated + 1); k < Math.min(shown, growing.dated + 1); k++) growing.bornAt[k] = now;
       g.shown = shown;
@@ -1015,14 +1028,16 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         useGrow.getState().report({ ...growAt(growing, shown), done });
       }
       if (!done) raf = requestAnimationFrame(tick);
-      // the last pages finish their pop
+      // the last pages finish their pop. Reporting the end pauses the replay, which cleans this effect up, so these
+      // few frames are not the effect's to cancel: they stop by themselves, or when another replay takes over
       else if (!calm) {
         const until = now + POP_MS + 40;
         const settle = (t: number) => {
+          if (grow.current.order !== growing) return;
           fg.current?.refresh();
-          if (t < until) raf = requestAnimationFrame(settle);
+          if (t < until) requestAnimationFrame(settle);
         };
-        raf = requestAnimationFrame(settle);
+        requestAnimationFrame(settle);
       }
     };
     raf = requestAnimationFrame(tick);
@@ -1054,7 +1069,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     // shelves and lanes read sources first (what was read, then what came of it); the wheel keeps sources on the rim
     const sourcesFirst = [...schemaOrder.filter((t) => info.get(t)?.layer === "source"), ...schemaOrder.filter((t) => info.get(t)?.layer !== "source")];
     const res = arrangePages(ui.arrange, {
-      nodes: nodes.map((n) => ({ id: n.id, type: n.type, r: radius(n), group: groupOf(n), score: imp.score.get(n.id) ?? 0, when: whens?.get(n.id) ?? null })),
+      nodes: nodes.map((n) => ({ id: n.id, type: n.type, r: radius(n), group: groupOf(n), score: imp.score.get(n.id) ?? 0, when: arrangeWhens?.get(n.id) ?? null })),
       groupOrder,
       groupColor: (g) => hue.get(g) ?? NONE_GREY,
       typeOrder: ui.arrange === "wheel" ? schemaOrder : sourcesFirst,
@@ -1077,7 +1092,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
     return res;
     // `imp` and `radius` follow the drawn set (`data`); the theme changes the groups' hues
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, arrangeOn, ui.arrange, ui.arrangeCentre, theme, types, whens]);
+  }, [data, arrangeOn, ui.arrange, ui.arrangeCentre, theme, types, arrangeWhens]);
   const arrangedRef = useRef<ArrangeResult | null>(null);
   arrangedRef.current = arranged;
   // the switch (./arrange/ArrangeControl) says why the chosen arrangement is not on screen
@@ -1381,8 +1396,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       const g = fg.current;
       if (g && !onDot(list, x, y, DOT_SLACK_PX)) {
         const p = g.graphAt(x, y);
-        const hidden = live.current.ui.hiddenLinkKinds;
-        if (p && pickCite(dataRef.current.links as SimLink[], cite.current.link, p.x, p.y, g.zoom(), (l) => canLight(l, hidden))) return null;
+        if (p && pickCite(dataRef.current.links as SimLink[], cite.current.link, p.x, p.y, g.zoom(), lightable)) return null;
       }
       return pickMagnetic(list, x, y, pointed());
     };
@@ -1538,7 +1552,8 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         fg.current?.fitIn((n) => near.has(n.id), Math.max(chatLeft(), detailsLeft()), ms, 96, shellTopRef.current + SEARCH_LINE_H + FRAME_TOP_AIR, 120, legendRight());
       },
       picture: (caption) => {
-        // force-graph's own canvas is the first one in here; the overlay (names, guides' words) lies over it
+        // force-graph's own canvas is the first one in here, and holds everything the picture shows (the marks, names
+        // and guides); the overlay holds only what follows the pointer, which a picture leaves out
         const base = wrap.current?.querySelector("canvas");
         const g = fg.current;
         if (!base || !g) return null;
@@ -1558,7 +1573,7 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         const card = useCorners.getState().order.includes("legend") ? document.querySelector('[data-corners="legend"]')?.getBoundingClientRect() : undefined;
         const area = wrap.current?.getBoundingClientRect();
         return composePicture({
-          layers: overlay.current ? [base, overlay.current] : [base],
+          layers: [base],
           width: base.width,
           height: base.height,
           ratio: base.width / Math.max(1, base.clientWidth),
@@ -1883,7 +1898,9 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         },
       });
       placeKbLabels(res.plan.placed);
-      const shown = lit().links;
+      // (in a replay, an edge kept lit from before waits for its pages like any other)
+      const replay = !!grow.current.order;
+      const shown = replay ? lit().links.filter((l) => !unbornLink(l)) : lit().links;
       // the rings and arrow tips sit on each dot as drawn
       const zs = g.zoom();
       const drawnR = (n: SimNode) => drawnRadius(n, zs);
@@ -1891,12 +1908,13 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
       const route = pathRef.current.links;
       if (!route.length && wordedRef.current.length) {
         const lit = new Set(shown);
-        drawEdgeWords(ctx, lit.size ? wordedRef.current.filter((l) => !lit.has(l)) : wordedRef.current, zs, rs.current.colors, edgeWord);
+        const worded = replay ? wordedRef.current.filter((l) => !unbornLink(l)) : wordedRef.current;
+        drawEdgeWords(ctx, lit.size ? worded.filter((l) => !lit.has(l)) : worded, zs, rs.current.colors, edgeWord);
       }
       // (no words on a path's links: the arrows say which way each reads, and the titles stay clear)
       if (route.length) drawEdges(ctx, route, zs, rs.current.colors, drawnR, () => "", directed, PATH_WIDTH, ringed);
       if (shown.length) drawEdges(ctx, shown, zs, rs.current.colors, drawnR, edgeWord, directed, 1.5, ringed);
-      else if (cite.current.link) drawCite(ctx, cite.current.link, zs, rs.current.colors, drawnR);
+      else if (cite.current.link && !unbornLink(cite.current.link)) drawCite(ctx, cite.current.link, zs, rs.current.colors, drawnR);
       f.churn = f.churn * 0.9 + res.changes * (1000 / Math.max(16, dt)) * 0.1;
       rs.current.zr = res.zr;
       if (now - f.hudAt > 250) {
@@ -1964,8 +1982,8 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
   // read per frame, so a link's weight follows the zoom (./edgeWeight)
   const linkWidth = useCallback((l: SimLink) => edgeWidth(l.kind, l.shared, k.current), []);
   const linkLabel = useCallback(
-    (l: SimLink) => (l.kind === "shared" && !live.current.ui.hiddenLinkKinds.has(l.kind) ? `${l.shared} shared source${l.shared === 1 ? "" : "s"}` : ""),
-    [],
+    (l: SimLink) => (l.kind === "shared" && !live.current.ui.hiddenLinkKinds.has(l.kind) && !unbornLink(l) ? `${l.shared} shared source${l.shared === 1 ? "" : "s"}` : ""),
+    [unbornLink],
   );
 
   const onZoom = useCallback((z: number) => {
@@ -2026,7 +2044,9 @@ export const GraphCanvas = forwardRef<CanvasHandle, Props>(function GraphCanvas(
         linkLabel={linkLabel}
         onNodeHover={onNodeHover}
         onNodeClick={onNodeClick}
-        onLinkClick={(ev, l) => {
+        onLinkClick={(ev, under) => {
+          // (in a replay, a link that has not happened yet is not there to click)
+          const l = under && !unbornLink(under) ? under : undefined;
           // a click on a dot is the dot's, even where a lit edge runs into it
           const dot = screenNodes().find((n) => onDot([n], ev.clientX, ev.clientY, DOT_SLACK_PX));
           if (dot) return clickNode(dot.id, ev);

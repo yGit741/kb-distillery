@@ -671,7 +671,10 @@ function Loaded({
   const picture = useCallback(() => {
     const st = useGraphUi.getState();
     const name = ARRANGE_OPTIONS.find((o) => o.id === st.arrange)?.label ?? "Web";
-    const made = canvas.current?.picture(`${name}, ${visible.size} page${visible.size === 1 ? "" : "s"}`);
+    // a replay's picture says where the replay stands
+    const g = useGrow.getState();
+    const pages = g.on ? g.shown : visible.size;
+    const made = canvas.current?.picture([name, g.on && !g.done && g.moment, `${pages} page${pages === 1 ? "" : "s"}`].filter(Boolean).join(", "));
     const tell = (ok: boolean) => useShellStore.getState().say(ok ? "Picture saved to your downloads." : "Could not save a picture of the graph.");
     if (!made) return tell(false);
     void savePicture(made, pictureName(st.arrange)).then(tell);
@@ -780,7 +783,9 @@ function Loaded({
       const st = useGraphUi.getState();
       if (e.key === "Escape") {
         if (isTyping(e.target)) return;
-        if (st.readerSlug) st.set({ readerSlug: null });
+        // a replay closes first, and that press closes nothing else
+        if (useGrow.getState().on) useGrow.getState().stop();
+        else if (st.readerSlug) st.set({ readerSlug: null });
         else if (st.detailsOpen) st.set({ detailsOpen: false });
         else if (st.flyout) st.set({ flyout: null });
         else if (useKb.getState().selection.size) useKb.getState().clearSelection();
@@ -807,7 +812,8 @@ function Loaded({
       } else if (e.key === "-") {
         e.preventDefault();
         canvas.current?.zoomBy(1 / 1.25);
-      } else if (!e.shiftKey && !onButton && arrangeByKey(e.key)) {
+      } else if (!e.shiftKey && arrangeByKey(e.key)) {
+        // (also with a button in focus, where a digit means nothing else: the Arrange button after a choice)
         e.preventDefault();
       } else if ((e.key === "e" || e.key === "E") && useKb.getState().selection.size === 1) {
         host.openPage([...useKb.getState().selection][0] as string);

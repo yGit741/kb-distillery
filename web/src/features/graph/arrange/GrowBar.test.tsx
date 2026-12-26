@@ -46,17 +46,14 @@ describe("GrowBar", () => {
     expect(screen.queryByRole("group", { name: "Watch it grow" })).toBeNull();
   });
 
-  it("closes on Escape and keeps that Escape to itself", async () => {
+  it("leaves Escape to the screen: an open menu or the search line gets its own Escape first", async () => {
     const behind = vi.fn();
     window.addEventListener("keydown", behind);
     render(<GrowBar />);
     act(() => useGrow.getState().start());
     await userEvent.keyboard("{Escape}");
-    expect(useGrow.getState().on).toBe(false);
-    expect(behind).not.toHaveBeenCalled();
-    // with the replay closed, Escape is the screen's again
-    await userEvent.keyboard("{Escape}");
     expect(behind).toHaveBeenCalledTimes(1);
+    expect(useGrow.getState().on).toBe(true);
     window.removeEventListener("keydown", behind);
   });
 

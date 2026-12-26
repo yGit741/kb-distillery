@@ -11,6 +11,7 @@ import { registerTypeMarks } from "./encoding/spec";
 import { GraphScreen, type GraphHost } from "./GraphScreen";
 import { useShellStore } from "./shell/shellStore";
 import { DEFAULT_PREFS, useGraphUi } from "./store";
+import { useGrow } from "./arrange/grow";
 
 // jsdom has no canvas: stand in for force-graph with a chainable no-op instance.
 vi.mock("force-graph", () => {
@@ -229,6 +230,40 @@ describe("selection, details, reader, menu", () => {
     await userEvent.click(screen.getByRole("combobox", { name: /search the graph/i }));
     await userEvent.keyboard("3");
     expect(useGraphUi.getState().arrange).toBe("orbit");
+  });
+
+  it("a number key works where the menu shows it: in the open list, and with the Arrange button in focus afterwards", async () => {
+    render(wrap(withGraph(), <GraphScreen search={{}} host={host} />));
+    await screen.findByTestId("graph-stats");
+    const opener = screen.getByRole("button", { name: /^Arrange: / });
+    await userEvent.click(opener);
+    await userEvent.keyboard("4");
+    expect(useGraphUi.getState().arrange).toBe("shelves");
+    expect(screen.queryByRole("menu", { name: "Arrange the pages" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Arrange: Shelves" })).toHaveFocus();
+    await userEvent.keyboard("2");
+    expect(useGraphUi.getState().arrange).toBe("islands");
+  });
+
+  it("Escape closes a replay first and nothing else, and the search line keeps its own Escape", async () => {
+    render(wrap(withGraph(), <GraphScreen search={{}} host={host} />));
+    await screen.findByTestId("graph-stats");
+    act(() => {
+      useGraphUi.setState({ flyout: "filter" });
+      useGrow.getState().start();
+    });
+    expect(screen.getByRole("group", { name: "Watch it grow" })).toBeInTheDocument();
+    // in the search line, Escape is the line's
+    await userEvent.click(screen.getByRole("combobox", { name: /search the graph/i }));
+    await userEvent.keyboard("{Escape}");
+    expect(useGrow.getState().on).toBe(true);
+    // on the screen, the first press closes the replay and leaves the open panel; the next one closes the panel
+    await userEvent.click(document.body);
+    await userEvent.keyboard("{Escape}");
+    expect(useGrow.getState().on).toBe(false);
+    expect(useGraphUi.getState().flyout).toBe("filter");
+    await userEvent.keyboard("{Escape}");
+    expect(useGraphUi.getState().flyout).toBeNull();
   });
 
   it("Surprise me puts a linked page in the middle and selects it; a second press moves on", async () => {

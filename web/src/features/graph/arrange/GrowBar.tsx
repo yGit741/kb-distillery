@@ -1,5 +1,4 @@
 import { Pause, Play, RotateCcw, X } from "lucide-react";
-import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { useGrow } from "./grow";
 
@@ -7,7 +6,8 @@ const BUTTON = "grid size-7 shrink-0 place-items-center rounded-md transition-co
 
 /**
  * The replay's bar ("Watch it grow"): where the replay stands (the month, the pages so far), pause and go on, start
- * again from the end, and close. It shows only while a replay is on; Escape closes the replay and nothing else.
+ * again from the end, and close. It shows only while a replay is on. Escape closes the replay too: that is the
+ * screen's key handler (GraphScreen), where a menu or the search line that is open takes its own Escape first.
  */
 export function GrowBar({ className }: { className?: string }) {
   const on = useGrow((g) => g.on);
@@ -16,17 +16,6 @@ export function GrowBar({ className }: { className?: string }) {
   const shown = useGrow((g) => g.shown);
   const total = useGrow((g) => g.total);
   const moment = useGrow((g) => g.moment);
-  useEffect(() => {
-    if (!on) return;
-    // taken on its way down: the screen's own Escape (close Details, drop the selection) is for the next press
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      useGrow.getState().stop();
-    };
-    document.addEventListener("keydown", esc, true);
-    return () => document.removeEventListener("keydown", esc, true);
-  }, [on]);
   if (!on) return null;
   const part = total ? Math.min(1, shown / total) : 0;
   const verb = done ? "Play again" : playing ? "Pause" : "Play";

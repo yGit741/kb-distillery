@@ -44,7 +44,7 @@ Under the arrangements the same list has what else the graph does as it stands; 
 | Action | What it does |
 |---|---|
 | Surprise me | Picks a page at random among those with at least three drawn links, selects it and puts it in the middle (Orbit). A second press picks another. |
-| Watch it grow | Replays the library in the arrangement on screen: the pages appear in the order they were read, in 6 to 16 seconds, with a bar that says the month and how many pages are on screen. Pause, play again, or close it (Escape). Offered when the sources carry dates; pages without a date arrive together at the end. With reduced motion the pages arrive in ten steps. |
+| Watch it grow | Replays the library in the arrangement on screen: the pages appear in the order they were read, in 6 to 16 seconds, with a bar that says the month and how many pages are on screen. Pause, play again, or close it (Escape). A filter changed while it runs keeps the replay where it is. Offered when the sources carry dates; pages without a date arrive together at the end. With reduced motion the pages arrive in ten steps. |
 | Save a picture | Downloads a PNG of the graph as it is drawn (`graph-<arrangement>-<date>.png`): no buttons or search line, the theme colours' legend at the right and a caption with the arrangement and the page count. |
 | Copy a link | See below. |
 

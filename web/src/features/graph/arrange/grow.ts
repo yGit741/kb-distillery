@@ -4,6 +4,7 @@ import { create } from "zustand";
  * The replay ("Watch it grow"): the drawn pages appear in the order they happened, from the first to the last, in
  * whatever arrangement is on screen. The canvas runs the clock and hides the pages that have not happened yet
  * (GraphCanvas); this store holds what the bar shows (./GrowBar) and the three commands: start, pause and stop.
+ * When the drawn pages change under a replay (a filter), it stays at the same point in time.
  */
 export interface GrowState {
   on: boolean;
@@ -68,6 +69,10 @@ export function growOrder(ids: readonly string[], whens: ReadonlyMap<string, num
   return { rank, times: dated.map((p) => p.t), bornAt: [], dated: dated.length, total: ids.length };
 }
 
+/** With reduced motion the pages arrive in this many jumps, without the pop. */
+export const GROW_STEPS = 10;
+export const calmMotion = (): boolean => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
 /** How long the whole replay takes (ms): long enough to follow, short enough to watch to the end. */
 export const growDuration = (dated: number): number => Math.max(6000, Math.min(16000, dated * 18));
 
@@ -82,6 +87,16 @@ export function growShown(order: GrowOrder, elapsed: number, steps = 0): number 
   let part = Math.max(0, elapsed) / all;
   if (steps > 0) part = Math.floor(part * steps) / steps;
   return Math.min(order.dated, Math.floor(part * order.dated) + (steps > 0 ? 0 : 1));
+}
+
+/**
+ * Where a replay stands after the drawn pages changed under it (a filter, a page type switched off): at the same
+ * point in time, and a finished one stays finished, so the pages never vanish because of a filter. `span` is how
+ * long the replay was before the change.
+ */
+export function growCarry(order: GrowOrder, was: { elapsed: number; span: number; done: boolean }, steps = 0): { elapsed: number; shown: number } {
+  const elapsed = was.span ? (was.elapsed * growDuration(order.dated)) / was.span : was.elapsed;
+  return { elapsed, shown: was.done ? order.total : growShown(order, elapsed, steps) };
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
