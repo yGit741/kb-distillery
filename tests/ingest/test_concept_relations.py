@@ -4,6 +4,7 @@ import json
 import pytest
 
 from kb_distillery import llm
+from kb_distillery.graph import relations
 from kb_distillery.ingest import concept_pages, concept_relations, concept_round
 from kb_distillery.vault import concepts
 from tests.ingest.test_concept_round import _raw, lab  # noqa: F401  (lab is a fixture)
@@ -328,3 +329,50 @@ def test_the_passages_that_fit_the_claim_come_first(two):
     assert "halves the cost of attention" in got[0] and sum(two.review(2) in g for g in got) <= 3
     asked = lib.quote_prompt({"kind": "addresses", "from": "newer", "to": "q-cost"}, ["W."], [])
     assert "halves the cost of attention" in asked
+
+
+def _general(kb, tmp_path, *rows):  # noqa: F811
+    path = tmp_path / "general.json"
+    path.write_text(json.dumps([{"from": "newer", "to": "base", "kind": "variant-of", "why": "Newer is a Base method."}, *rows]))
+    return concept_relations.add_general(str(path))
+
+
+def test_general_knowledge_is_marked_on_both_pages_and_in_the_graph(two, tmp_path):
+    before = two.page("newer")
+    assert _general(two, tmp_path) == 0 and not two.calls and not two.checks
+    newer = two.page("newer")
+    assert "- **A variant of** [Base method](base.md) · Newer is a Base method (general knowledge).\n" in newer
+    assert "- **Has the variant** [Newer](newer.md) · Newer is a Base method (general knowledge).\n" in two.page("base")
+    assert relations.parse_relations(newer) == [*relations.parse_relations(before), {"to": "base", "kind": "variant-of", "note": "general knowledge"}]
+    assert two.ledger().links("newer") == [{"to": "base", "kind": "variant-of", "why": "Newer is a Base method.", "general": True}]
+
+
+def test_a_run_keeps_general_knowledge_until_a_quote_is_found(two, tmp_path):
+    _general(two, tmp_path)
+    marked = {p: two.page(p) for p in two.pages()}
+    two.replies += [NONE, NONE]
+    assert concept_relations.relate() == 0 and len(two.calls) == 2 and marked == {p: two.page(p) for p in two.pages()}
+    (two.root / ".local/concepts/relations.json").unlink()
+    two.replies += [_yes(two, 2, quote=""), _yes(two, 1, quote=""), _quote(two, "")]
+    assert concept_relations.relate() == 0 and marked == {p: two.page(p) for p in two.pages()}
+    (two.root / ".local/concepts/relations.json").unlink()
+    two.replies += [_yes(two, 2), _yes(two, 1), _quote(two)]
+    assert concept_relations.relate() == 0
+    newer = two.page("newer")
+    assert SHOWS in newer and "general knowledge" not in newer + two.page("base") and newer.count("to: base") == 1
+
+
+def test_general_knowledge_is_added_whole_or_not_at_all(two, tmp_path, capsys):
+    before = {p: two.page(p) for p in two.pages()}
+    for bad in ({"from": "newer", "to": "gone", "kind": "uses", "why": "W."}, {"from": "base", "to": "newer", "kind": "uses", "why": "W."},
+                {"from": "newer", "to": "base", "kind": "likes", "why": "W."}, "newer uses base"):
+        assert _general(two, tmp_path, bad) == 1 and "2. " in capsys.readouterr().err
+    assert before == {p: two.page(p) for p in two.pages()} and not two.ledger().links("newer")
+
+
+def test_a_proven_relation_the_other_way_round_beats_general_knowledge(two, tmp_path):
+    _general(two, tmp_path)
+    two.replies += [_yes(two, 1), _yes(two, 2), _quote(two, "Newer is the Base method with one more step.")]
+    assert concept_relations.relate() == 0
+    led = two.ledger()
+    assert [r["to"] for r in led.links("base")] == ["newer"] and not led.links("newer")

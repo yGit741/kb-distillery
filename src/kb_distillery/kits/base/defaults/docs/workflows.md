@@ -159,6 +159,9 @@ types = ["introduces", "variant-of"]    # `uses` and `addresses` come with the r
   graph. Every answer, "none" too, is kept in `.local/concepts/relations.json`: a stopped run goes on where it was, and
   a pair is judged again only when a name, type or definition changes. `--judge-only` changes no page yet. Pairs with a resource are left out,
   except variants. Billing: `--backend subscription|api|batch` as everywhere, about 2 calls a pair and 2 more for a relation.
+  A textbook fact that no paper states in a sentence to quote can be added by hand, without a model: `ingest concepts relations
+  --add-general FILE`. It is marked "general knowledge" on both pages and in the graph's side panel; a later run keeps it until
+  it finds a quote.
 - **Review page.** A summary, the reviewer's take, how it works, what it found (one table, one figure), limits,
   connected pages (then the names without a page) and links printed in the paper; about 400 words before the connected
   pages. A paper that was reviewed twice has one row (the paper, then both posts) and one page, with both numbers in its title.

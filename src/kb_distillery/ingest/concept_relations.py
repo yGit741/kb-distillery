@@ -1,6 +1,7 @@
 """Relations between the concepts of a review kb: is one a variant of the other, does it need it, does it help answer it?
 
     distill ingest concepts relations [--backend ...] [--model ...] [--limit N] [--judge-only] [--dry-run]
+    distill ingest concepts relations --add-general FILE
 
 Run it after `concepts apply`. It looks at pairs of concepts that have a page and could be related: a question and the
 ideas of the reviews that answer it, two that share reviews, one that names the other in its definition, two whose
@@ -11,6 +12,10 @@ whether it does; a quote that does not is looked for again. A relation without a
 
 Every answer, "none" included, is kept in `.local/concepts/relations.json` after each part, so a stopped run goes on where it was and an
 unchanged pair is never asked again. The relations go to the concept ledger, onto both pages and into the graph.
+
+`--add-general` calls no model: it adds the relations that a person chose from textbook knowledge, which no paper of the kb
+states in a sentence to quote. They are marked "general knowledge" on the page and in the graph. A later run keeps them, until it
+finds a quote for a relation between the same two concepts.
 """
 import collections
 import hashlib
@@ -461,12 +466,14 @@ def current(judged, led, titles):
 
 def record(judged):
     """Write the answers into the ledger, the pages and the graph -> exit code. A pair without a proven relation has none:
-    the variant that a digest named goes too when no paper has a quote for it."""
+    the variant that a digest named goes too when no paper has a quote for it. One that a person added as general
+    knowledge stays until a proven one takes its place."""
     root = concept_round.ROOT
     now = ledger_mod.aliases(root)
     led, before, titles = ledger_mod.load(root), ledger_mod.load(root), concept_round.wiki_titles()
     rows = [(a, b, row["relation"] and {**row["relation"], "review": now.get(row["relation"]["review"], row["relation"]["review"])})
             for a, b, row in current(judged, led, titles)]
+    general = [{"from": s, **r} for s in before.concepts for r in before.links(s) if r.get("general")]
     for a, b, _rel in rows:
         led.judge(a, b)
     refused = []
@@ -475,6 +482,19 @@ def record(judged):
             refused.append(f"{rel['from']} -> {rel['to']}")
         elif rel:
             led.judge(a, b, rel)
+    for rel in general:
+        if rel["to"] in led.neighbours(rel["from"]):
+            continue                                                    # a proven one took its place, or it was not judged again
+        if rel["kind"] == "variant-of" and loops(led, rel["from"], rel["to"]):
+            refused.append(f"{rel['from']} -> {rel['to']}")
+        else:
+            led.judge(rel["from"], rel["to"], rel)
+    return _save(led, before, titles, refused)
+
+
+def _save(led, before, titles, refused=()):
+    """The ledger and every page that its relations change -> exit code."""
+    root = concept_round.ROOT
     # Every page that has a relation, or had one, not only the changed ones: a kind the kb declares since, or a merge, shows too.
     touched = sorted({s for x in (led, before) for c in x.concepts for r in x.links(c) for s in (c, r["to"]) if s in titles and s in led.concepts})
     have = review.concept_pages(os.path.join(root, "wiki"))
@@ -482,10 +502,52 @@ def record(judged):
                                   lambda c: concept_round.area_of(led, c, titles))
     if (pages or led.dump() != before.dump()) and not concept_round.save(led, pages, {}, titles):
         return 1
-    count = collections.Counter(r["kind"] for s in led.concepts if s in titles for r in led.links(s) if r["to"] in titles)
+    shown = [r for s in led.concepts if s in titles for r in led.links(s) if r["to"] in titles]
+    count, general = collections.Counter(r["kind"] for r in shown), sum(bool(r.get("general")) for r in shown)
     print(f"concepts: {sum(count.values())} relation(s) between concepts ({', '.join(f'{k} {n}' for k, n in sorted(count.items())) or 'none'}); "
+          + (f"{general} of them general knowledge, without a quote; " if general else "") +
           f"{len(pages)} page(s) changed" + (f"; left out, they would close a circle of variants: {', '.join(refused)}" if refused else ""))
     return 0
+
+
+def add_general(path):
+    """Add the relations of a JSON file, [{"from", "to", "kind", "why"}], as general knowledge -> exit code. All or none."""
+    if not ledger_mod.review_kb():
+        print('concepts: only for a kb with [digest] profile = "review"', file=sys.stderr)
+        return 2
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError) as e:
+        print(f"concepts: {path} cannot be read: {e}", file=sys.stderr)
+        return 2
+    root = concept_round.ROOT
+    led, before, titles = ledger_mod.load(root), ledger_mod.load(root), concept_round.wiki_titles()
+    wrong = [] if isinstance(rows, list) and rows else ["the file holds no list of relations"]
+    for n, row in enumerate(rows if isinstance(rows, list) else [], 1):
+        a, b, kind, why = (str(row.get(k) or "").strip() for k in ("from", "to", "kind", "why")) if isinstance(row, dict) else [""] * 4
+        types = [(led.concepts.get(s) or {}).get("type") if s in titles else None for s in (a, b)]
+        problem = None
+        if None in types or a == b:
+            problem = "both must be concepts with a page"
+        elif kind not in SAYS:
+            problem = f"the kind is one of {', '.join(SAYS)}"
+        elif types[0] == "question" or (types[1] == "question") != (kind == "addresses"):
+            problem = "only a question is answered, and it is nothing else"
+        elif not why:
+            problem = "it needs a reason"
+        elif b in led.neighbours(a):
+            problem = "the two are related already"
+        elif kind == "variant-of" and loops(led, a, b):
+            problem = "it would close a circle of variants"
+        if problem:
+            wrong.append(f"{n}. {a} {kind} {b}: {problem}")
+        else:
+            led.judge(a, b, {"from": a, "to": b, "kind": kind, "why": " ".join(why.split()), "general": True})
+    if wrong:
+        print("concepts: nothing was added:\n  " + "\n  ".join(wrong), file=sys.stderr)
+        return 1
+    return _save(led, before, titles)
 
 
 def relate(backend=None, model="standard", limit=None, judge_only=False, dry_run=False):

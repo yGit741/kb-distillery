@@ -287,6 +287,8 @@ def main(argv=None):
     ca.add_argument("--reject", default="", metavar="IDS", help="ids to refuse; a refused merge or split is not proposed again")
     ce = ccs.add_parser("relations", help="judge how the concepts with a page are related: variant of, uses, helps answer")
     ce.add_argument("--judge-only", action="store_true", help="keep the answers, change no page yet; the next run records them")
+    ce.add_argument("--add-general", metavar="FILE",
+                    help='add relations of general knowledge, without a quote or a model call: JSON [{"from", "to", "kind", "why"}]')
     cw = ccs.add_parser("write", help="write the text of the concept pages whose main references changed")
     cw.add_argument("slugs", nargs="*", help="only these pages")
     cw.add_argument("--force", action="store_true", help="also pages that are up to date or were changed by hand")
@@ -468,6 +470,8 @@ def main(argv=None):
             return concept_round.apply(args.accept, args.reject)
         if args.cc_cmd == "relations":
             from . import concept_relations
+            if args.add_general:
+                return concept_relations.add_general(args.add_general)
             return concept_relations.relate(args.backend, args.model, args.limit, args.judge_only, args.dry_run)
         return concept_write.write(args.slugs, args.backend, args.model, args.limit, args.force, not args.no_links, args.dry_run)
     if args.cmd == "map":

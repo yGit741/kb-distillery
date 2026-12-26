@@ -150,7 +150,8 @@ class Ledger:
                 self._set_relations(s, [r for r in self.concepts[s]["relations"] if r["to"] != other])
 
     def judge(self, a, b, found=None):
-        """Between these two concepts holds `found` ({from, to, kind, why, review, quote, page}) or nothing: it replaces
+        """Between these two concepts holds `found` ({from, to, kind, why, review, quote, page}, or {from, to, kind, why,
+        general: true} for one that a person added as general knowledge, without a quote) or nothing: it replaces
         every earlier relation of the two, the base a digest gave included."""
         self.unjudge(a, b)
         for s, other in ((a, b), (b, a)):
