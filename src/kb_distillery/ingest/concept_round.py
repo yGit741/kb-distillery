@@ -386,6 +386,9 @@ def apply(accept="", reject=""):
             left.append(x)
         else:
             near = led.neighbours(x["concept"])
+            for s, r in [(x["concept"], r) for r in led.links(x["concept"])] + led.linked_from(x["concept"]):
+                if r.get("general"):                                # no run finds it again
+                    print(f"concepts: general knowledge taken out, add it again for the meaning it belongs to: {s} {r['kind']} {r['to']}")
             for other in near:                                      # judged of both meanings at once: to be judged again
                 led.unjudge(x["concept"], other)
             new = _split(led, x, titles)

@@ -22,6 +22,7 @@ CONNECTED = "Connected pages"
 SO_FAR = "From the reviews digested so far; others may mention it too."
 MANAGED = (MAIN, MAIN_QUESTION, ALSO, RELATED, VARIANTS)
 LINKS = "External links"
+GENERAL = "general knowledge"                             # the mark of a relation that no paper was quoted for
 AFTER = ("External links", "My notes")                     # a managed section new to a page goes before these
 
 
@@ -62,9 +63,9 @@ def set_relations(text, kinds, rels):
 
 def swap_relations(text, mine, rels):
     """The page with the relations the ledger gave it before (`mine`: {(to, kind)}) replaced by `rels`. One written by
-    hand, or given a note, stays."""
+    hand, or given a note other than the ledger's own mark, stays."""
     have = relations.parse_relations(text)
-    kept = [r for r in have if r.get("note") or (r["to"], r["kind"]) not in mine]
+    kept = [r for r in have if r.get("note") not in ("", None, GENERAL) or (r["to"], r["kind"]) not in mine]
     pairs = {(r["to"], r["kind"]) for r in kept}
     want = kept + [r for r in rels if (r["to"], r["kind"]) not in pairs]
     if want == have:
@@ -97,7 +98,9 @@ def related(led, slug, titles):
     out = []
     for side, other, r in sorted((x for x in rows if x[1] in titles and x[2]["kind"] in order), key=lambda x: (x[0], order.index(x[2]["kind"]), x[1])):
         line = f"- **{RELATION_LABELS[r['kind']][side]}** {links.page_link(other, titles)}"
-        if r.get("why"):
+        if r.get("general"):
+            line += f" · {str(r.get('why') or '').rstrip(' .')} ({GENERAL})."
+        elif r.get("why"):
             line += f" · {r['why']}"
         if not side and r.get("quote"):
             where = f"review #{numbers[r['review']]}" if r["review"] in numbers else links.plain(titles.get(r["review"], "a review"))
@@ -235,9 +238,9 @@ def concept_page(slug, led, titles, edge_kinds=(), area=None, existing=None, bef
     gap = "\n" if hand.startswith("- ") else "\n\n"
     text = put_section(text, RELATED, gap.join(x for x in ("\n".join(related(led, slug, titles)), hand) if x), before=(VARIANTS, *AFTER))
     text = put_section(text, VARIANTS, _by_hand(text, VARIANTS, mine))
-    # No note on them: a relation that has one counts as written by hand and would stay for good.
+    # No note on them but the mark: a relation that has another one counts as written by hand and would stay for good.
     return swap_relations(text, {(r["to"], r["kind"]) for r in before.links(slug) if r["kind"] in edge_kinds},
-                          [{"to": r["to"], "kind": r["kind"], "note": ""} for r in led.links(slug)
+                          [{"to": r["to"], "kind": r["kind"], "note": GENERAL if r.get("general") else ""} for r in led.links(slug)
                            if r["to"] in titles and r["kind"] in edge_kinds])
 
 
